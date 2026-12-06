@@ -79,6 +79,7 @@ class RunNotFoundError(AppError):
     status = 404
     code = RunMessages.NOT_FOUND.code
 
+
 # features/runs/messages.py
 class RunMessages:
     NOT_FOUND = Message(code="run_not_found", text="Run not found.")
@@ -106,9 +107,9 @@ if run.status is RunStatus.AWAITING_APPROVAL and attempts < MAX_APPROVAL_ATTEMPT
 - Setup is idempotent (no duplicate handlers); noisy library levels come from settings.
 - Key-value events only:
 ```python
-log.info("run_started", run_id=str(run.id), mode=settings.mode)     # good
-logger.info(f"Run {run.id} started 🚀")                              # bad: f-string, emoji
-print("run started")                                                # bad: print
+log.info("run_started", run_id=str(run.id), mode=settings.mode)  # good
+logger.info(f"Run {run.id} started 🚀")  # bad: f-string, emoji
+print("run started")  # bad: print
 ```
 
 ## Types, errors, async

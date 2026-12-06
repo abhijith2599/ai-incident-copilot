@@ -1,0 +1,52 @@
+# Install once per clone: uv run --directory backend pre-commit install --hook-type pre-commit --hook-type commit-msg
+default_install_hook_types: [pre-commit, commit-msg]
+default_stages: [pre-commit]
+
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: mixed-line-ending
+        args: [--fix=no]
+        exclude: \.(ps1|bat|cmd)$
+      - id: check-yaml
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=500]
+      - id: detect-private-key
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.6
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: local
+    hooks:
+      - id: file-size
+        name: file and function size limits
+        entry: uv run --directory backend python scripts/check_file_size.py
+        language: system
+        pass_filenames: false
+        files: ^backend/.*\.py$
+      - id: mypy
+        name: mypy --strict
+        entry: uv run --directory backend mypy
+        language: system
+        pass_filenames: false
+        files: ^backend/.*\.py$
+      - id: import-linter
+        name: import-linter contracts
+        entry: uv run --directory backend lint-imports
+        language: system
+        pass_filenames: false
+        files: ^backend/(src/.*\.py|pyproject\.toml)$
+      - id: commit-msg
+        name: conventional subject, no attribution
+        entry: uv run --project backend python backend/scripts/check_commit_msg.py
+        language: system
+        stages: [commit-msg]

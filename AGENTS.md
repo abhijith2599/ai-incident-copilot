@@ -75,6 +75,21 @@ tools/       repo tooling (sync_agents.py)
 ```
 Folders appear as the phases that need them ship.
 
+## Common commands (PowerShell or Git Bash, from the repo root)
+```
+uv sync --directory backend                                  # first time on a laptop: create backend/.venv
+uv run --directory backend pre-commit install                # once per clone: pre-commit + commit-msg hooks
+uv run --directory backend pytest                            # tests
+uv run --directory backend ruff check . ; uv run --directory backend ruff format --check .
+uv run --directory backend mypy                              # mypy --strict
+uv run --directory backend lint-imports                      # layering contracts
+uv run --directory backend python scripts/check_file_size.py # 300-line file / 40-line function caps
+uv run --directory backend pre-commit run --all-files        # everything above in one go
+```
+The `commit-msg` hook rejects non-Conventional subjects and any attribution line (`Co-Authored-By`, "Generated with",
+...). Never bypass hooks with `--no-verify`.
+
 ## Status
 - **2026-12-06:** repository bootstrapped (licence, README, git config); agent tooling added (P0 Task 0).
-  Next: P0 Task 1, backend scaffold.
+- **2026-12-06:** backend scaffold (P0 Task 1): uv project in `backend/`, package skeleton, ruff/mypy/import-linter
+  rules, file and function size check, commit-message check, pre-commit. Next: P0 Task 2, typed settings.

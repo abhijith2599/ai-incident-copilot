@@ -1,0 +1,3 @@
+# Repo-wide defaults for Python outside backend/ (tools/, code blocks in docs). backend/pyproject.toml has the full rules.
+line-length = 110
+target-version = "py312"
