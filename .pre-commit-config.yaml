@@ -18,15 +18,19 @@ repos:
         args: [--maxkb=500]
       - id: detect-private-key
 
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.17.6
-    hooks:
-      - id: ruff-check
-        args: [--fix]
-      - id: ruff-format
-
+  # Ruff runs from backend/uv.lock so the hook and the locked version can never drift apart.
   - repo: local
     hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --project backend ruff check --fix --force-exclude
+        language: system
+        types_or: [python, pyi, markdown]
+      - id: ruff-format
+        name: ruff format
+        entry: uv run --project backend ruff format --force-exclude
+        language: system
+        types_or: [python, pyi, markdown]
       - id: file-size
         name: file and function size limits
         entry: uv run --directory backend python scripts/check_file_size.py
@@ -38,7 +42,7 @@ repos:
         entry: uv run --directory backend mypy
         language: system
         pass_filenames: false
-        files: ^backend/.*\.py$
+        files: ^backend/(.*\.py|pyproject\.toml)$
       - id: import-linter
         name: import-linter contracts
         entry: uv run --directory backend lint-imports

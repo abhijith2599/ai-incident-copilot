@@ -34,8 +34,11 @@ src = ["src", "."]
 [tool.ruff.lint]
 select = [
     "E", "W", "F", "I", "B", "UP", "N", "SIM", "C4", "RET", "PTH", "ASYNC", "S", "T20",
-    "C90", "PLR0912", "PLR0913", "PLR0915", "ERA", "TID", "G", "LOG", "RUF",
+    "C90", "PLR0912", "PLR0913", "PLR0915", "PLR2004", "ERA", "TID", "G", "LOG", "RUF", "PGH", "D",
 ]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
 
 [tool.ruff.lint.isort]
 known-first-party = ["copilot", "scripts", "tests"]
@@ -57,7 +60,7 @@ ban-relative-imports = "all"
 "mcp.server.fastmcp".msg = "MCP SDK v2 renamed FastMCP; use MCPServer."
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "PLR2004"]
+"tests/**" = ["S101", "PLR2004", "D"]
 "scripts/**" = ["T201"]
 
 [tool.mypy]
@@ -66,6 +69,7 @@ python_version = "3.12"
 mypy_path = "src"
 explicit_package_bases = true
 files = ["src", "tests", "scripts"]
+enable_error_code = ["ignore-without-code"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -80,6 +84,7 @@ branch = true
 
 [tool.importlinter]
 root_package = "copilot"
+include_external_packages = true
 
 [[tool.importlinter.contracts]]
 name = "core imports nothing above it"
@@ -94,17 +99,34 @@ source_modules = ["copilot.common"]
 forbidden_modules = ["copilot.features", "copilot.engine", "copilot.worker"]
 
 [[tool.importlinter.contracts]]
-name = "engine never imports features"
+name = "engine never imports features or worker"
 type = "forbidden"
 source_modules = ["copilot.engine"]
-forbidden_modules = ["copilot.features"]
+forbidden_modules = ["copilot.features", "copilot.worker"]
+
+[[tool.importlinter.contracts]]
+name = "features never import worker"
+type = "forbidden"
+source_modules = ["copilot.features"]
+forbidden_modules = ["copilot.worker"]
+
+[[tool.importlinter.contracts]]
+name = "only routers and the app factory touch the HTTP framework"
+type = "forbidden"
+source_modules = [
+    "copilot.core",
+    "copilot.engine",
+    "copilot.worker",
+    "copilot.features.*.service",
+    "copilot.features.*.services",
+    "copilot.features.*.repository",
+    "copilot.features.*.models",
+]
+forbidden_modules = ["fastapi", "starlette"]
+allow_indirect_imports = true
 
 [[tool.importlinter.contracts]]
 name = "features are layered router > service > repository > models"
 type = "layers"
 containers = ["copilot.features.*"]
-layers = ["router", "(dependencies)", "(services) | (service)", "(repository)", "(schemas) | (models)"]
-
-[tool.uv]
-# The uv cache (C:) and the repo (D:) are on different drives, where hardlinks fail.
-link-mode = "copy"
+layers = ["(router)", "(dependencies)", "(services) | (service)", "(repository)", "(schemas) : (models)"]

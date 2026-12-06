@@ -53,10 +53,12 @@ async def approve_run(run_id: UUID, body: ApprovalCreate, session: SessionDep) -
 - When `service.py` grows past one use case, it becomes a package:
 ```
 features/runs/services/
-  __init__.py        from .create_run import create_run; from .approve_run import approve_run
+  __init__.py        re-exports: from copilot.features.runs.services.create_run import create_run
   create_run.py      one public function + its private _helpers
   approve_run.py
 ```
+- Imports are always absolute (`ban-relative-imports`); features import each other only through
+  `copilot.features.<name>` (contract test `tests/contract/test_feature_boundaries.py`).
 - Helpers shared inside a feature → `features/<f>/helpers.py`; across features → `common/`.
 
 ## No duplicates

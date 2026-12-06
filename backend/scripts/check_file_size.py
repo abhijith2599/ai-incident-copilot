@@ -1,7 +1,12 @@
 """Fail when a Python file or function is longer than the coding standard allows.
 
 Usage: python scripts/check_file_size.py [PATH ...]
-Directories are searched recursively. Exit code 1 if any limit is exceeded.
+With no paths it checks backend/src, backend/scripts and backend/tests, from any working directory.
+Directories are searched recursively. Exit code 1 if a limit is exceeded, a path is missing, or no file
+was checked.
+
+A function's length runs from its `def` line to its last line. Decorators are excluded; docstrings,
+comments and nested functions count (a nested function also counts on its own).
 """
 
 import ast
@@ -12,10 +17,12 @@ from pathlib import Path
 MAX_FILE_LINES = 300
 MAX_FUNCTION_LINES = 40
 SKIPPED_DIRS = frozenset({".venv", "__pycache__", "migrations", "node_modules", ".git"})
-DEFAULT_ROOTS = ("src", "scripts", "tests")
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_ROOTS = tuple(BACKEND_ROOT / name for name in ("src", "scripts", "tests"))
 
 
 def iter_python_files(paths: Iterable[Path]) -> Iterator[Path]:
+    """Yield the .py files in the given files and directories, skipping virtualenvs, caches and migrations."""
     for path in paths:
         if path.is_dir():
             for child in sorted(path.rglob("*.py")):
@@ -26,6 +33,7 @@ def iter_python_files(paths: Iterable[Path]) -> Iterator[Path]:
 
 
 def file_violation(path: Path, source: str) -> str | None:
+    """Return a message if the file is over the line limit, else None."""
     line_count = len(source.splitlines())
     if line_count <= MAX_FILE_LINES:
         return None
@@ -33,6 +41,7 @@ def file_violation(path: Path, source: str) -> str | None:
 
 
 def function_violations(path: Path, source: str) -> list[str]:
+    """Return a message for every function or method over the line limit."""
     violations = []
     for node in ast.walk(ast.parse(source, filename=str(path))):
         if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
@@ -46,6 +55,7 @@ def function_violations(path: Path, source: str) -> list[str]:
 
 
 def find_violations(paths: Iterable[Path]) -> list[str]:
+    """Return every size violation in the given files and directories."""
     violations: list[str] = []
     for path in iter_python_files(paths):
         source = path.read_text(encoding="utf-8")
@@ -57,7 +67,15 @@ def find_violations(paths: Iterable[Path]) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    paths = [Path(arg) for arg in argv] or [Path(root) for root in DEFAULT_ROOTS]
+    """Run the check from the command line; return the process exit code."""
+    paths = [Path(arg) for arg in argv] or list(DEFAULT_ROOTS)
+    missing = [path for path in paths if not path.exists()]
+    if missing:
+        print(f"path not found: {', '.join(map(str, missing))}")
+        return 1
+    if not any(iter_python_files(paths)):
+        print("no Python files found; nothing was checked")
+        return 1
     violations = find_violations(paths)
     for violation in violations:
         print(violation)
