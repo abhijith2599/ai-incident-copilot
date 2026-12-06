@@ -53,10 +53,12 @@ async def approve_run(run_id: UUID, body: ApprovalCreate, session: SessionDep) -
 - When `service.py` grows past one use case, it becomes a package:
 ```
 features/runs/services/
-  __init__.py        from .create_run import create_run; from .approve_run import approve_run
+  __init__.py        re-exports: from copilot.features.runs.services.create_run import create_run
   create_run.py      one public function + its private _helpers
   approve_run.py
 ```
+- Imports are always absolute (`ban-relative-imports`); features import each other only through
+  `copilot.features.<name>` (contract test `tests/contract/test_feature_boundaries.py`).
 - Helpers shared inside a feature → `features/<f>/helpers.py`; across features → `common/`.
 
 ## No duplicates
@@ -78,6 +80,7 @@ features/runs/services/
 class RunNotFoundError(AppError):
     status = 404
     code = RunMessages.NOT_FOUND.code
+
 
 # features/runs/messages.py
 class RunMessages:
@@ -106,9 +109,9 @@ if run.status is RunStatus.AWAITING_APPROVAL and attempts < MAX_APPROVAL_ATTEMPT
 - Setup is idempotent (no duplicate handlers); noisy library levels come from settings.
 - Key-value events only:
 ```python
-log.info("run_started", run_id=str(run.id), mode=settings.mode)     # good
-logger.info(f"Run {run.id} started 🚀")                              # bad: f-string, emoji
-print("run started")                                                # bad: print
+log.info("run_started", run_id=str(run.id), mode=settings.mode)  # good
+logger.info(f"Run {run.id} started 🚀")  # bad: f-string, emoji
+print("run started")  # bad: print
 ```
 
 ## Types, errors, async

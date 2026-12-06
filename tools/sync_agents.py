@@ -24,7 +24,7 @@ CLAUDE_AGENTS = ROOT / ".claude" / "agents"
 CODEX_AGENTS = ROOT / ".codex" / "agents"
 BANNER = "<!-- GENERATED from .agents/ by tools/sync_agents.py. Edit the source there, not this copy. -->\n"
 TOML_BANNER = "# GENERATED from .agents/agents/ by tools/sync_agents.py. Edit the source there.\n"
-FRONTMATTER = re.compile(r"^---\n(.*?)\n---\n(.*)$", re.S)
+FRONTMATTER = re.compile(r"^---\n(.*?)\n---\n(.*)$", re.DOTALL)
 
 
 def write_lf(path: Path, text: str) -> None:

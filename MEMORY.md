@@ -55,3 +55,8 @@ Format: `- **Topic** (YYYY-MM-DD): fact. *Why:* reason. *Apply:* how.`
   without a leading slash (`gh api repos/...`), because Git Bash rewrites `/repos/...` into a Windows path.
 - **Gotcha, Windows paths in Python strings** (2026-12-06): use raw strings or forward slashes. `"D:\code\ai-..."`
   turns `\a` into a BEL control character; this once corrupted eight docs.
+- **uv** (2026-12-06): installed with `winget install astral-sh.uv` on both laptops. A shell opened before the
+  install can't see it; open a new terminal. Where the repo (D:) and the uv cache (C:) are on different drives, set
+  the user env var `UV_LINK_MODE=copy` (done on the company laptop) to silence uv's hardlink warning.
+- **Ruff formats markdown code blocks** (2026-12-06): `ruff format` also rewrites ```python blocks in `.md` files. The
+  root `ruff.toml` keeps them at the repo's 110-column style; after it touches `.agents/`, rerun `tools/sync_agents.py`.
