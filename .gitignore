@@ -1,0 +1,43 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.import_linter_cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+*.egg-info/
+dist/
+build/
+
+# Node
+node_modules/
+frontend/dist/
+frontend/coverage/
+playwright-report/
+test-results/
+*.tsbuildinfo
+
+# Local logs and data
+logs/
+*.log
+.data/
+
+# Secrets: never commit real keys. Copy .env.example to .env and fill it in.
+.env
+.env.*
+!.env.example
+
+# Machine-specific agent settings
+.claude/settings.local.json
+
+# Editors and OS
+.idea/
+*.swp
+Thumbs.db
+.DS_Store
+~$*
