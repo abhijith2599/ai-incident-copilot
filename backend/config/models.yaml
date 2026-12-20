@@ -1,9 +1,9 @@
 # Free-tier model candidates, in preference order within each tier.
 # Model ids: Gemini from the API's model list, NIM and OpenRouter from their public catalogues (2026-12-20);
-# Groq confirmed by the provider check. `scripts/provider_check.py --write` sets entitled (true on a 200; false
-# on 404/403 only when another model of that provider answered; timeouts and 5xx leave it unchanged) and Groq's
-# header limits. Console-only limits are entered by hand with source: console. Every measured limit needs
-# verified_on and source. Run records: config/provider_check/.
+# Groq confirmed by the provider check. `scripts/provider_check.py --write` sets entitled (true on a 200;
+# false on 404/403 only when another model of that provider answered; timeouts and 5xx leave it unchanged)
+# and Groq's header limits. Console-only limits are entered by hand with source: console. Every measured
+# limit needs verified_on and source. Run records: config/provider_check/.
 # Call budgets: Groq's whole call must fit its 8K TPM free tier (evidence <= 4.5K, output <= 1.5K).
 # json_schema/tools: Gemini and Groq flags follow their documented OpenAI-compatible support; OpenRouter flags
 # come from its catalogue; NIM models are false until checked.
