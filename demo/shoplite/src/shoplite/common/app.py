@@ -69,16 +69,20 @@ def _install_handlers(app: FastAPI) -> None:
     @app.middleware("http")
     async def request_log(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         started = time.perf_counter()
-        response = await call_next(request)
-        if request.url.path not in HEALTH_PATHS:
-            log.info(
-                "request",
-                method=request.method,
-                path=request.url.path,
-                status=response.status_code,
-                duration_ms=round((time.perf_counter() - started) * MS_PER_S, 1),
-            )
-        return response
+        status = HTTPStatus.INTERNAL_SERVER_ERROR.value
+        try:
+            response = await call_next(request)
+            status = response.status_code
+            return response
+        finally:
+            if request.url.path not in HEALTH_PATHS:
+                log.info(
+                    "request",
+                    method=request.method,
+                    path=request.url.path,
+                    status=status,
+                    duration_ms=round((time.perf_counter() - started) * MS_PER_S, 1),
+                )
 
 
 def create_service_app(settings: ShopLiteSettings, router: APIRouter, lifespan_deps: LifespanDeps) -> FastAPI:

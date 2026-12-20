@@ -1,3 +1,5 @@
+import asyncio
+import json
 from collections.abc import AsyncIterator
 from decimal import Decimal
 
@@ -60,12 +62,60 @@ async def test_payment_failure_frees_the_key_for_a_retry(deps: OrdersDeps) -> No
     assert order.status == "confirmed"
 
 
-async def test_key_without_stored_order_is_a_conflict(deps: OrdersDeps) -> None:
-    await deps.cache.set("idem:key-1", "pending-order", 60)
-    with pytest.raises(ConflictError):
+async def test_key_without_stored_order_is_a_conflict_if_body_matches(deps: OrdersDeps) -> None:
+    fingerprint = service._fingerprint(REQUEST)
+    claim = json.dumps({"order_id": "pending", "fingerprint": fingerprint})
+    await deps.cache.set("idem:key-1", claim, 60)
+    with pytest.raises(ConflictError, match="still being processed"):
         await service.create_order(deps, REQUEST, "key-1")
 
 
 async def test_unknown_order_is_404(deps: OrdersDeps) -> None:
     with pytest.raises(NotFoundError):
         await service.get_order(deps.store, "nope")
+
+
+@respx.mock
+async def test_same_key_with_different_body_is_409(deps: OrdersDeps) -> None:
+    respx.post(f"{PAYMENTS}/payments").respond(201, json={"amount": "10.00"})
+    await service.create_order(deps, REQUEST, "key-1")
+    other = REQUEST.model_copy(update={"quantity": 9})
+    with pytest.raises(ConflictError) as raised:
+        await service.create_order(deps, other, "key-1")
+    assert "different request" in raised.value.detail
+    assert "SKU-001" not in raised.value.detail
+
+
+class FailingStore(FakeStore):
+    async def save(self, order: Order) -> None:
+        raise RuntimeError("db down")
+
+
+@respx.mock
+async def test_save_failure_after_payment_releases_the_key(deps: OrdersDeps) -> None:
+    respx.post(f"{PAYMENTS}/payments").respond(201, json={"amount": "10.00"})
+    deps.store = FailingStore()
+    with pytest.raises(RuntimeError):
+        await service.create_order(deps, REQUEST, "key-1")
+    assert await deps.cache.get("idem:key-1") is None
+
+
+class HangingStore(FakeStore):
+    async def save(self, order: Order) -> None:
+        await asyncio.Event().wait()
+
+
+@respx.mock
+async def test_cancellation_releases_the_key(deps: OrdersDeps) -> None:
+    respx.post(f"{PAYMENTS}/payments").respond(201, json={"amount": "10.00"})
+    deps.store = HangingStore()
+    task = asyncio.create_task(service.create_order(deps, REQUEST, "key-1"))
+    for _ in range(50):
+        await asyncio.sleep(0)
+        if task.done() or respx.calls.call_count:
+            break
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert await deps.cache.get("idem:key-1") is None

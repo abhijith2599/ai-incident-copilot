@@ -8,4 +8,4 @@ def init_telemetry() -> None:
 
     Does nothing when OTEL_SDK_DISABLED=true.
     """
-    initialize()
+    initialize(swallow_exceptions=False)

@@ -19,3 +19,5 @@ Logs are one JSON object per line on stdout (`timestamp`, `level`, `message`, `s
 Traces and metrics leave through OTLP (`OTEL_*` variables); `OTEL_SDK_DISABLED=true` turns telemetry off.
 
 Baseline load: `load/locustfile.py` (7 product reads : 3 checkouts), run from its own image (Task 2).
+
+Accepted demo behaviour: there is no cross-service compensation. If orders fails after payments charged and inventory reserved, the charge and the reservation stay (the idempotency key is released so the shopper can retry).
