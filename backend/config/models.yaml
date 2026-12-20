@@ -3,7 +3,8 @@
 # Groq from the design, unconfirmed until the provider check. Limits stay null and entitled stays null until
 # `scripts/provider_check.py` and the provider consoles confirm them; every measured limit needs verified_on and
 # source. Call budgets: Groq's whole call must fit its 8K TPM free tier (evidence <= 4.5K, output <= 1.5K).
-# json_schema/tools are false where the provider has not been checked yet.
+# json_schema/tools: Gemini and Groq flags follow their documented OpenAI-compatible support; OpenRouter flags come
+# from its catalogue; NIM models are false until checked. The provider check confirms all of them.
 
 models:
   # Gemini (Google AI Studio free tier; quotas are per project and reset at midnight Pacific)

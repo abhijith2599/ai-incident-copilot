@@ -11,7 +11,7 @@ from typing import Literal, NamedTuple, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
-from pydantic import BaseModel, PositiveInt, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, PositiveInt, field_validator, model_validator
 
 GOOGLE_RESET_TZ = "America/Los_Angeles"
 Tier = Literal["fast", "strong", "classifier"]
@@ -37,13 +37,18 @@ class Provider(StrEnum):
         return _ENDPOINTS[self].base_url
 
     @property
+    def chat_completions_url(self) -> str:
+        """Full URL of the chat completions endpoint."""
+        return f"{self.base_url}/chat/completions"
+
+    @property
     def key_env(self) -> str:
         """Name of the environment variable that holds this provider's API key."""
         return _ENDPOINTS[self].key_env
 
 
 _ENDPOINTS = {
-    Provider.GEMINI: _Endpoint("https://generativelanguage.googleapis.com/v1beta/openai/", "GEMINI_API_KEY"),
+    Provider.GEMINI: _Endpoint("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"),
     Provider.GROQ: _Endpoint("https://api.groq.com/openai/v1", "GROQ_API_KEY"),
     Provider.NIM: _Endpoint("https://integrate.api.nvidia.com/v1", "NVIDIA_API_KEY"),
     Provider.OPENROUTER: _Endpoint("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY"),
@@ -52,6 +57,9 @@ _ENDPOINTS = {
 
 class Limits(BaseModel):
     """Free-tier limits for one model. `None` means not measured yet, never zero."""
+
+    # A typo such as "tmp" for "tpm" must fail loudly instead of silently disabling a check.
+    model_config = ConfigDict(extra="forbid")
 
     rpm: PositiveInt | None = None
     rpd: PositiveInt | None = None
@@ -80,6 +88,9 @@ class Limits(BaseModel):
 
 class ModelSpec(BaseModel):
     """One callable model under our own alias."""
+
+    # A typo such as "tmp" for "tpm" must fail loudly instead of silently disabling a check.
+    model_config = ConfigDict(extra="forbid")
 
     name: str
     provider: Provider
@@ -111,6 +122,9 @@ class ModelSpec(BaseModel):
 
 class Registry(BaseModel):
     """All models, in preference order."""
+
+    # A typo such as "tmp" for "tpm" must fail loudly instead of silently disabling a check.
+    model_config = ConfigDict(extra="forbid")
 
     models: list[ModelSpec]
 
