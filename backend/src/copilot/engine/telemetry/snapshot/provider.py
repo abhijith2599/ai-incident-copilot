@@ -1,13 +1,14 @@
 """`SnapshotProvider`: answers telemetry queries from a snapshot directory using DuckDB over Parquet."""
 
 import asyncio
+import threading
 from pathlib import Path
 from typing import Any, Self
 
 import duckdb
 from pydantic import TypeAdapter
 
-from copilot.engine.telemetry.limits import MAX_LOGS, MAX_POINTS, MAX_TRACES, MIN_STEP_S
+from copilot.engine.telemetry.limits import MAX_LOGS, MAX_POINTS, MAX_SPANS_PER_TRACE, MAX_TRACES, MIN_STEP_S
 from copilot.engine.telemetry.models import (
     Alert,
     DeployMarker,
@@ -33,13 +34,20 @@ from copilot.engine.telemetry.snapshot.format import (
 from copilot.engine.telemetry.snapshot.leakage import find_snapshot_leaks
 
 DEFAULT_MEMORY_LIMIT = "1GB"
+_MAX_CONCURRENT_QUERIES = 2
+_query_slots = threading.BoundedSemaphore(_MAX_CONCURRENT_QUERIES)
 _DUCKDB_THREADS = 2
 _ALERTS = TypeAdapter(list[Alert])
 _DEPLOYS = TypeAdapter(list[DeployEntry])
 
 
 class SnapshotProvider:
-    """Read-only `TelemetryProvider` over one validated snapshot."""
+    """Read-only `TelemetryProvider` over one validated snapshot.
+
+    Files are verified once, in `open`; later changes on disk are not detected. Alerts and deploys are loaded
+    into memory and returned uncapped on purpose: the exporter bounds them (one alert and a few deploys per
+    incident), and the plan defines no cap for them.
+    """
 
     def __init__(self, layout: SnapshotLayout, manifest: SnapshotManifest, memory_limit: str) -> None:
         """Use `open` instead; it validates the snapshot first."""
@@ -87,7 +95,7 @@ class SnapshotProvider:
         clipped = self._clip(window)
         if (missing := self._missing("logs")) or clipped is None:
             return missing or QueryResult.ok([])
-        level = query.level.value if query.level else None
+        level = rows.level_spellings(query.level) if query.level else None
         params = [
             self._file("logs"),
             service,
@@ -113,7 +121,7 @@ class SnapshotProvider:
         id_params = [file, service, clipped.start, clipped.end, query.min_duration_ms]
         id_params += [query.min_duration_ms, query.errors_only, limit + 1]
         ids = [r[0] for r in await self._run(queries.TRACE_IDS, id_params)]
-        span_rows = await self._run(queries.SPANS_OF_TRACES, [file, ids[:limit]])
+        span_rows = await self._run(queries.SPANS_OF_TRACES, [file, ids[:limit], MAX_SPANS_PER_TRACE])
         summaries, trimmed = rows.to_trace_summaries(ids[:limit], span_rows)
         return QueryResult.ok(summaries, truncated=len(ids) > limit or trimmed)
 
@@ -166,11 +174,12 @@ class SnapshotProvider:
             "memory_limit": self._memory_limit,
             "threads": _DUCKDB_THREADS,
         }
-        connection = duckdb.connect(":memory:", config=config)
-        try:
-            return connection.execute(sql, params).fetchall()
-        finally:
-            connection.close()
+        with _query_slots:  # bounds total DuckDB memory across concurrent queries
+            connection = duckdb.connect(":memory:", config=config)
+            try:
+                return connection.execute(sql, params).fetchall()
+            finally:
+                connection.close()
 
 
 def _raise_if_leaky(snapshot_dir: Path) -> None:

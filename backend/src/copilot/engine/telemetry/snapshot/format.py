@@ -6,11 +6,13 @@ root-cause fields.
 """
 
 import hashlib
+import json
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final, Literal, get_args
 
 import pyarrow as pa
+import pyarrow.parquet as pq
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from copilot.engine.telemetry.limits import MAX_DIFF_BYTES
@@ -180,26 +182,47 @@ def sha256_of(path: Path) -> str:
 
 
 def read_manifest(layout: SnapshotLayout) -> SnapshotManifest:
-    """Parse the manifest and check that files and source states agree."""
+    """Parse the manifest and check that sources, files and file entries agree exactly."""
     try:
         manifest = SnapshotManifest.model_validate_json(layout.manifest.read_bytes())
     except (OSError, ValidationError) as exc:
         raise SnapshotFormatError(f"{MANIFEST_NAME}: {exc}") from exc
+    if set(manifest.sources) != set(SOURCES):
+        raise SnapshotFormatError(f"{MANIFEST_NAME}: sources must list exactly {sorted(SOURCES)}")
     for source in SOURCES:
         present = layout.path_for(source).is_file()
-        if manifest.sources.get(source) == "ok" and not present:
+        if manifest.sources[source] == "ok" and not present:
             raise SnapshotFormatError(f"{SOURCE_FILES[source]} is missing but the manifest marks it ok")
-        if manifest.sources.get(source) != "ok" and present:
+        if manifest.sources[source] != "ok" and present:
             raise SnapshotFormatError(f"{SOURCE_FILES[source]} exists but the manifest marks it unavailable")
+    expected = {SOURCE_FILES[s] for s in SOURCES if manifest.sources[s] == "ok"}
+    if set(manifest.files) != expected:
+        raise SnapshotFormatError(f"{MANIFEST_NAME}: files must be exactly {sorted(expected)}")
     return manifest
 
 
+def count_rows(path: Path) -> int:
+    """Rows in a snapshot file: Parquet rows or the length of a JSON list."""
+    if path.suffix == ".parquet":
+        return int(pq.ParquetFile(path).metadata.num_rows)
+    return len(json.loads(path.read_bytes()))
+
+
 def verify_hashes(layout: SnapshotLayout, manifest: SnapshotManifest) -> None:
-    """Raise `SnapshotFormatError` when any file differs from its recorded sha256."""
+    """Raise `SnapshotFormatError` when a file differs from its recorded sha256 or row count.
+
+    Run once when a snapshot is opened; the files are not watched afterwards.
+    """
     for name, entry in manifest.files.items():
         path = layout.root / name
         if not path.is_file() or sha256_of(path) != entry.sha256:
             raise SnapshotFormatError(f"{name}: sha256 does not match the manifest")
+        try:
+            rows = count_rows(path)
+        except (OSError, ValueError, pa.ArrowException) as exc:
+            raise SnapshotFormatError(f"{name}: unreadable ({exc.__class__.__name__})") from exc
+        if rows != entry.rows:
+            raise SnapshotFormatError(f"{name}: {rows} rows but the manifest says {entry.rows}")
 
 
 def new_manifest(

@@ -68,3 +68,21 @@ def test_timestamps_stored_as_utc(tmp_path: Path) -> None:
 def test_alerts_round_trip(tmp_path: Path) -> None:
     layout = write_snapshot(tmp_path, header(), tables())
     assert SnapshotLayout(layout.root).alerts.read_text(encoding="utf-8").count(alerts()[0].fingerprint) == 1
+
+
+def test_staging_dirs_are_unique_and_foreign_staging_is_untouched(tmp_path: Path) -> None:
+    foreign = tmp_path / f"{INCIDENT_ID}.999.deadbeef.tmp"
+    foreign.mkdir()
+    (foreign / "keep.txt").write_text("x", encoding="utf-8")
+    write_snapshot(tmp_path, header(), tables())
+    assert (foreign / "keep.txt").is_file()
+
+
+def test_rename_race_maps_to_exists_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def racing_rename(self: Path, target: Path) -> Path:
+        raise FileExistsError(str(target))
+
+    monkeypatch.setattr(Path, "rename", racing_rename)
+    with pytest.raises(SnapshotExistsError):
+        write_snapshot(tmp_path, header(), tables())
+    assert list(tmp_path.iterdir()) == []

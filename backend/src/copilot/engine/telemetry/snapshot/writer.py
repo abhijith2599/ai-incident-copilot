@@ -1,5 +1,7 @@
 """Atomic snapshot writer: stage in `<id>.tmp`, hash, leak-check, then rename."""
 
+import os
+import secrets
 import shutil
 from collections.abc import Sequence
 from pathlib import Path
@@ -40,19 +42,25 @@ def write_snapshot(out_dir: Path, header: SnapshotHeader, tables: SnapshotTables
     final = out_dir / header.incident_id
     if final.exists():
         raise SnapshotExistsError(f"{header.incident_id} already exists")
-    staging = out_dir / f"{header.incident_id}{_TMP_SUFFIX}"
-    shutil.rmtree(staging, ignore_errors=True)
+    staging = out_dir / f"{header.incident_id}.{os.getpid()}.{secrets.token_hex(4)}{_TMP_SUFFIX}"
     staging.mkdir(parents=True)
     try:
         _stage(SnapshotLayout(staging), header, tables)
         leaks = find_snapshot_leaks(staging)
         if leaks:
             raise SnapshotLeakError("; ".join(leaks))
-        staging.rename(final)
+        _publish(staging, final)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
     return SnapshotLayout(final)
+
+
+def _publish(staging: Path, final: Path) -> None:
+    try:
+        staging.rename(final)
+    except OSError as exc:  # FileExistsError included: another writer finished first
+        raise SnapshotExistsError(f"{final.name} already exists") from exc
 
 
 def _stage(layout: SnapshotLayout, header: SnapshotHeader, tables: SnapshotTables) -> None:

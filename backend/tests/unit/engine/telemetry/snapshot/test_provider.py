@@ -5,6 +5,7 @@ from datetime import UTC, timedelta
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
 import pytest
 
 from copilot.engine.telemetry import LogLevel, LogQuery, MetricName, TelemetryProvider, TimeWindow, TraceQuery
@@ -157,3 +158,50 @@ async def test_queries_run_off_the_event_loop(
     monkeypatch.setattr(asyncio, "to_thread", spy)
     await provider.search_logs("gateway", FULL, LogQuery())
     assert calls == ["_execute"]
+
+
+async def test_row_at_window_end_is_excluded(provider: SnapshotProvider) -> None:
+    window = TimeWindow(start=START, end=START + timedelta(seconds=45))
+    assert len((await provider.metric_range("gateway", MetricName.ERROR_RATE, window, step_s=15)).items) == 3
+    assert len((await provider.search_logs("gateway", window, LogQuery())).items) == 3
+    at_deploy = TimeWindow(start=START, end=START + timedelta(minutes=5))
+    assert (await provider.deploys(at_deploy)).items == []
+    from_deploy = TimeWindow(start=START + timedelta(minutes=5), end=START + timedelta(minutes=6))
+    assert len((await provider.deploys(from_deploy)).items) == 1
+
+
+async def test_partially_overlapping_window_is_clipped(provider: SnapshotProvider) -> None:
+    window = TimeWindow(start=START - timedelta(minutes=5), end=START + timedelta(minutes=2))
+    result = await provider.metric_range("gateway", MetricName.ERROR_RATE, window, step_s=15)
+    assert len(result.items) == 8
+
+
+async def test_level_filter_matches_aliased_spellings(tmp_path: Path) -> None:
+    logs = pa.Table.from_pylist(
+        [
+            {
+                "ts": START,
+                "service": "gateway",
+                "level": "WARNING",
+                "message": "slow",
+                "trace_id": None,
+                "attributes": "{}",
+            }
+        ]
+    )
+    layout = write_snapshot(tmp_path, header(), replace(tables(), logs=logs))
+    result = await SnapshotProvider.open(layout.root).search_logs(
+        "gateway", FULL, LogQuery(level=LogLevel.WARN)
+    )
+    assert [r.level for r in result.items] == [LogLevel.WARN]
+
+
+async def test_span_cap_applies_in_sql_and_keeps_true_count(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("copilot.engine.telemetry.snapshot.provider.MAX_SPANS_PER_TRACE", 3)
+    layout = write_snapshot(tmp_path, header(), tables())
+    result = await SnapshotProvider.open(layout.root).traces("gateway", FULL, TraceQuery(errors_only=True))
+    trace = result.items[0]
+    assert (len(trace.spans), trace.span_count, result.truncated) == (3, 4, True)
+    assert trace.root_service == "gateway"
