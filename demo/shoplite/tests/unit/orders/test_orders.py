@@ -137,3 +137,16 @@ async def test_cancellation_before_charge_completes_releases_the_key() -> None:
         with pytest.raises(asyncio.CancelledError):
             await task
         assert await deps.cache.get("idem:key-1") is None
+
+
+@respx.mock
+async def test_retry_after_ambiguous_charge_failure_reuses_the_order_id(deps: OrdersDeps) -> None:
+    route = respx.post(f"{PAYMENTS}/payments").mock(
+        side_effect=[httpx.ReadTimeout("slow"), httpx.Response(201, json={"amount": "10.00"})]
+    )
+    with pytest.raises(UpstreamError):
+        await service.create_order(deps, REQUEST, "key-1")
+    order = await service.create_order(deps, REQUEST, "key-1")
+    sent = [json.loads(call.request.content)["order_id"] for call in route.calls]
+    assert len(sent) == 2
+    assert sent[0] == sent[1] == order.order_id
