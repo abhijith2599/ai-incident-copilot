@@ -116,3 +116,10 @@ def test_keeps_section_comments_in_place(tmp_path: Path) -> None:
     comment = next(i for i, line in enumerate(lines) if line.lstrip().startswith("# NVIDIA NIM"))
     assert lines[comment + 1].lstrip().startswith("- name:")
     assert {m.name: m for m in load_registry(target).models}["prompt-guard"].entitled is True
+
+
+def test_matching_header_values_do_not_warn(tmp_path: Path) -> None:
+    docs = "{reset_tz: UTC, rpd: 100, tpm: 8000, verified_on: '2026-12-19', source: docs}"
+    path = models_file(tmp_path, ("a",), limits=docs)
+    assert apply_results(path, [result("a", "ok", {"rpd": 100, "tpm": 8000})], TODAY) == []
+    assert load_registry(path).models[0].limits.source == "docs"
