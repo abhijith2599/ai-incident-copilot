@@ -2,10 +2,12 @@
 
 from functools import lru_cache
 
-from pydantic import Field
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from shoplite.common.constants import DEFAULT_DB_POOL_MAX, DEFAULT_HTTP_TIMEOUT_S, ServiceName
+
+ORDER_ID_SECRET_MISSING = "SHOPLITE_ORDER_ID_SECRET must be set for the orders service"  # noqa: S105
 
 
 class ShopLiteSettings(BaseSettings):
@@ -22,6 +24,15 @@ class ShopLiteSettings(BaseSettings):
     inventory_url: str | None = None
     http_timeout_s: float = DEFAULT_HTTP_TIMEOUT_S
     db_pool_max: int = DEFAULT_DB_POOL_MAX
+    order_id_secret: SecretStr | None = Field(default=None, validation_alias="SHOPLITE_ORDER_ID_SECRET")
+
+    @model_validator(mode="after")
+    def _orders_needs_secret(self) -> "ShopLiteSettings":
+        if self.service is ServiceName.ORDERS and (
+            self.order_id_secret is None or not self.order_id_secret.get_secret_value()
+        ):
+            raise ValueError(ORDER_ID_SECRET_MISSING)
+        return self
 
 
 def require(value: str | None, env_name: str) -> str:
