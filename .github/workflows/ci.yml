@@ -47,6 +47,26 @@ jobs:
             uv run python scripts/check_commit_msg.py "$RUNNER_TEMP/msg.txt"
           done
 
+  shoplite:
+    name: shoplite (demo services)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: demo/shoplite
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: demo/shoplite/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run python ../../backend/scripts/check_file_size.py src tests load
+      - run: uv run pytest -q -m "not integration"
+
   gitleaks:
     name: gitleaks
     runs-on: ubuntu-latest

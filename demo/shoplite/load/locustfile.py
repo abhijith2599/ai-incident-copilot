@@ -1,0 +1,30 @@
+"""Baseline traffic for ShopLite: 7 product reads for every 3 checkouts, through the gateway."""
+
+import random
+import uuid
+
+from locust import HttpUser, between, task
+
+SKUS = [f"SKU-{index:03d}" for index in range(1, 21)]
+RNG = random.Random(20261221)
+
+
+class ShopUser(HttpUser):
+    """One shopper browsing and buying."""
+
+    wait_time = between(1, 3)
+
+    @task(7)
+    def view_product(self) -> None:
+        """Read a product page."""
+        sku = RNG.choice(SKUS)
+        self.client.get(f"/products/{sku}", name="/products/[sku]")
+
+    @task(3)
+    def checkout(self) -> None:
+        """Buy one product with a fresh idempotency key."""
+        self.client.post(
+            "/checkout",
+            json={"sku": RNG.choice(SKUS), "quantity": 1, "customer_id": f"cust-{RNG.randint(1, 500)}"},
+            headers={"Idempotency-Key": uuid.uuid4().hex},
+        )
