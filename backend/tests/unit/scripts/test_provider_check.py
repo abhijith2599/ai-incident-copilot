@@ -1,5 +1,5 @@
 import json
-from datetime import date
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -9,20 +9,20 @@ import respx
 from pydantic import SecretStr
 
 from copilot.core.config import Settings
-from copilot.engine.llm_gateway.registry import ModelSpec, Provider, Registry, load_registry
+from copilot.engine.llm_gateway.registry import ModelSpec, Provider, Registry
 from scripts.provider_check import (
     CHECK_MAX_TOKENS,
     CHECK_PROMPT,
     ERROR_DETAIL_CHARS,
     CheckResult,
-    apply_results,
     check_model,
+    error_detail,
     main,
     run_check,
+    save_results,
 )
 
 OK_BODY = {"choices": [{"message": {"content": "OK"}}]}
-TODAY = date(2026, 12, 20)
 
 
 def spec(name: str, provider: str = "groq", model_id: str = "openai/gpt-oss-20b") -> ModelSpec:
@@ -38,21 +38,6 @@ def spec(name: str, provider: str = "groq", model_id: str = "openai/gpt-oss-20b"
             "max_output_tokens": 1500,
             "json_schema": True,
             "tools": True,
-        }
-    )
-
-
-def result(name: str, status: str, header_limits: dict[str, int | None] | None = None) -> CheckResult:
-    return CheckResult.model_validate(
-        {
-            "name": name,
-            "provider": "groq",
-            "model_id": "m",
-            "status": status,
-            "http_status": None,
-            "latency_ms": None,
-            "header_limits": header_limits or {"rpd": None, "tpm": None},
-            "checked_at": "2026-12-20T10:00:00Z",
         }
     )
 
@@ -177,35 +162,6 @@ def test_check_continues_after_404_and_429() -> None:
     assert [r.status for r in run_check(registry, settings)] == ["not_entitled", "rate_limited", "ok"]
 
 
-def test_apply_results_sets_entitlement_and_header_limits_keeping_comments(tmp_path: Path) -> None:
-    path = tmp_path / "models.yaml"
-    path.write_text(
-        "# keep me\nmodels:\n"
-        + "".join(
-            f"  - name: {n}\n    provider: groq\n    model_id: m\n    tier: fast\n"
-            "    limits: {reset_tz: UTC}\n    max_input_tokens_per_call: 5500\n"
-            "    max_output_tokens: 1500\n    json_schema: true\n    tools: true\n"
-            for n in ("ok-model", "missing-model", "busy-model")
-        ),
-        encoding="utf-8",
-    )
-    results = [
-        result("ok-model", "ok", {"rpd": 1000, "tpm": 8000}),
-        result("missing-model", "not_entitled"),
-        result("busy-model", "rate_limited"),
-    ]
-    apply_results(path, results, TODAY)
-    assert path.read_text(encoding="utf-8").startswith("# keep me")
-    models = {m.name: m for m in load_registry(path).models}
-    assert models["ok-model"].entitled is True
-    assert models["ok-model"].limits.rpd == 1000
-    assert models["ok-model"].limits.tpm == 8000
-    assert models["ok-model"].limits.verified_on == TODAY
-    assert models["ok-model"].limits.source == "headers"
-    assert models["missing-model"].entitled is False
-    assert models["busy-model"].entitled is None
-
-
 def test_main_refuses_offline_modes(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -215,32 +171,68 @@ def test_main_refuses_offline_modes(
     assert "live" in capsys.readouterr().out
 
 
-def test_apply_results_without_changes_keeps_file_byte_identical(tmp_path: Path) -> None:
-    source = Path(__file__).resolve().parents[3] / "config" / "models.yaml"
-    target = tmp_path / "models.yaml"
-    target.write_bytes(source.read_bytes())
-    apply_results(target, [], TODAY)
-    assert target.read_bytes() == source.read_bytes()
+@respx.mock
+def test_key_in_any_format_is_removed_from_error_detail() -> None:
+    plain_key = "plainsecret123"
+    respx.post(Provider.GROQ.chat_completions_url).respond(401, text=f"<html>bad key {plain_key}</html>")
+    with httpx.Client() as client:
+        outcome = check_model(spec("g"), client, plain_key)
+    assert outcome.error is not None
+    assert plain_key not in outcome.error
 
 
-def test_apply_results_keeps_section_comments_in_place(tmp_path: Path) -> None:
-    source = Path(__file__).resolve().parents[3] / "config" / "models.yaml"
-    target = tmp_path / "models.yaml"
-    target.write_bytes(source.read_bytes())
-    last_groq = CheckResult.model_validate(
-        {
-            "name": "prompt-guard",
-            "provider": "groq",
-            "model_id": "meta-llama/llama-prompt-guard-2-22m",
-            "status": "ok",
-            "http_status": 200,
-            "latency_ms": 1,
-            "header_limits": {"rpd": 100, "tpm": 15000},
-            "checked_at": "2026-12-20T00:00:00Z",
-        }
+def test_error_detail_redacts_before_truncating() -> None:
+    leaked = "gsk_" + "b" * 40
+    response = httpx.Response(400, text="x " * (ERROR_DETAIL_CHARS // 2 - 5) + leaked)
+    assert "gsk_" not in error_detail(response, "unrelated")
+
+
+def test_non_ascii_key_is_reported_not_raised() -> None:
+    with httpx.Client() as client:
+        outcome = check_model(spec("g"), client, "key\u201d")
+    assert outcome.status == "error"
+    assert outcome.error == "UnicodeEncodeError"
+
+
+@pytest.mark.parametrize("raw", ["0", "-5", "1e3", " "])
+@respx.mock
+def test_zero_or_odd_header_values_are_unknown(raw: str) -> None:
+    respx.post(Provider.GROQ.chat_completions_url).respond(
+        200, json=OK_BODY, headers={"x-ratelimit-limit-requests": raw}
     )
-    apply_results(target, [last_groq], TODAY)
-    lines = target.read_text(encoding="utf-8").splitlines()
-    comment = next(i for i, line in enumerate(lines) if line.lstrip().startswith("# NVIDIA NIM"))
-    assert lines[comment + 1].lstrip().startswith("- name:")
-    assert load_registry(target).models[6].entitled is True
+    with httpx.Client() as client:
+        assert check_model(spec("g"), client, "k").header_limits["rpd"] is None
+
+
+@respx.mock
+def test_headers_of_other_providers_are_ignored() -> None:
+    respx.post(Provider.NIM.chat_completions_url).respond(
+        200, json=OK_BODY, headers={"x-ratelimit-limit-requests": "40"}
+    )
+    with httpx.Client() as client:
+        outcome = check_model(spec("n", "nim", "nvidia/x"), client, "k")
+    assert outcome.header_limits == {"rpd": None, "tpm": None}
+
+
+@respx.mock
+def test_main_saves_a_run_record_and_exits_by_outcome(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("scripts.provider_check.RESULTS_DIR", tmp_path)
+    monkeypatch.setenv("GROQ_API_KEY", "k")
+    registry = Registry(models=[spec("a")])
+    monkeypatch.setattr("scripts.provider_check.load_registry", lambda _path: registry)
+    route = respx.post(Provider.GROQ.chat_completions_url).respond(200, json=OK_BODY)
+    assert main([]) == 0
+    route.respond(500)
+    assert main([]) == 1
+    records = sorted(tmp_path.glob("*.json"))
+    assert records
+    saved = [CheckResult.model_validate(r) for r in json.loads(records[-1].read_text(encoding="utf-8"))]
+    assert [r.name for r in saved] == ["a"]
+
+
+def test_save_results_names_file_by_utc_minute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("scripts.provider_check.RESULTS_DIR", tmp_path)
+    path = save_results([], datetime(2026, 12, 20, 9, 5, tzinfo=UTC))
+    assert path.name == "2026-12-20T0905Z.json"
