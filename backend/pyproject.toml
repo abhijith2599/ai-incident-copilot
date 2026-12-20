@@ -4,7 +4,10 @@ version = "0.1.0"
 description = "AI Incident Copilot: an incident-triage agent with evals, guardrails and replay."
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.4",
+]
 
 [dependency-groups]
 dev = [
@@ -70,6 +73,7 @@ mypy_path = "src"
 explicit_package_bases = true
 files = ["src", "tests", "scripts"]
 enable_error_code = ["ignore-without-code"]
+plugins = ["pydantic.mypy"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
