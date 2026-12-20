@@ -7,7 +7,7 @@ x-restart: &restart
 services:
   postgres:
     <<: *restart
-    image: paradedb/paradedb:0.24.4-pg17
+    image: paradedb/paradedb:0.28.3-pg17
     profiles: [core]
     environment:
       POSTGRES_USER: copilot
