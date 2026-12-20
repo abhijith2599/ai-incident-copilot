@@ -1,5 +1,7 @@
 # AI Incident Copilot
 
+[![CI](https://github.com/abhijith2599/ai-incident-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/abhijith2599/ai-incident-copilot/actions/workflows/ci.yml)
+
 An open, measurable reference implementation of an AI SRE agent. It triages production incidents: it gathers
 metrics, logs and traces through MCP tools, diagnoses the likely root cause with cited evidence, and proposes a
 remediation that a human approves before it runs. The focus is doing this safely and measurably: server-side tool
