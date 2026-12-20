@@ -51,6 +51,8 @@ class Settings(BaseSettings):
     # Defaults match the local Docker services, so tools that need only API keys run on a fresh .env.
     database_url: PostgresDsn = PostgresDsn(LOCAL_DATABASE_URL)
     redis_url: RedisDsn = RedisDsn(LOCAL_REDIS_URL)
+    api_host: str = "127.0.0.1"
+    api_port: PositiveInt = 8000
     models_file: Path = BACKEND_ROOT / "config" / "models.yaml"
 
     gemini_api_key: SecretStr | None = None

@@ -5,12 +5,18 @@ description = "AI Incident Copilot: an incident-triage agent with evals, guardra
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
+    "fastapi>=0.168.3",
     "httpx>=0.29.0",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyyaml>=6.0.4",
+    "redis>=8.2.1",
+    "sqlalchemy[asyncio]>=2.1.10",
     "structlog>=26.1.0",
     "tzdata>=2026.6",
+    "uvicorn[standard]>=0.58.0",
 ]
 
 [dependency-groups]
@@ -70,6 +76,7 @@ ban-relative-imports = "all"
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR2004", "D"]
 "scripts/**" = ["T201"]
+"migrations/**" = ["D100"]
 
 [tool.mypy]
 strict = true
@@ -83,7 +90,8 @@ plugins = ["pydantic.mypy"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
-addopts = "-ra --strict-markers --strict-config"
+addopts = "-ra --strict-markers --strict-config -m 'not integration'"
+markers = ["integration: needs the compose core services running (excluded by default; run with -m integration)"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

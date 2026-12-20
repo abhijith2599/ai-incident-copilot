@@ -7,6 +7,8 @@ API_PREFIX = "/api/v1"
 PROBLEM_JSON_MEDIA_TYPE = "application/problem+json"
 PROBLEM_TYPE_PREFIX = "urn:copilot:problem:"
 REQUEST_ID_HEADER = "X-Request-ID"
+MAX_REQUEST_ID_LENGTH = 64
+REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._\-]+")
 
 REDACTED = "[REDACTED]"
 # A log field is masked when a word of its name (split on "_" and "-") or its suffix is listed.
