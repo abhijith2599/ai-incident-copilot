@@ -18,7 +18,8 @@ repos:
         args: [--maxkb=500]
       - id: detect-private-key
 
-  # Ruff runs from backend/uv.lock so the hook and the locked version can never drift apart.
+  # Ruff runs from backend/uv.lock so the hook and the locked version can never drift apart; it reads the
+  # nearest pyproject.toml, so demo/shoplite files use that project's rules.
   - repo: local
     hooks:
       - id: ruff-check
@@ -37,12 +38,24 @@ repos:
         language: system
         pass_filenames: false
         files: ^backend/.*\.py$
+      - id: file-size-demo
+        name: file and function size limits (demo)
+        entry: uv run --project backend python backend/scripts/check_file_size.py demo/shoplite/src demo/shoplite/tests demo/shoplite/load
+        language: system
+        pass_filenames: false
+        files: ^demo/shoplite/.*\.py$
       - id: mypy
         name: mypy --strict
         entry: uv run --directory backend mypy
         language: system
         pass_filenames: false
         files: ^backend/(.*\.py|pyproject\.toml)$
+      - id: mypy-demo
+        name: mypy --strict (demo/shoplite)
+        entry: uv run --directory demo/shoplite mypy
+        language: system
+        pass_filenames: false
+        files: ^demo/shoplite/(.*\.py|pyproject\.toml)$
       - id: import-linter
         name: import-linter contracts
         entry: uv run --directory backend lint-imports
