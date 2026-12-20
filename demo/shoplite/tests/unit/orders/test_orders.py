@@ -64,7 +64,7 @@ async def test_payment_failure_frees_the_key_for_a_retry(deps: OrdersDeps) -> No
 
 async def test_key_without_stored_order_is_a_conflict_if_body_matches(deps: OrdersDeps) -> None:
     fingerprint = service._fingerprint(REQUEST)
-    claim = json.dumps({"order_id": "pending", "fingerprint": fingerprint})
+    claim = json.dumps({"order_id": "pending", "fingerprint": fingerprint, "state": "charging"})
     await deps.cache.set("idem:key-1", claim, 60)
     with pytest.raises(ConflictError, match="still being processed"):
         await service.create_order(deps, REQUEST, "key-1")
@@ -91,31 +91,49 @@ class FailingStore(FakeStore):
         raise RuntimeError("db down")
 
 
+class FlakyStore(FakeStore):
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail = True
+
+    async def save(self, order: Order) -> None:
+        if self.fail:
+            raise RuntimeError("db down")
+        await super().save(order)
+
+
 @respx.mock
-async def test_save_failure_after_payment_releases_the_key(deps: OrdersDeps) -> None:
-    respx.post(f"{PAYMENTS}/payments").respond(201, json={"amount": "10.00"})
-    deps.store = FailingStore()
+async def test_save_failure_after_charge_keeps_claim_and_retry_does_not_charge_again(
+    deps: OrdersDeps,
+) -> None:
+    route = respx.post(f"{PAYMENTS}/payments").respond(201, json={"amount": "117.04"})
+    store = FlakyStore()
+    deps.store = store
     with pytest.raises(RuntimeError):
         await service.create_order(deps, REQUEST, "key-1")
-    assert await deps.cache.get("idem:key-1") is None
+    claim = json.loads(await deps.cache.get("idem:key-1") or "{}")
+    assert claim["state"] == "charged"
+    store.fail = False
+    order = await service.create_order(deps, REQUEST, "key-1")
+    assert order.total == Decimal("117.04")
+    assert order.order_id == claim["order_id"]
+    assert route.call_count == 1
+    assert await service.create_order(deps, REQUEST, "key-1") == order
 
 
-class HangingStore(FakeStore):
-    async def save(self, order: Order) -> None:
+class HangingPayments(httpx.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         await asyncio.Event().wait()
+        raise AssertionError("unreachable")
 
 
-@respx.mock
-async def test_cancellation_releases_the_key(deps: OrdersDeps) -> None:
-    respx.post(f"{PAYMENTS}/payments").respond(201, json={"amount": "10.00"})
-    deps.store = HangingStore()
-    task = asyncio.create_task(service.create_order(deps, REQUEST, "key-1"))
-    for _ in range(50):
-        await asyncio.sleep(0)
-        if task.done() or respx.calls.call_count:
-            break
-    await asyncio.sleep(0.05)
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert await deps.cache.get("idem:key-1") is None
+async def test_cancellation_before_charge_completes_releases_the_key() -> None:
+    async with httpx.AsyncClient(transport=HangingPayments()) as client:
+        deps = OrdersDeps(store=FakeStore(), cache=FakeCache(), client=client, payments_url=PAYMENTS)
+        task = asyncio.create_task(service.create_order(deps, REQUEST, "key-1"))
+        await asyncio.sleep(0.05)
+        assert await deps.cache.get("idem:key-1") is not None
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert await deps.cache.get("idem:key-1") is None
