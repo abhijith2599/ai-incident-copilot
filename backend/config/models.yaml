@@ -32,14 +32,14 @@ models:
     entitled: true
   - name: gemini-flash
     provider: gemini
-    model_id: gemini-3.5-flash
+    model_id: gemini-3.8-flash
     tier: strong
     limits: {reset_tz: America/Los_Angeles}
     max_input_tokens_per_call: 30000
     max_output_tokens: 4000
     json_schema: true
     tools: true
-    entitled: null
+    entitled: true
   - name: gemma-31b
     provider: gemini
     model_id: gemma-4-31b-it
@@ -50,13 +50,23 @@ models:
     json_schema: false
     tools: false
     entitled: null
+  - name: gemma-26b
+    provider: gemini
+    model_id: gemma-4-26b-a4b-it
+    tier: fast
+    limits: {reset_tz: America/Los_Angeles}
+    max_input_tokens_per_call: 30000
+    max_output_tokens: 2000
+    json_schema: false
+    tools: false
+    entitled: true
 
   # Groq (free tier, org-level limits)
   - name: groq-gpt-oss-120b
     provider: groq
     model_id: openai/gpt-oss-120b
     tier: strong
-    limits: {reset_tz: UTC, rpd: 100, tpm: 8000, verified_on: '2026-12-20', source: headers}
+    limits: {reset_tz: UTC, rpm: 10, rpd: 100, tpm: 8000, tpd: 200000, verified_on: '2026-12-20', source: docs}
     max_input_tokens_per_call: 5500
     max_output_tokens: 1500
     json_schema: true
@@ -66,7 +76,7 @@ models:
     provider: groq
     model_id: openai/gpt-oss-20b
     tier: fast
-    limits: {reset_tz: UTC, rpd: 100, tpm: 8000, verified_on: '2026-12-20', source: headers}
+    limits: {reset_tz: UTC, rpm: 10, rpd: 100, tpm: 8000, tpd: 200000, verified_on: '2026-12-20', source: docs}
     max_input_tokens_per_call: 5500
     max_output_tokens: 1500
     json_schema: true
@@ -76,7 +86,7 @@ models:
     provider: groq
     model_id: meta-llama/llama-prompt-guard-2-22m
     tier: classifier
-    limits: {reset_tz: UTC, rpd: 100, tpm: 15000, verified_on: '2026-12-20', source: headers}
+    limits: {reset_tz: UTC, rpm: 10, rpd: 100, tpm: 15000, tpd: 500000, verified_on: '2026-12-20', source: docs}
     max_input_tokens_per_call: 512
     max_output_tokens: 16
     json_schema: false

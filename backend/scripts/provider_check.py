@@ -187,10 +187,8 @@ def _apply_one(entry: dict[str, Any], outcome: CheckResult, today: date, proven:
         source = entry["limits"].get("source")
         if source in (None, HEADER_SOURCE):
             entry["limits"].update({**measured, "verified_on": today.isoformat(), "source": HEADER_SOURCE})
-        else:
-            warnings.append(
-                f"{outcome.name}: limits have source {source}; header values {measured} not written"
-            )
+        elif any(entry["limits"].get(k) != v for k, v in measured.items()):
+            warnings.append(f"{outcome.name}: limits have source {source}; header values {measured} differ")
     return warnings
 
 
