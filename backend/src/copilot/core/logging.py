@@ -3,6 +3,10 @@
 Containers log JSON to stdout (collected by the OTel Collector); local runs get readable console output and,
 when `log_dir` is set, a daily-rotated file. Every line carries the bound request/run/incident ids, and
 secrets are masked before anything is written. Prompts and LLM payloads are never logged here.
+
+Masking runs twice: on the event fields (by field name and by secret shape), then on the rendered line (by
+shape only). The second pass catches values that only become text at render time, such as stdlib `%s`
+arguments, which is why field-name masking cannot protect them: log secrets as fields, never inside messages.
 """
 
 import logging
@@ -12,6 +16,7 @@ from logging.handlers import TimedRotatingFileHandler
 from typing import Any
 
 import structlog
+from pydantic import BaseModel
 from structlog.types import EventDict, Processor, WrappedLogger
 
 from copilot.core.config import Settings
@@ -19,32 +24,42 @@ from copilot.core.constants import (
     LOG_CONTEXT_KEYS,
     REDACTED,
     SECRET_VALUE_PATTERN,
+    SENSITIVE_KEY_EXACT,
     SENSITIVE_KEY_SUFFIXES,
     SENSITIVE_KEY_WORDS,
 )
 
 HANDLER_NAME_PREFIX = "copilot"
-LOG_FILE_NAME = "copilot.log"
+DEFAULT_PROCESS_NAME = "api"
 ROTATE_AT = "midnight"
 
 
 def is_sensitive_key(key: str) -> bool:
     """Return True if a field name looks like it holds a secret."""
     normalized = key.lower().replace("-", "_")
-    words = set(normalized.split("_"))
-    return bool(words & SENSITIVE_KEY_WORDS) or normalized.endswith(SENSITIVE_KEY_SUFFIXES)
+    if normalized in SENSITIVE_KEY_EXACT or normalized.endswith(SENSITIVE_KEY_SUFFIXES):
+        return True
+    return bool(set(normalized.split("_")) & SENSITIVE_KEY_WORDS)
+
+
+def scrub_text(text: str) -> str:
+    """Mask anything in `text` shaped like a secret."""
+    return SECRET_VALUE_PATTERN.sub(REDACTED, text)
 
 
 # Log events are arbitrary JSON-like data, so values are typed as Any.
 def redact(value: Any) -> Any:
     """Return a copy of `value` with secret fields and provider keys masked, at any depth."""
+    if isinstance(value, bool | int | float | None):
+        return value
     if isinstance(value, Mapping):
         return {k: REDACTED if is_sensitive_key(str(k)) else redact(v) for k, v in value.items()}
-    if isinstance(value, list | tuple):
+    if isinstance(value, BaseModel):
+        return redact(value.model_dump(mode="json"))
+    if isinstance(value, list | tuple | set | frozenset):
         return [redact(item) for item in value]
-    if isinstance(value, str):
-        return SECRET_VALUE_PATTERN.sub(REDACTED, value)
-    return value
+    # Exceptions and other objects are rendered with str() later, so mask that text now.
+    return scrub_text(value if isinstance(value, str) else str(value))
 
 
 def _redact_processor(_logger: WrappedLogger, _method: str, event_dict: EventDict) -> EventDict:
@@ -64,14 +79,21 @@ def _shared_processors() -> list[Processor]:
     ]
 
 
+def _scrubbed(renderer: Processor) -> Processor:
+    def render(logger: WrappedLogger, method: str, event_dict: EventDict) -> str:
+        return scrub_text(str(renderer(logger, method, event_dict)))
+
+    return render
+
+
 def _formatter(renderer: Processor) -> logging.Formatter:
     return structlog.stdlib.ProcessorFormatter(
         foreign_pre_chain=_shared_processors(),
-        processors=[structlog.stdlib.ProcessorFormatter.remove_processors_meta, renderer],
+        processors=[structlog.stdlib.ProcessorFormatter.remove_processors_meta, _scrubbed(renderer)],
     )
 
 
-def _build_handlers(settings: Settings) -> list[logging.Handler]:
+def _build_handlers(settings: Settings, process_name: str) -> list[logging.Handler]:
     console_renderer: Processor = (
         structlog.processors.JSONRenderer()
         if settings.log_json
@@ -84,7 +106,8 @@ def _build_handlers(settings: Settings) -> list[logging.Handler]:
     if settings.log_dir is not None:
         settings.log_dir.mkdir(parents=True, exist_ok=True)
         file_handler = TimedRotatingFileHandler(
-            settings.log_dir / LOG_FILE_NAME,
+            # One file per process: on Windows, rollover fails if another process has the file open.
+            settings.log_dir / f"copilot-{process_name}.log",
             when=ROTATE_AT,
             backupCount=settings.log_retention_days,
             encoding="utf-8",
@@ -105,8 +128,11 @@ def _replace_own_handlers(root: logging.Logger, handlers: list[logging.Handler])
         root.addHandler(handler)
 
 
-def configure_logging(settings: Settings) -> None:
-    """Set up logging for the whole process. Safe to call more than once."""
+def configure_logging(settings: Settings, process_name: str = DEFAULT_PROCESS_NAME) -> None:
+    """Set up logging for the whole process (`api` or `worker`). Safe to call more than once.
+
+    Call it before anything else logs: records emitted earlier bypass redaction.
+    """
     structlog.configure(
         processors=[*_shared_processors(), structlog.stdlib.ProcessorFormatter.wrap_for_formatter],
         logger_factory=structlog.stdlib.LoggerFactory(),
@@ -115,7 +141,7 @@ def configure_logging(settings: Settings) -> None:
     )
     root = logging.getLogger()
     root.setLevel(settings.log_level)
-    _replace_own_handlers(root, _build_handlers(settings))
+    _replace_own_handlers(root, _build_handlers(settings, process_name))
     for name, level in settings.noisy_loggers.items():
         logging.getLogger(name).setLevel(level)
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):

@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from pydantic import BaseModel
 
 from copilot.core.config import Settings
 from copilot.core.constants import REDACTED
@@ -17,6 +18,13 @@ from copilot.core.logging import (
 )
 
 FAKE_GEMINI_KEY = "AIza" + "x" * 35
+FAKE_GOOGLE_AQ_KEY = "AQ." + "z" * 45
+FAKE_OPENROUTER_KEY = "sk-or-v1-" + "a" * 64
+
+
+class Credentials(BaseModel):
+    api_key: str
+    region: str
 
 
 @pytest.fixture(autouse=True)
@@ -57,18 +65,80 @@ def test_redact_masks_sensitive_keys_at_any_depth() -> None:
     }
 
 
-@pytest.mark.parametrize("key", ["groq_api_key", "x-api-key", "access_token", "Set-Cookie", "db_password"])
+@pytest.mark.parametrize(
+    "key",
+    ["groq_api_key", "x-api-key", "access_token", "token", "Set-Cookie", "db_password", "email", "client_ip"],
+)
 def test_redact_masks_secret_field_names(key: str) -> None:
     assert redact({key: "v"}) == {key: REDACTED}
 
 
-@pytest.mark.parametrize("key", ["input_tokens", "output_tokens", "key_count", "monkey"])
+@pytest.mark.parametrize(
+    "key",
+    ["input_tokens", "output_tokens", "token_count", "max_token", "token_budget", "key_count", "monkey"],
+)
 def test_redact_keeps_ordinary_field_names(key: str) -> None:
     assert redact({key: 5}) == {key: 5}
 
 
-def test_redact_masks_provider_keys_inside_text() -> None:
-    assert redact({"error": f"bad key {FAKE_GEMINI_KEY} sent"}) == {"error": f"bad key {REDACTED} sent"}
+@pytest.mark.parametrize("secret", [FAKE_GEMINI_KEY, FAKE_GOOGLE_AQ_KEY, FAKE_OPENROUTER_KEY])
+def test_redact_masks_provider_keys_inside_text(secret: str) -> None:
+    assert redact({"error": f"bad key {secret} sent"}) == {"error": f"bad key {REDACTED} sent"}
+
+
+def test_redact_masks_dsn_password_and_bearer_tokens() -> None:
+    event = {
+        "dsn": "postgresql://copilot:hunter2@db:5432/copilot",
+        "header": "Authorization: Bearer abcdefghijklmnop.qrstuvwx",
+    }
+    assert redact(event) == {
+        "dsn": f"postgresql://{REDACTED}@db:5432/copilot",
+        "header": f"Authorization: {REDACTED}",
+    }
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["disk-pressure-on-node-worker-01", "task-reconcile-orders-nightly-batch", "risk-score-recalc-job"],
+)
+def test_redact_keeps_incident_names_that_look_like_keys(text: str) -> None:
+    assert redact({"alert_name": text}) == {"alert_name": text}
+
+
+def test_redact_masks_secrets_inside_exceptions_models_and_sets() -> None:
+    event = {
+        "error": RuntimeError(f"bad key {FAKE_GEMINI_KEY}"),
+        "creds": Credentials(api_key="plain-secret", region="us"),
+        "keys": {FAKE_GEMINI_KEY},
+    }
+    assert redact(event) == {
+        "error": f"bad key {REDACTED}",
+        "creds": {"api_key": REDACTED, "region": "us"},
+        "keys": [REDACTED],
+    }
+
+
+def test_rendered_line_is_scrubbed_even_for_stdlib_format_args(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(settings())
+    logging.getLogger("lib").warning("config %s", {"key": FAKE_GEMINI_KEY})
+    out = capsys.readouterr().out
+    assert FAKE_GEMINI_KEY not in out
+    assert REDACTED in out
+
+
+def test_exception_objects_logged_by_app_code_are_scrubbed(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging(settings())
+    get_logger("test").warning("call_failed", error=RuntimeError(f"bad key {FAKE_GEMINI_KEY}"))
+    assert FAKE_GEMINI_KEY not in capsys.readouterr().out
+
+
+def test_lowercase_log_level_is_accepted() -> None:
+    assert settings(log_level="debug").log_level == "DEBUG"
+
+
+def test_invalid_noisy_logger_level_is_rejected() -> None:
+    with pytest.raises(ValueError, match="noisy_loggers"):
+        settings(noisy_loggers={"httpx": "LOUD"})
 
 
 def test_setup_is_idempotent() -> None:
@@ -115,6 +185,6 @@ def test_rotating_file_handler_when_log_dir_is_set(tmp_path: Path) -> None:
     for handler in our_handlers():
         handler.flush()
     files = list(tmp_path.glob("*.log"))
-    assert len(files) == 1
+    assert [f.name for f in files] == ["copilot-api.log"]
     assert "written_to_file" in files[0].read_text(encoding="utf-8")
     assert len(our_handlers()) == 2

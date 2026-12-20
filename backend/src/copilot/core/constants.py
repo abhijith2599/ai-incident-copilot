@@ -1,6 +1,7 @@
 """Global constants. Feature-specific values belong in the feature's own constants.py."""
 
 import re
+from typing import Literal
 
 API_PREFIX = "/api/v1"
 PROBLEM_JSON_MEDIA_TYPE = "application/problem+json"
@@ -8,33 +9,42 @@ PROBLEM_TYPE_PREFIX = "urn:copilot:problem:"
 REQUEST_ID_HEADER = "X-Request-ID"
 
 REDACTED = "[REDACTED]"
-# A log field is masked when one of its words (split on "_" and "-") is listed or it ends with a suffix.
-# Whole words, so "access_token" is masked while "input_tokens" (a count) is kept.
+# A log field is masked when a word of its name (split on "_" and "-") or its suffix is listed.
+# "token" alone is not a word here, so token counts and budgets (input_tokens, token_count) stay visible.
 SENSITIVE_KEY_WORDS = frozenset(
-    {
-        "password",
-        "passwd",
-        "secret",
-        "token",
-        "authorization",
-        "cookie",
-        "credential",
-        "credentials",
-        "apikey",
-    }
+    {"password", "passwd", "secret", "authorization", "cookie", "credential", "credentials", "apikey"}
+    | {"email", "phone"}
 )
-SENSITIVE_KEY_SUFFIXES = ("api_key", "private_key")
-# Provider key shapes, so a key pasted into an error message is still masked.
+SENSITIVE_KEY_SUFFIXES = (
+    "api_key",
+    "private_key",
+    "access_token",
+    "refresh_token",
+    "id_token",
+    "bearer_token",
+    "auth_token",
+    "session_token",
+    "ip_address",
+    "client_ip",
+)
+SENSITIVE_KEY_EXACT = frozenset({"token"})
+# Secret shapes, so a secret inside free text (an error, a DSN) is still masked. The left boundary stops
+# ordinary names such as "disk-pressure-..." from matching a key prefix.
+_NOT_AFTER_WORD = r"(?<![A-Za-z0-9_\-])"
 SECRET_VALUE_PATTERN = re.compile(
-    r"AIza[0-9A-Za-z_\-]{35}"
-    r"|gsk_[0-9A-Za-z]{20,}"
-    r"|nvapi-[0-9A-Za-z_\-]{20,}"
-    r"|sk-[0-9A-Za-z_\-]{20,}"
+    rf"{_NOT_AFTER_WORD}AIza[0-9A-Za-z_\-]{{35}}"
+    rf"|{_NOT_AFTER_WORD}AQ\.[0-9A-Za-z_\-]{{20,}}"
+    rf"|{_NOT_AFTER_WORD}gsk_[0-9A-Za-z]{{20,}}"
+    rf"|{_NOT_AFTER_WORD}nvapi-[0-9A-Za-z_\-]{{20,}}"
+    rf"|{_NOT_AFTER_WORD}sk-or-v1-[0-9a-f]{{64}}"
+    r"|(?i:bearer)\s+[A-Za-z0-9._~+/=\-]{16,}"
+    r"|(?<=://)[^/\s:@]+:[^@\s/]+(?=@)"
 )
 
 LOG_CONTEXT_KEYS = frozenset({"request_id", "run_id", "incident_id"})
 DEFAULT_LOG_RETENTION_DAYS = 14
-DEFAULT_NOISY_LOGGERS = {
+LogLevelName = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+DEFAULT_NOISY_LOGGERS: dict[str, LogLevelName] = {
     "httpx": "WARNING",
     "httpcore": "WARNING",
     "asyncio": "WARNING",
