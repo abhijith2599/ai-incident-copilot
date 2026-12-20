@@ -3,12 +3,16 @@
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
 from shoplite.common.errors import ProblemError, UpstreamError
+from shoplite.common.logging import get_logger
 from shoplite.common.settings import ShopLiteSettings
 
+log = get_logger(__name__)
+UPSTREAM_DETAIL = "upstream service unavailable"
 SERVER_ERROR_FLOOR = 500
 CLIENT_ERROR_FLOOR = 400
 
@@ -18,6 +22,11 @@ async def upstream_client(settings: ShopLiteSettings) -> AsyncIterator[httpx.Asy
     """Yield the shared HTTP client for calls to other ShopLite services."""
     async with httpx.AsyncClient(timeout=settings.http_timeout_s) as client:
         yield client
+
+
+def _upstream_name(url: str) -> str:
+    """Host name only: no scheme, port, path or credentials."""
+    return urlsplit(url).hostname or "unknown"
 
 
 def _problem_detail(response: httpx.Response) -> str:
@@ -45,10 +54,13 @@ async def call_upstream(
     try:
         response = await client.request(method, url, json=json, headers=headers)
     except httpx.HTTPError as exc:
-        msg = f"{method} {url} failed: {type(exc).__name__}"
-        raise UpstreamError(msg) from exc
+        log.warning("upstream_failed", method=method, upstream=_upstream_name(url), error=type(exc).__name__)
+        raise UpstreamError(UPSTREAM_DETAIL) from exc
     if response.status_code >= SERVER_ERROR_FLOOR:
-        raise UpstreamError(f"{method} {url} returned {response.status_code}")
+        log.warning(
+            "upstream_failed", method=method, upstream=_upstream_name(url), status=response.status_code
+        )
+        raise UpstreamError(UPSTREAM_DETAIL)
     if response.status_code >= CLIENT_ERROR_FLOOR:
         raise ProblemError(response.status_code, "Upstream rejected the request", _problem_detail(response))
     return response.json()

@@ -43,6 +43,8 @@ async def test_upstream_500_becomes_502_problem_json(client: httpx.AsyncClient) 
     assert response.status_code == 502
     assert response.headers["content-type"].startswith("application/problem+json")
     assert response.json()["status"] == 502
+    assert "orders-upstream" not in response.text
+    assert "18102" not in response.text
 
 
 @respx.mock
@@ -50,6 +52,8 @@ async def test_upstream_timeout_becomes_502(client: httpx.AsyncClient) -> None:
     respx.post(f"{ORDERS}/orders").mock(side_effect=httpx.ReadTimeout("slow"))
     response = await client.post("/checkout", json=BODY)
     assert response.status_code == 502
+    assert ORDERS not in response.text
+    assert "ReadTimeout" not in response.text
 
 
 @respx.mock
