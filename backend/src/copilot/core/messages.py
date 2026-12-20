@@ -1,0 +1,19 @@
+"""User-facing messages and error codes shared across the app. Feature messages live in each feature."""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class Message:
+    """A stable machine-readable code with its default human-readable text."""
+
+    code: str
+    text: str
+
+
+class CoreMessages:
+    """Messages that are not owned by any one feature."""
+
+    INTERNAL_ERROR = Message(code="internal_error", text="An unexpected error occurred.")
+    VALIDATION_ERROR = Message(code="validation_error", text="The request is not valid.")
+    NOT_FOUND = Message(code="not_found", text="The requested resource was not found.")
