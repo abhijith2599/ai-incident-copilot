@@ -6,14 +6,20 @@ This is the only module that reads configuration. Everything else calls `get_set
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Self
+from typing import Annotated, Self
 
-from pydantic import PostgresDsn, RedisDsn, SecretStr, model_validator
+from pydantic import BeforeValidator, Field, PositiveInt, PostgresDsn, RedisDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from copilot.core.constants import DEFAULT_LOG_RETENTION_DAYS, DEFAULT_NOISY_LOGGERS, LogLevelName
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
 LOCAL_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@localhost:5432/copilot"
 LOCAL_REDIS_URL = "redis://localhost:6379/0"
+LogLevel = Annotated[
+    LogLevelName,
+    BeforeValidator(lambda value: value.upper() if isinstance(value, str) else value),
+]
 OFFLINE_MODE_ERROR = "{mode} mode cannot call live LLMs; set ALLOW_LIVE_LLM=false"
 
 
@@ -51,6 +57,12 @@ class Settings(BaseSettings):
     groq_api_key: SecretStr | None = None
     nvidia_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
+
+    log_level: LogLevel = "INFO"
+    log_json: bool = False
+    log_dir: Path | None = None
+    log_retention_days: PositiveInt = DEFAULT_LOG_RETENTION_DAYS
+    noisy_loggers: dict[str, LogLevel] = Field(default_factory=lambda: dict(DEFAULT_NOISY_LOGGERS))
 
     @model_validator(mode="after")
     def _offline_modes_stay_offline(self) -> Self:

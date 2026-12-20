@@ -1,0 +1,65 @@
+"""Domain errors and their RFC 9457 problem details.
+
+Services raise `AppError` subclasses, never HTTP exceptions. This module turns them into a framework-free
+`ProblemDetail`; the app factory registers the FastAPI handler that sends it as `application/problem+json`.
+"""
+
+from http import HTTPStatus
+from typing import ClassVar
+
+from pydantic import BaseModel
+
+from copilot.core.constants import PROBLEM_TYPE_PREFIX
+from copilot.core.messages import CoreMessages, Message
+
+
+class AppError(Exception):
+    """Base for every expected error. Subclasses set `status` and `message`."""
+
+    status: ClassVar[HTTPStatus] = HTTPStatus.INTERNAL_SERVER_ERROR
+    message: ClassVar[Message] = CoreMessages.INTERNAL_ERROR
+
+    def __init__(self, detail: str | None = None) -> None:
+        """Create the error; `detail` replaces the message's default text for this occurrence."""
+        self.detail = detail or self.message.text
+        super().__init__(self.detail)
+
+    @property
+    def code(self) -> str:
+        """The stable error code clients match on."""
+        return self.message.code
+
+
+class NotFoundError(AppError):
+    """A requested resource does not exist."""
+
+    status = HTTPStatus.NOT_FOUND
+    message = CoreMessages.NOT_FOUND
+
+
+class ProblemDetail(BaseModel):
+    """RFC 9457 problem details, plus the stable `code`."""
+
+    type: str
+    title: str
+    status: int
+    code: str
+    detail: str
+    instance: str | None
+
+
+def problem_for(error: AppError, instance: str | None) -> ProblemDetail:
+    """Build the problem body for an expected error."""
+    return ProblemDetail(
+        type=f"{PROBLEM_TYPE_PREFIX}{error.code}",
+        title=error.status.phrase,
+        status=error.status.value,
+        code=error.code,
+        detail=error.detail,
+        instance=instance,
+    )
+
+
+def problem_for_unexpected(instance: str | None) -> ProblemDetail:
+    """Build the problem body for an unexpected exception, without leaking its details."""
+    return problem_for(AppError(), instance)

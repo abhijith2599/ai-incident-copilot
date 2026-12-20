@@ -72,14 +72,15 @@ features/runs/services/
 - Success returns the resource schema with the right status (200/201/202/204). Lists return
   `Page[T] = {items, total, next_cursor}`.
 - Errors are RFC 9457 `application/problem+json`: `{type, title, status, code, detail, instance}`. One exception
-  handler maps `AppError` subclasses to responses; `code` and text come from `messages.py`.
+  handler maps `AppError` subclasses to responses; `code` and text come from `messages.py`. `core/errors.py`
+  builds the problem body without FastAPI (`problem_for`); the handler itself lives in `main.py`.
 - Every input is a schema; no raw `dict` bodies. Webhooks take an idempotency key.
 
 ```python
 # features/runs/exceptions.py
 class RunNotFoundError(AppError):
-    status = 404
-    code = RunMessages.NOT_FOUND.code
+    status = HTTPStatus.NOT_FOUND
+    message = RunMessages.NOT_FOUND
 
 
 # features/runs/messages.py
