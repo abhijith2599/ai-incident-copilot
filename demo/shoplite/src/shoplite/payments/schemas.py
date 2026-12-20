@@ -20,3 +20,5 @@ class Payment(BaseModel):
     order_id: str
     amount: Decimal
     status: str
+    sku: str = ""
+    quantity: int = 0

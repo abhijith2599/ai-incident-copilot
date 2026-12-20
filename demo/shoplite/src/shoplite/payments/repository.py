@@ -12,24 +12,40 @@ CREATE TABLE IF NOT EXISTS payments (
     payment_id TEXT PRIMARY KEY, order_id TEXT NOT NULL, amount NUMERIC(12, 2) NOT NULL,
     status TEXT NOT NULL, created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS sku TEXT NOT NULL DEFAULT '';
+ALTER TABLE payments ADD COLUMN IF NOT EXISTS quantity INTEGER NOT NULL DEFAULT 0;
 CREATE UNIQUE INDEX IF NOT EXISTS payments_order_id_key ON payments (order_id);
 """
-INSERT = (
-    "INSERT INTO payments (payment_id, order_id, amount, status) VALUES ($1, $2, $3, $4) "
-    "ON CONFLICT (order_id) DO NOTHING"
+CLAIM = (
+    "INSERT INTO payments (payment_id, order_id, amount, status, sku, quantity) "
+    "VALUES ($1, $2, 0, 'pending', $3, $4) ON CONFLICT (order_id) DO NOTHING RETURNING payment_id"
 )
-SELECT_BY_ORDER = "SELECT payment_id, order_id, amount, status FROM payments WHERE order_id = $1"
+MARK_CHARGED = (
+    "UPDATE payments SET amount = $2, status = 'charged' WHERE order_id = $1 AND status = 'pending'"
+)
+RELEASE = "DELETE FROM payments WHERE order_id = $1 AND status = 'pending'"
+SELECT_BY_ORDER = (
+    "SELECT payment_id, order_id, amount, status, sku, quantity FROM payments WHERE order_id = $1"
+)
 
 
 class PaymentStore(Protocol):
     """What the payments service needs from storage."""
 
     async def get_by_order(self, order_id: str) -> Payment | None:
-        """Return the payment already recorded for an order, or None."""
+        """Return the payment recorded for an order, or None."""
         ...
 
-    async def save(self, payment_id: str, order_id: str, amount: Decimal, status: str) -> Payment:
-        """Persist a payment, or return the one already recorded for the order."""
+    async def claim(self, payment_id: str, order_id: str, sku: str, quantity: int) -> bool:
+        """Atomically record a pending payment for the order; False if one already exists."""
+        ...
+
+    async def mark_charged(self, order_id: str, amount: Decimal) -> Payment:
+        """Turn the order's pending payment into a charged one."""
+        ...
+
+    async def release(self, order_id: str) -> None:
+        """Delete the order's pending payment so a retry can claim it again."""
         ...
 
 
@@ -45,14 +61,22 @@ class PgPaymentRepository:
         await self._pool.execute(SCHEMA)
 
     async def get_by_order(self, order_id: str) -> Payment | None:
-        """Return the payment already recorded for an order, or None."""
+        """Return the payment recorded for an order, or None."""
         row = await self._pool.fetchrow(SELECT_BY_ORDER, order_id)
         return Payment(**dict(row)) if row else None
 
-    async def save(self, payment_id: str, order_id: str, amount: Decimal, status: str) -> Payment:
-        """Persist a payment, or return the one a concurrent call recorded for the same order."""
-        await self._pool.execute(INSERT, payment_id, order_id, amount, status)
+    async def claim(self, payment_id: str, order_id: str, sku: str, quantity: int) -> bool:
+        """Insert a pending payment; the unique order_id index lets exactly one caller win."""
+        return await self._pool.fetchval(CLAIM, payment_id, order_id, sku, quantity) is not None
+
+    async def mark_charged(self, order_id: str, amount: Decimal) -> Payment:
+        """Record the amount and mark the claimed payment charged."""
+        await self._pool.execute(MARK_CHARGED, order_id, amount)
         stored = await self.get_by_order(order_id)
         if stored is None:
-            raise RuntimeError("payment missing right after insert")
+            raise RuntimeError("payment missing after charge")
         return stored
+
+    async def release(self, order_id: str) -> None:
+        """Delete a pending payment."""
+        await self._pool.execute(RELEASE, order_id)
