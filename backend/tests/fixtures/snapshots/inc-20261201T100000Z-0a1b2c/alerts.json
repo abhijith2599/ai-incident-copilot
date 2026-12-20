@@ -1,0 +1,14 @@
+[
+  {
+    "fingerprint": "f1a2b3c4",
+    "name": "GatewayHighErrorRate",
+    "status": "firing",
+    "starts_at": "2026-12-01T10:07:00Z",
+    "ends_at": null,
+    "labels": {
+      "service": "gateway",
+      "symptom": "error_rate",
+      "severity": "page"
+    }
+  }
+]

@@ -1,0 +1,48 @@
+{
+  "incident_id": "inc-20261201T100000Z-0a1b2c",
+  "started_at": "2026-12-01T10:07:00Z",
+  "window": {
+    "start": "2026-12-01T10:00:00Z",
+    "end": "2026-12-01T10:10:00Z"
+  },
+  "window_truncated": false,
+  "origin": "shoplite",
+  "services": [
+    "gateway",
+    "orders",
+    "payments",
+    "inventory"
+  ],
+  "exported_at": "2026-12-01T11:00:00Z",
+  "exporter_commit": null,
+  "schema_version": 1,
+  "sources": {
+    "metrics": "ok",
+    "logs": "ok",
+    "spans": "ok",
+    "alerts": "ok",
+    "deploys": "ok"
+  },
+  "files": {
+    "metrics.parquet": {
+      "rows": 800,
+      "sha256": "c8566b6346763685e87e8e43dbe37531b26d39a8d64882c0f6a2b27f81cfbf4b"
+    },
+    "logs.parquet": {
+      "rows": 74,
+      "sha256": "81760fe17d0dbc96b7a851600d3f39aa10682f64ac2cce6f10ead938d6c63536"
+    },
+    "spans.parquet": {
+      "rows": 7,
+      "sha256": "0549725c8710e0a0e53f009aa9eb483a61d9461cc1e2c06f233f0ee4f6ee531f"
+    },
+    "alerts.json": {
+      "rows": 1,
+      "sha256": "040467df17d17314f21eb888094bd95611461c02b2f92bfec79cafd21c26bf3d"
+    },
+    "deploys.json": {
+      "rows": 1,
+      "sha256": "523c6661411072ce18d8fde78de025528970491137cfd113117a491108284cd6"
+    }
+  }
+}

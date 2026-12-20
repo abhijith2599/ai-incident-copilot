@@ -14,3 +14,5 @@
 *.woff binary
 *.woff2 binary
 *.zip binary
+*.parquet binary
+backend/tests/fixtures/snapshots/** -text
