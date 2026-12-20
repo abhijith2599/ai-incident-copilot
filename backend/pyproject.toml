@@ -7,8 +7,10 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
     "alembic>=1.20.1",
     "asyncpg>=0.32.0",
+    "duckdb>=2.0.1",
     "fastapi>=0.168.3",
     "httpx>=0.29.0",
+    "pyarrow>=26.0.1",
     "pydantic>=2.14.4",
     "pydantic-settings>=2.16.4",
     "pyyaml>=6.0.4",
@@ -87,11 +89,16 @@ files = ["src", "tests", "scripts"]
 enable_error_code = ["ignore-without-code"]
 plugins = ["pydantic.mypy"]
 
+[[tool.mypy.overrides]]
+# pyarrow ships no type stubs.
+module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra --strict-markers --strict-config -m 'not integration'"
-markers = ["integration: needs the compose core services running (excluded by default; run with -m integration)"]
+markers = ["integration: needs the compose services or the network (excluded by default; run with -m integration)"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 

@@ -1,0 +1,11 @@
+[
+  {
+    "service": "payments",
+    "commit_sha": "c0ffee1234567890c0ffee1234567890c0ffee12",
+    "previous_sha": "abc1234567890abc1234567890abc1234567890a",
+    "deployed_at": "2026-12-01T10:05:00Z",
+    "image": "shoplite/payments:2",
+    "message": "Update pricing",
+    "diff": "--- a/payments/pricing.py\n+++ b/payments/pricing.py\n@@ -1,1 +1,1 @@\n-total = round(amount, 2)\n+total = int(amount)\n"
+  }
+]
