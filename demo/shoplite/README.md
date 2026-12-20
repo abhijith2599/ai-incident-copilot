@@ -1,0 +1,21 @@
+# ShopLite
+
+Four small FastAPI services (`gateway`, `orders`, `payments`, `inventory`) that the Incident Copilot monitors and
+that demo faults are injected into. One package (`shoplite`), one image per service (selected by
+`SHOPLITE_SERVICE`). Faults are injected by `fault_injector/` (added later).
+
+```powershell
+uv sync
+uv run pytest -q          # unit tests, no Docker
+uv run ruff check .; uv run ruff format --check .; uv run mypy
+$env:SHOPLITE_SERVICE = "gateway"; uv run python -m shoplite   # needs ORDERS_URL and INVENTORY_URL
+```
+
+Flow: `POST /checkout` (gateway) -> `POST /orders` (orders) -> `POST /payments` (payments) -> `POST /reservations`
+(inventory). `GET /products/{sku}` goes gateway -> inventory. Every service has `/healthz` and `/readyz`.
+Downstream failures surface as `502 application/problem+json`; the gateway never retries.
+
+Logs are one JSON object per line on stdout (`timestamp`, `level`, `message`, `service`, `trace_id`, `span_id`).
+Traces and metrics leave through OTLP (`OTEL_*` variables); `OTEL_SDK_DISABLED=true` turns telemetry off.
+
+Baseline load: `load/locustfile.py` (7 product reads : 3 checkouts), run from its own image (Task 2).
