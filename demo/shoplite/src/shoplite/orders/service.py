@@ -1,9 +1,9 @@
 """Orders use cases: create an order exactly once per idempotency key, read it back."""
 
 import hashlib
+import hmac
 import json
 from decimal import Decimal
-from uuid import UUID, uuid5
 
 from shoplite.common.constants import IDEMPOTENCY_TTL_S
 from shoplite.common.errors import ConflictError, NotFoundError
@@ -15,17 +15,19 @@ from shoplite.orders.schemas import Order, OrderRequest
 CONFIRMED = "confirmed"
 CHARGING = "charging"
 CHARGED = "charged"
-ORDER_NAMESPACE = UUID("6f1d3c52-8a0e-4b7a-9c1e-2d5b7e4a1f90")
+ORDER_ID_LENGTH = 32
 IN_FLIGHT = "an order with this idempotency key is still being processed"
 
 
-def _idempotency_key(key: str) -> str:
-    return f"idem:{key}"
+def _idempotency_key(customer_id: str, key: str) -> str:
+    """Cache slot scoped to the customer, so two customers can reuse the same client key."""
+    return f"idem:{customer_id}:{key}"
 
 
-def _order_id(key: str) -> str:
-    """Derive the order id from the idempotency key, so every retry uses the same payments key."""
-    return uuid5(ORDER_NAMESPACE, key).hex
+def _order_id(secret: str, customer_id: str, key: str) -> str:
+    """Keyed hash of customer and key: every retry gets the same id, and ids cannot be guessed from keys."""
+    digest = hmac.new(secret.encode(), f"{customer_id}|{key}".encode(), hashlib.sha256).hexdigest()
+    return digest[:ORDER_ID_LENGTH]
 
 
 def _fingerprint(order_request: OrderRequest) -> str:
@@ -55,7 +57,7 @@ async def _save_order(deps: OrdersDeps, order_request: OrderRequest, order_id: s
 
 async def _replay(deps: OrdersDeps, order_request: OrderRequest, key: str) -> Order:
     """Answer a repeated key: the stored order, or finish saving a charged one; 409 otherwise."""
-    raw = await deps.cache.get(_idempotency_key(key))
+    raw = await deps.cache.get(_idempotency_key(order_request.customer_id, key))
     if raw is None:
         raise ConflictError(IN_FLIGHT)
     claim = json.loads(raw)
@@ -83,15 +85,15 @@ async def _charge(deps: OrdersDeps, order_request: OrderRequest, order_id: str) 
 async def create_order(deps: OrdersDeps, order_request: OrderRequest, key: str) -> Order:
     """Charge and store an order; the same idempotency key and body always return the same order.
 
-    The order id is derived from the key, so a retry after an ambiguous failure (timeout, cancel after
-    the request was sent) sends payments the same order id and its dedupe returns the existing charge
-    instead of charging again. That makes releasing the claim on failure safe. Once payments accepted
-    the charge the claim is kept in state "charged"; if writing that state fails, a retry still
-    converges because payments returns the existing payment for the order id.
+    The order id is a keyed hash of customer and key, so a retry after an ambiguous failure (timeout, cancel
+    after the request was sent) sends payments the same order id and its dedupe returns the existing charge
+    instead of charging again. That makes releasing the claim on failure safe. Once payments accepted the
+    charge the claim is kept in state "charged"; if writing that state fails, a retry still converges because
+    payments returns the existing payment for the order id.
     """
-    order_id = _order_id(key)
+    order_id = _order_id(deps.order_id_secret.get_secret_value(), order_request.customer_id, key)
     fingerprint = _fingerprint(order_request)
-    slot = _idempotency_key(key)
+    slot = _idempotency_key(order_request.customer_id, key)
     if not await deps.cache.set_if_absent(slot, _claim(order_id, fingerprint, CHARGING), IDEMPOTENCY_TTL_S):
         return await _replay(deps, order_request, key)
     try:

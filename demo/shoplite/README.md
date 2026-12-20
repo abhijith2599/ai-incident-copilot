@@ -18,6 +18,9 @@ Downstream failures surface as `502 application/problem+json`; the gateway never
 Logs are one JSON object per line on stdout (`timestamp`, `level`, `message`, `service`, `trace_id`, `span_id`).
 Traces and metrics leave through OTLP (`OTEL_*` variables); `OTEL_SDK_DISABLED=true` turns telemetry off.
 
+The orders service needs `SHOPLITE_ORDER_ID_SECRET` (a long random string); order ids are an HMAC of customer and idempotency key.
+ShopLite has no authentication by design (it is the demo fault target), so `GET /orders/{id}` has no ownership check.
+
 Baseline load: `load/locustfile.py` (7 product reads : 3 checkouts), run from its own image (Task 2).
 
 Accepted demo behaviour: there is no cross-service compensation. If orders fails after payments charged and inventory reserved, the charge and the reservation stay (the idempotency key is released so the shopper can retry).

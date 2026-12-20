@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 import httpx
+from pydantic import SecretStr
 
 from shoplite.common.cache import KeyValue
 from shoplite.orders.repository import OrderStore
@@ -16,3 +17,4 @@ class OrdersDeps:
     cache: KeyValue
     client: httpx.AsyncClient
     payments_url: str
+    order_id_secret: SecretStr

@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 import httpx
 import pytest
 from fastapi import APIRouter, FastAPI
+from pydantic import SecretStr
 
 from shoplite.common.app import ReadyCheck, create_service_app
 from shoplite.common.constants import PROBLEM_JSON, ServiceName
@@ -36,7 +37,9 @@ async def boom() -> None:
 
 
 async def _client() -> tuple[FastAPI, httpx.AsyncClient]:
-    app = create_service_app(ShopLiteSettings(service=ServiceName.ORDERS), router, _deps_down)
+    app = create_service_app(
+        ShopLiteSettings(service=ServiceName.ORDERS, order_id_secret=SecretStr("x")), router, _deps_down
+    )
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
     return app, httpx.AsyncClient(transport=transport, base_url="http://test")
 

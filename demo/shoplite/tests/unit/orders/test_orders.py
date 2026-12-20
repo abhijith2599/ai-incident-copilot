@@ -6,6 +6,7 @@ from decimal import Decimal
 import httpx
 import pytest
 import respx
+from pydantic import SecretStr
 
 from shoplite.common.errors import ConflictError, NotFoundError, UpstreamError
 from shoplite.orders import service
@@ -14,6 +15,7 @@ from shoplite.orders.schemas import Order, OrderRequest
 from tests.conftest import FakeCache
 
 PAYMENTS = "http://payments-upstream:18103"
+SECRET = SecretStr("test-secret")
 REQUEST = OrderRequest(sku="SKU-001", quantity=2, customer_id="c1")
 
 
@@ -31,7 +33,9 @@ class FakeStore:
 @pytest.fixture
 async def deps() -> AsyncIterator[OrdersDeps]:
     async with httpx.AsyncClient() as client:
-        yield OrdersDeps(store=FakeStore(), cache=FakeCache(), client=client, payments_url=PAYMENTS)
+        yield OrdersDeps(
+            store=FakeStore(), cache=FakeCache(), client=client, payments_url=PAYMENTS, order_id_secret=SECRET
+        )
 
 
 @respx.mock
@@ -65,7 +69,7 @@ async def test_payment_failure_frees_the_key_for_a_retry(deps: OrdersDeps) -> No
 async def test_key_without_stored_order_is_a_conflict_if_body_matches(deps: OrdersDeps) -> None:
     fingerprint = service._fingerprint(REQUEST)
     claim = json.dumps({"order_id": "pending", "fingerprint": fingerprint, "state": "charging"})
-    await deps.cache.set("idem:key-1", claim, 60)
+    await deps.cache.set("idem:c1:key-1", claim, 60)
     with pytest.raises(ConflictError, match="still being processed"):
         await service.create_order(deps, REQUEST, "key-1")
 
@@ -111,7 +115,7 @@ async def test_save_failure_after_charge_keeps_claim_and_retry_does_not_charge_a
     deps.store = store
     with pytest.raises(RuntimeError):
         await service.create_order(deps, REQUEST, "key-1")
-    claim = json.loads(await deps.cache.get("idem:key-1") or "{}")
+    claim = json.loads(await deps.cache.get("idem:c1:key-1") or "{}")
     assert claim["state"] == "charged"
     store.fail = False
     order = await service.create_order(deps, REQUEST, "key-1")
@@ -129,14 +133,16 @@ class HangingPayments(httpx.AsyncBaseTransport):
 
 async def test_cancellation_before_charge_completes_releases_the_key() -> None:
     async with httpx.AsyncClient(transport=HangingPayments()) as client:
-        deps = OrdersDeps(store=FakeStore(), cache=FakeCache(), client=client, payments_url=PAYMENTS)
+        deps = OrdersDeps(
+            store=FakeStore(), cache=FakeCache(), client=client, payments_url=PAYMENTS, order_id_secret=SECRET
+        )
         task = asyncio.create_task(service.create_order(deps, REQUEST, "key-1"))
         await asyncio.sleep(0.05)
-        assert await deps.cache.get("idem:key-1") is not None
+        assert await deps.cache.get("idem:c1:key-1") is not None
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
-        assert await deps.cache.get("idem:key-1") is None
+        assert await deps.cache.get("idem:c1:key-1") is None
 
 
 @respx.mock
@@ -150,3 +156,28 @@ async def test_retry_after_ambiguous_charge_failure_reuses_the_order_id(deps: Or
     sent = [json.loads(call.request.content)["order_id"] for call in route.calls]
     assert len(sent) == 2
     assert sent[0] == sent[1] == order.order_id
+
+
+@respx.mock
+async def test_same_key_for_different_customers_is_independent(deps: OrdersDeps) -> None:
+    route = respx.post(f"{PAYMENTS}/payments").respond(201, json={"amount": "10.00"})
+    other = REQUEST.model_copy(update={"customer_id": "c2"})
+    first = await service.create_order(deps, REQUEST, "key-1")
+    second = await service.create_order(deps, other, "key-1")
+    assert first.order_id != second.order_id
+    assert route.call_count == 2
+    assert await deps.cache.get("idem:c1:key-1") != await deps.cache.get("idem:c2:key-1")
+
+
+@respx.mock
+async def test_same_customer_and_key_give_the_same_order_id(deps: OrdersDeps) -> None:
+    respx.post(f"{PAYMENTS}/payments").respond(201, json={"amount": "10.00"})
+    first = await service.create_order(deps, REQUEST, "key-1")
+    deps.cache.data.clear()  # type: ignore[attr-defined]
+    second = await service.create_order(deps, REQUEST, "key-1")
+    assert first.order_id == second.order_id
+    assert len(first.order_id) == service.ORDER_ID_LENGTH
+
+
+def test_order_id_depends_on_the_secret() -> None:
+    assert service._order_id("secret-a", "c1", "key-1") != service._order_id("secret-b", "c1", "key-1")
