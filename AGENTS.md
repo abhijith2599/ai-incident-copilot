@@ -96,3 +96,7 @@ The `commit-msg` hook rejects non-Conventional subjects and any attribution line
 - **2026-12-20:** typed settings with run modes (Task 2), structured logging, problem+json errors and messages
   (Task 2b), model registry `config/models.yaml` (Task 3), and the provider check CLI with its first run (Task 4).
   Next: Plan A/B decision once the console limits are entered, then P0 Task 5 (API app).
+- **2026-12-21:** P0 code complete: Gemini console limits and Plan A (PR #8), ADRs + README + Windows setup guide
+  (#9), CI tier (a) with gitleaks (#10), API health/readiness + Alembic + compose `core` (#11). `main` is protected
+  (checks `backend (tier a)`, `gitleaks`; linear history). CI needs `actions/checkout@v6` (sha256 repo).
+  Open for P0 exit: compose `core` live run and RAM rows on both laptops (Docker Desktop not installed yet).
