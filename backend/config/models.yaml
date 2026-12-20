@@ -1,10 +1,12 @@
 # Free-tier model candidates, in preference order within each tier.
 # Model ids: Gemini from the API's model list, NIM and OpenRouter from their public catalogues (2026-12-20);
-# Groq from the design, unconfirmed until the provider check. Limits stay null and entitled stays null until
-# `scripts/provider_check.py` and the provider consoles confirm them; every measured limit needs verified_on and
-# source. Call budgets: Groq's whole call must fit its 8K TPM free tier (evidence <= 4.5K, output <= 1.5K).
-# json_schema/tools: Gemini and Groq flags follow their documented OpenAI-compatible support; OpenRouter flags come
-# from its catalogue; NIM models are false until checked. The provider check confirms all of them.
+# Groq confirmed by the provider check. `scripts/provider_check.py --write` sets entitled (true on a 200;
+# false on 404/403 only when another model of that provider answered; timeouts and 5xx leave it unchanged)
+# and Groq's header limits. Console-only limits are entered by hand with source: console. Every measured
+# limit needs verified_on and source. Run records: config/provider_check/.
+# Call budgets: Groq's whole call must fit its 8K TPM free tier (evidence <= 4.5K, output <= 1.5K).
+# json_schema/tools: Gemini and Groq flags follow their documented OpenAI-compatible support; OpenRouter flags
+# come from its catalogue; NIM models are false until checked.
 
 models:
   # Gemini (Google AI Studio free tier; quotas are per project and reset at midnight Pacific)
@@ -17,6 +19,7 @@ models:
     max_output_tokens: 4000
     json_schema: true
     tools: true
+    entitled: true
   - name: gemini-flash-lite-fast
     provider: gemini
     model_id: gemini-3.1-flash-lite
@@ -26,6 +29,7 @@ models:
     max_output_tokens: 2000
     json_schema: true
     tools: true
+    entitled: true
   - name: gemini-flash
     provider: gemini
     model_id: gemini-3.5-flash
@@ -35,6 +39,7 @@ models:
     max_output_tokens: 4000
     json_schema: true
     tools: true
+    entitled: null
   - name: gemma-31b
     provider: gemini
     model_id: gemma-4-31b-it
@@ -44,35 +49,39 @@ models:
     max_output_tokens: 4000
     json_schema: false
     tools: false
+    entitled: null
 
   # Groq (free tier, org-level limits)
   - name: groq-gpt-oss-120b
     provider: groq
     model_id: openai/gpt-oss-120b
     tier: strong
-    limits: {reset_tz: UTC}
+    limits: {reset_tz: UTC, rpd: 100, tpm: 8000, verified_on: '2026-12-20', source: headers}
     max_input_tokens_per_call: 5500
     max_output_tokens: 1500
     json_schema: true
     tools: true
+    entitled: true
   - name: groq-gpt-oss-20b
     provider: groq
     model_id: openai/gpt-oss-20b
     tier: fast
-    limits: {reset_tz: UTC}
+    limits: {reset_tz: UTC, rpd: 100, tpm: 8000, verified_on: '2026-12-20', source: headers}
     max_input_tokens_per_call: 5500
     max_output_tokens: 1500
     json_schema: true
     tools: true
+    entitled: true
   - name: prompt-guard
     provider: groq
     model_id: meta-llama/llama-prompt-guard-2-22m
     tier: classifier
-    limits: {reset_tz: UTC}
+    limits: {reset_tz: UTC, rpd: 100, tpm: 15000, verified_on: '2026-12-20', source: headers}
     max_input_tokens_per_call: 512
     max_output_tokens: 16
     json_schema: false
     tools: false
+    entitled: true
 
   # NVIDIA NIM (40 RPM; many models return 404/403 on free accounts, so each needs the entitlement check)
   - name: nim-nemotron-super
@@ -84,6 +93,7 @@ models:
     max_output_tokens: 4000
     json_schema: false
     tools: false
+    entitled: true
   - name: nim-kimi
     provider: nim
     model_id: moonshotai/kimi-k3.1-pro
@@ -93,6 +103,7 @@ models:
     max_output_tokens: 4000
     json_schema: false
     tools: false
+    entitled: null
   - name: nim-glm-flash
     provider: nim
     model_id: z-ai/glm-5.3-flash
@@ -102,6 +113,7 @@ models:
     max_output_tokens: 2000
     json_schema: false
     tools: false
+    entitled: null
   - name: nim-nemotron-lightning
     provider: nim
     model_id: nvidia/nemotron-3.5-lightning-30b-a3b
@@ -111,6 +123,7 @@ models:
     max_output_tokens: 2000
     json_schema: false
     tools: false
+    entitled: true
 
   # OpenRouter :free (fallback only)
   - name: openrouter-glm
@@ -122,6 +135,7 @@ models:
     max_output_tokens: 4000
     json_schema: true
     tools: true
+    entitled: true
   - name: openrouter-nemotron-ultra
     provider: openrouter
     model_id: nvidia/nemotron-3-ultra-550b-a55b:free
@@ -131,3 +145,4 @@ models:
     max_output_tokens: 4000
     json_schema: false
     tools: true
+    entitled: null

@@ -93,3 +93,6 @@ The `commit-msg` hook rejects non-Conventional subjects and any attribution line
 - **2026-12-06:** repository bootstrapped (licence, README, git config); agent tooling added (P0 Task 0).
 - **2026-12-06:** backend scaffold (P0 Task 1): uv project in `backend/`, package skeleton, ruff/mypy/import-linter
   rules, file and function size check, commit-message check, pre-commit. Next: P0 Task 2, typed settings.
+- **2026-12-20:** typed settings with run modes (Task 2), structured logging, problem+json errors and messages
+  (Task 2b), model registry `config/models.yaml` (Task 3), and the provider check CLI with its first run (Task 4).
+  Next: Plan A/B decision once the console limits are entered, then P0 Task 5 (API app).
