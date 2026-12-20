@@ -91,7 +91,7 @@ plugins = ["pydantic.mypy"]
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "-ra --strict-markers --strict-config -m 'not integration'"
-markers = ["integration: needs the compose core services running (excluded by default; run with -m integration)"]
+markers = ["integration: needs the compose services or the network (excluded by default; run with -m integration)"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 
