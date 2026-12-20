@@ -11,6 +11,9 @@ from typing import Self
 from pydantic import PostgresDsn, RedisDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+BACKEND_ROOT = Path(__file__).resolve().parents[3]
+LOCAL_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@localhost:5432/copilot"
+LOCAL_REDIS_URL = "redis://localhost:6379/0"
 OFFLINE_MODE_ERROR = "{mode} mode cannot call live LLMs; set ALLOW_LIVE_LLM=false"
 
 
@@ -29,9 +32,9 @@ OFFLINE_MODES = frozenset({RunMode.REPLAY, RunMode.DEMO})
 class Settings(BaseSettings):
     """Typed configuration. API keys are `SecretStr`, so they never show up in logs or reprs."""
 
-    # The backend runs from backend/, while .env lives at the repo root; a backend/.env wins if both exist.
+    # Anchored to backend/, so the working directory doesn't matter; backend/.env wins over the root one.
     model_config = SettingsConfigDict(
-        env_file=("../.env", ".env"),
+        env_file=(BACKEND_ROOT.parent / ".env", BACKEND_ROOT / ".env"),
         env_file_encoding="utf-8",
         env_ignore_empty=True,
         extra="ignore",
@@ -39,9 +42,10 @@ class Settings(BaseSettings):
 
     mode: RunMode = RunMode.SNAPSHOT
     allow_live_llm: bool = True
-    database_url: PostgresDsn
-    redis_url: RedisDsn
-    models_file: Path = Path("config/models.yaml")
+    # Defaults match the local Docker services, so tools that need only API keys run on a fresh .env.
+    database_url: PostgresDsn = PostgresDsn(LOCAL_DATABASE_URL)
+    redis_url: RedisDsn = RedisDsn(LOCAL_REDIS_URL)
+    models_file: Path = BACKEND_ROOT / "config" / "models.yaml"
 
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
@@ -53,6 +57,14 @@ class Settings(BaseSettings):
         if self.mode in OFFLINE_MODES and self.allow_live_llm:
             raise ValueError(OFFLINE_MODE_ERROR.format(mode=self.mode.value))
         return self
+
+    def api_key(self, env_name: str) -> SecretStr | None:
+        """Return the API key stored under an environment variable name such as `GROQ_API_KEY`."""
+        field = env_name.lower()
+        if not field.endswith("_api_key") or field not in type(self).model_fields:
+            raise KeyError(f"no API key setting named {env_name}")
+        key: SecretStr | None = getattr(self, field)
+        return key
 
 
 @lru_cache
