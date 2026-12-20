@@ -21,7 +21,13 @@ def round_amount(amount: Decimal) -> Decimal:
 async def charge_payment(
     store: PaymentStore, client: httpx.AsyncClient, inventory_url: str, request: PaymentRequest
 ) -> Payment:
-    """Reserve stock at inventory, then record a charge for price x quantity plus tax."""
+    """Reserve stock at inventory, then record a charge for price x quantity plus tax.
+
+    `order_id` is the idempotency key: a repeated call returns the existing payment and charges nothing.
+    """
+    existing = await store.get_by_order(request.order_id)
+    if existing is not None:
+        return existing
     reservation = await call_upstream(
         client,
         "POST",
