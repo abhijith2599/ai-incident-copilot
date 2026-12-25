@@ -8,7 +8,17 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Self
 
-from pydantic import BeforeValidator, Field, PositiveInt, PostgresDsn, RedisDsn, SecretStr, model_validator
+from pydantic import (
+    BeforeValidator,
+    Field,
+    HttpUrl,
+    PositiveFloat,
+    PositiveInt,
+    PostgresDsn,
+    RedisDsn,
+    SecretStr,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from copilot.core.constants import DEFAULT_LOG_RETENTION_DAYS, DEFAULT_NOISY_LOGGERS, LogLevelName
@@ -62,6 +72,16 @@ class Settings(BaseSettings):
     snapshot_dir: Path = BACKEND_ROOT / "snapshots"
     rcaeval_cache_dir: Path = BACKEND_ROOT / "data" / "rcaeval"
     duckdb_memory_limit: str = "1GB"
+
+    # The app runs natively against published ports; compose services override these with service names.
+    # 127.0.0.1, not localhost: on Windows localhost tries ::1 first, which costs seconds per connection.
+    prometheus_url: HttpUrl = HttpUrl("http://127.0.0.1:9090")
+    loki_url: HttpUrl = HttpUrl("http://127.0.0.1:3100")
+    jaeger_url: HttpUrl = HttpUrl("http://127.0.0.1:16686")
+    alertmanager_url: HttpUrl = HttpUrl("http://127.0.0.1:9093")
+    telemetry_timeout_s: PositiveFloat = 10.0
+    metric_queries_file: Path = BACKEND_ROOT / "config" / "telemetry" / "metrics.yaml"
+    deploy_repo: Path = BACKEND_ROOT.parent / "data" / "shoplite-deploy-repo"
 
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None

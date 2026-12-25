@@ -4,17 +4,17 @@ import json
 from collections import defaultdict
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Any, Final
+from typing import Any
 
+from copilot.engine.telemetry.levels import LEVEL_ALIASES, to_level
 from copilot.engine.telemetry.models import LogLevel, LogRecord, MetricPoint, Span, TraceSummary
 
 Row = tuple[Any, ...]
-_LEVEL_ALIASES: Final = {"WARNING": "WARN", "FATAL": "ERROR", "CRITICAL": "ERROR", "TRACE": "DEBUG"}
 
 
 def level_spellings(level: LogLevel) -> list[str]:
     """Every raw spelling in the files that normalises to `level`."""
-    return [level.value, *(raw for raw, canonical in _LEVEL_ALIASES.items() if canonical == level.value)]
+    return [level.value, *(raw for raw, canonical in LEVEL_ALIASES.items() if canonical == level.value)]
 
 
 def _utc(value: datetime) -> datetime:
@@ -33,11 +33,10 @@ def to_metric_point(row: Row) -> MetricPoint:
 
 def to_log_record(row: Row) -> LogRecord:
     """Map a logs row."""
-    level = str(row[2]).upper()
     return LogRecord(
         ts=_utc(row[0]),
         service=row[1],
-        level=LogLevel(_LEVEL_ALIASES.get(level, level)),
+        level=to_level(str(row[2])),
         message=row[3],
         trace_id=row[4],
         attributes=_attributes(row[5]),
