@@ -1,0 +1,7 @@
+[
+  {"name": "gateway_to_orders", "listen": "0.0.0.0:18102", "upstream": "orders:8000", "enabled": true},
+  {"name": "gateway_to_inventory", "listen": "0.0.0.0:18104", "upstream": "inventory:8000", "enabled": true},
+  {"name": "orders_to_payments", "listen": "0.0.0.0:18103", "upstream": "payments:8000", "enabled": true},
+  {"name": "payments_to_inventory", "listen": "0.0.0.0:18204", "upstream": "inventory:8000", "enabled": true},
+  {"name": "inventory_to_redis", "listen": "0.0.0.0:16379", "upstream": "shoplite-redis:6379", "enabled": true}
+]

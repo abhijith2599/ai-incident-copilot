@@ -24,6 +24,7 @@ HEALTH_PATHS = frozenset({"/healthz", "/readyz"})
 IDEMPOTENCY_TTL_S = 3600
 STOCK_CACHE_TTL_S = 30
 DEFAULT_HTTP_TIMEOUT_S = 2.0
+DB_POOL_MIN = 1
 DEFAULT_DB_POOL_MAX = 5
 
 # Prices carry GST, so charged amounts have more than two decimals and rounding matters.

@@ -7,6 +7,7 @@ import asyncpg
 from redis.asyncio import Redis
 
 from shoplite.common.cache import RedisCache
+from shoplite.common.constants import DB_POOL_MIN
 from shoplite.common.settings import ShopLiteSettings, require
 
 
@@ -14,7 +15,7 @@ from shoplite.common.settings import ShopLiteSettings, require
 async def postgres_pool(settings: ShopLiteSettings) -> AsyncIterator[asyncpg.Pool]:
     """Yield a connection pool for DATABASE_URL."""
     pool = await asyncpg.create_pool(
-        require(settings.database_url, "DATABASE_URL"), max_size=settings.db_pool_max
+        require(settings.database_url, "DATABASE_URL"), min_size=DB_POOL_MIN, max_size=settings.db_pool_max
     )
     try:
         yield pool

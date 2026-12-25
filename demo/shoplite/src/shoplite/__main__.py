@@ -18,7 +18,14 @@ def main() -> None:
     settings = get_settings()
     configure_logging(settings.service)
     init_telemetry()
-    uvicorn.run(app_path(settings), factory=True, host=APP_HOST, port=APP_PORT, log_config=None)
+    uvicorn.run(
+        app_path(settings),
+        factory=True,
+        host=APP_HOST,
+        port=APP_PORT,
+        log_config=None,
+        access_log=False,  # the app's request log covers it, without the health probes
+    )
 
 
 if __name__ == "__main__":
