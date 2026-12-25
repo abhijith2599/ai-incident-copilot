@@ -8,8 +8,9 @@ import pytest
 
 from fault_injector import cli
 from fault_injector.compose import ComposeRunner
-from fault_injector.constants import COMPOSE_FILE, RUNTIME_ENV_FILE
+from fault_injector.constants import COMPOSE_FILE, RUNTIME_ENV_NAME, STATE_DIR
 from fault_injector.faults.base import FaultContext
+from fault_injector.injector import Workspace
 from fault_injector.runtime_env import RuntimeEnv
 from fault_injector.stack import Stack
 from fault_injector.toxiproxy import ToxiproxyClient
@@ -20,11 +21,16 @@ from tests.unit.fakes import NOW, FakeCompose, FakeStack, FakeToxiproxy
 class World:
     """A repository with its fakes, and the context a fault sees."""
 
-    root: Path
+    workspace: Workspace
     compose: FakeCompose
     toxiproxy: FakeToxiproxy
     stack: FakeStack
     ctx: FaultContext
+
+    @property
+    def root(self) -> Path:
+        """The checkout."""
+        return self.workspace.root
 
     def files(self) -> dict[str, str]:
         """Return every file of the repository with its content."""
@@ -41,7 +47,8 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
     (tmp_path / COMPOSE_FILE).parent.mkdir()
     (tmp_path / COMPOSE_FILE).write_text("name: copilot\n", encoding="utf-8")
     (tmp_path / "evals").mkdir()
-    runtime_env = RuntimeEnv(tmp_path / RUNTIME_ENV_FILE)
+    workspace = Workspace(tmp_path, tmp_path / STATE_DIR)
+    runtime_env = RuntimeEnv(workspace.state_dir / RUNTIME_ENV_NAME)
     compose = FakeCompose(runtime_env)
     toxiproxy = FakeToxiproxy()
     stack = FakeStack(compose)
@@ -52,6 +59,7 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
         stack=cast(Stack, stack),
         now=lambda: NOW,
     )
-    monkeypatch.setattr(cli, "build_context", lambda _root, _env_files: ctx)
+    monkeypatch.setattr(cli, "build_context", lambda _workspace, _env_files: ctx)
+    monkeypatch.setattr(cli, "state_dir", lambda _root: workspace.state_dir)
     monkeypatch.chdir(tmp_path)
-    return World(tmp_path, compose, toxiproxy, stack, ctx)
+    return World(workspace, compose, toxiproxy, stack, ctx)

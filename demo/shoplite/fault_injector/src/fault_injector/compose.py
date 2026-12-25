@@ -2,8 +2,6 @@
 
 import json
 import os
-import subprocess
-import sys
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
@@ -13,18 +11,14 @@ from typing import Any
 from fault_injector.constants import COMPOSE_FILE, COMPOSE_PROJECT, Service
 from fault_injector.errors import InjectorError
 from fault_injector.interrupts import hold_interrupts
+from fault_injector.processes import run
 from fault_injector.runtime_env import KEY, RuntimeEnv
 
 COMMAND_TIMEOUT_S = 120
-# Below COMMAND_TIMEOUT_S, so compose gives up by itself and never outlives this process.
+# Below COMMAND_TIMEOUT_S, so compose normally gives up by itself.
 WAIT_TIMEOUT_S = 90
-STDERR_TAIL = 500
 IMAGE = "image"
-# A separate process group keeps Ctrl+C in the console away from docker while it changes containers.
-if sys.platform == "win32":
-    NEW_GROUP = subprocess.CREATE_NEW_PROCESS_GROUP
-else:
-    NEW_GROUP = 0
+LOAD_SERVICE = "locust"
 
 
 @dataclass(frozen=True)
@@ -43,23 +37,19 @@ def _child_env() -> dict[str, str]:
 
 def run_docker(args: Sequence[str]) -> str:
     """Run one docker command to completion and return its output."""
-    try:
-        result = subprocess.run(  # noqa: S603 - fixed program, arguments built here, no shell
-            ["docker", *args],  # noqa: S607 - docker is wherever the laptop installed it
-            capture_output=True,
-            encoding="utf-8",
-            errors="replace",
-            timeout=COMMAND_TIMEOUT_S,
-            env=_child_env(),
-            creationflags=NEW_GROUP,
-            start_new_session=sys.platform != "win32",
-            check=False,
-        )
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        raise InjectorError(f"docker {args[0]} did not finish: {type(exc).__name__}") from exc
-    if result.returncode != 0:
-        raise InjectorError(f"docker {args[0]} failed: {result.stderr.strip()[-STDERR_TAIL:]}")
-    return result.stdout
+    return run(["docker", *args], _child_env(), COMMAND_TIMEOUT_S)
+
+
+def container_ids(service: str, *options: str) -> list[str]:
+    """Return the containers of a compose service, stopped ones included if `options` holds `-a`."""
+    labels = {"project": COMPOSE_PROJECT, "service": service, "oneoff": "False"}
+    filters = [f"--filter=label=com.docker.compose.{key}={value}" for key, value in labels.items()]
+    return run_docker(["ps", "-q", *options, *filters]).split()
+
+
+def load_container() -> str | None:
+    """Return the running Locust container, if there is one."""
+    return next(iter(container_ids(LOAD_SERVICE)), None)
 
 
 class ComposeRunner:
@@ -87,9 +77,7 @@ class ComposeRunner:
 
     def container(self, service: Service) -> Container | None:
         """Return the service's container; None unless there is exactly one."""
-        labels = {"project": COMPOSE_PROJECT, "service": service, "oneoff": "False"}
-        filters = [f"--filter=label=com.docker.compose.{key}={value}" for key, value in labels.items()]
-        ids = run_docker(["ps", "-aq", *filters]).split()
+        ids = container_ids(service, "-a")
         if len(ids) != 1:
             return None
         details = json.loads(run_docker(["inspect", ids[0]]))[0]

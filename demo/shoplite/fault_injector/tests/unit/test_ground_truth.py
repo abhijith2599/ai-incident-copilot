@@ -6,7 +6,7 @@ import pytest
 
 from fault_injector.constants import FaultId
 from fault_injector.errors import InjectorError
-from fault_injector.ground_truth import GroundTruth, close, discard, find_open, write_ground_truth
+from fault_injector.ground_truth import GroundTruth, close, read_ground_truth, write_ground_truth
 
 INCIDENT = "inc-20261225T160000Z-0a1b2c"
 STARTED = datetime(2026, 12, 25, 16, 42, 7, 123456, tzinfo=UTC)
@@ -47,22 +47,22 @@ def test_refuses_overwrite(tmp_path: Path) -> None:
 
 def test_close_sets_cleared_at(tmp_path: Path) -> None:
     path = write_ground_truth(tmp_path, _truth())
-    assert [truth.incident_id for truth in find_open(tmp_path)] == [INCIDENT]
-    close(tmp_path, INCIDENT, STARTED.replace(minute=50))
+    close(path, STARTED.replace(minute=50))
     record = json.loads(path.read_text("utf-8"))
     assert record["cleared_at"] == "2026-12-25T16:50:07.123Z"
     assert record["started_at"] == "2026-12-25T16:42:07.123Z"
-    assert find_open(tmp_path) == []
 
 
-def test_unreadable_record_is_reported(tmp_path: Path) -> None:
-    write_ground_truth(tmp_path, _truth()).write_text("{", encoding="utf-8")
-    with pytest.raises(InjectorError, match="not a valid"):
-        find_open(tmp_path)
-
-
-def test_discard_is_safe_without_a_record(tmp_path: Path) -> None:
-    discard(tmp_path, INCIDENT)
+def test_closing_twice_keeps_the_first_time(tmp_path: Path) -> None:
     path = write_ground_truth(tmp_path, _truth())
-    discard(tmp_path, INCIDENT)
-    assert not path.exists()
+    close(path, STARTED.replace(minute=50))
+    close(path, STARTED.replace(minute=59))
+    assert '"cleared_at": "2026-12-25T16:50:07.123Z"' in path.read_text("utf-8")
+
+
+@pytest.mark.parametrize("content", [b"{", b"\xff\xfe"])
+def test_unreadable_record_is_reported(tmp_path: Path, content: bytes) -> None:
+    path = write_ground_truth(tmp_path, _truth())
+    path.write_bytes(content)
+    with pytest.raises(InjectorError, match="not a readable"):
+        read_ground_truth(path)

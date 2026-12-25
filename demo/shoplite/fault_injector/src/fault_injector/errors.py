@@ -5,5 +5,13 @@ class InjectorError(Exception):
     """The command could not be completed."""
 
 
-class OpenIncidentError(InjectorError):
+class RefusedError(InjectorError):
+    """The command did not start, and nothing was changed."""
+
+
+class OpenIncidentError(RefusedError):
     """An earlier incident has not been cleared yet."""
+
+
+class BusyError(RefusedError):
+    """Another run is in progress."""

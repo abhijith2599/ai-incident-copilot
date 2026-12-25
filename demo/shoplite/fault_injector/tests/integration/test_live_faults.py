@@ -10,9 +10,9 @@ import httpx
 import pytest
 
 from fault_injector.cli import main
-from fault_injector.constants import GROUND_TRUTH_DIR, SERVICE_URLS, Service
-from fault_injector.ground_truth import find_open
-from fault_injector.paths import find_repo_root
+from fault_injector.constants import GROUND_TRUTH_DIR, OPEN_INCIDENTS_NAME, SERVICE_URLS, Service
+from fault_injector.open_incidents import OpenIncidents
+from fault_injector.paths import find_repo_root, state_dir
 
 pytestmark = pytest.mark.integration
 
@@ -24,7 +24,7 @@ GATEWAY = SERVICE_URLS[Service.GATEWAY]
 @pytest.fixture(autouse=True)
 def restored_stack() -> Iterator[None]:
     """Leave the stack healthy, and no record of a test run among the real ones."""
-    if find_open(ROOT):
+    if OpenIncidents(state_dir(ROOT) / OPEN_INCIDENTS_NAME).records():
         pytest.skip("an incident is open")
     before = set(RECORDS.glob("*.json"))
     yield

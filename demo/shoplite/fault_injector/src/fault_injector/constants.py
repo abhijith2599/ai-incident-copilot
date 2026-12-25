@@ -31,7 +31,11 @@ SERVICE_URLS: Final = {
 
 COMPOSE_PROJECT: Final = "copilot"
 COMPOSE_FILE: Final = "infra/compose.yaml"
-RUNTIME_ENV_FILE: Final = "data/shoplite-runtime/demo.env"
+# Below the main checkout, whichever worktree runs the injector.
+STATE_DIR: Final = "data/shoplite-runtime"
+RUNTIME_ENV_NAME: Final = "demo.env"
+LOCK_NAME: Final = "lock"
+OPEN_INCIDENTS_NAME: Final = "open"
 GROUND_TRUTH_DIR: Final = "evals/ground_truth"
 
 REDIS_URL: Final = "REDIS_URL"

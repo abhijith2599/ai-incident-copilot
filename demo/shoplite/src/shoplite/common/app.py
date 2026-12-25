@@ -7,6 +7,7 @@ from http import HTTPStatus
 
 from fastapi import APIRouter, FastAPI, Request, Response
 from fastapi.responses import JSONResponse
+from opentelemetry.instrumentation.utils import suppress_instrumentation
 
 from shoplite.common.constants import HEALTH_PATHS, PROBLEM_JSON
 from shoplite.common.errors import ProblemError
@@ -26,12 +27,14 @@ def _problem(status: int, title: str, detail: str) -> JSONResponse:
 
 
 async def _failing_checks(checks: Mapping[str, ReadyCheck]) -> list[str]:
+    """Run the checks without leaving telemetry: probe traffic says nothing about how shoppers are served."""
     failing = []
     for name, check in checks.items():
         try:
-            healthy = await check()
+            with suppress_instrumentation():
+                healthy = await check()
         except Exception:
-            log.warning("readiness_check_failed", check=name, exc_info=True)
+            log.debug("readiness_check_failed", check=name, exc_info=True)
             healthy = False
         if not healthy:
             failing.append(name)

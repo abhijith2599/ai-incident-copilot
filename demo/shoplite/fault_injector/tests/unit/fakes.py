@@ -47,6 +47,7 @@ class FakeToxiproxy:
     def __init__(self) -> None:
         self.toxics: dict[str, tuple[int, int]] = {}
         self.resets = 0
+        self.is_down = False
         self.add_error: BaseException | None = None
         self.reset_error: InjectorError | None = None
 
@@ -62,6 +63,8 @@ class FakeToxiproxy:
         self.toxics.clear()
 
     def altered_proxies(self) -> list[str]:
+        if self.is_down:
+            raise InjectorError("Toxiproxy did not answer")
         return sorted(self.toxics)
 
 
@@ -82,10 +85,13 @@ class FakeStack:
             if live[service] != {"REDIS_URL": url}
         ]
 
-    def wait_until_healthy(self, attempts: int) -> None:
+    def wait_until_ready(self, timeout_s: float) -> None:
+        self.wait_until_healthy(timeout_s)
+
+    def wait_until_healthy(self, timeout_s: float) -> None:
         if self.readiness_problems():
             raise InjectorError(f"ShopLite is not healthy: {self.readiness_problems()}")
 
-    def wait_until_failing(self, service: Service, check: str, attempts: int) -> None:
+    def wait_until_failing(self, service: Service, check: str, timeout_s: float) -> None:
         if f"{service}: {check}" not in self.readiness_problems():
             raise InjectorError(f"{service} still works")

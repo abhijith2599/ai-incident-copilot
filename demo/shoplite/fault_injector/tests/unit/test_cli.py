@@ -4,10 +4,13 @@ from pathlib import Path
 
 import pytest
 
+from fault_injector import injector
 from fault_injector.cli import main
 from fault_injector.constants import FaultId, Service
 from fault_injector.errors import InjectorError
-from fault_injector.ground_truth import GroundTruth
+from fault_injector.ground_truth import GroundTruth, write_ground_truth
+from fault_injector.injector import Workspace
+from fault_injector.locking import exclusive_lock
 from tests.unit.conftest import World
 from tests.unit.fakes import CONTAINER_START
 
@@ -17,6 +20,7 @@ REDIS = ["inject", "bad_redis_url", "--variation", "1"]
 
 def _assert_untouched(world: World) -> None:
     assert world.records() == []
+    assert world.workspace.open_incidents.records() == {}
     assert world.toxiproxy.toxics == {}
     assert world.ctx.runtime_env.values() == {}
     assert world.stack.readiness_problems() == []
@@ -29,7 +33,8 @@ def test_inject_writes_only_allowed_paths(world: World, command: list[str]) -> N
     after = world.files()
     changed = {name for name, text in after.items() if before.get(name) != text}
     (record,) = world.records()
-    assert changed <= {f"evals/ground_truth/{record.name}", "data/shoplite-runtime/demo.env"}
+    state = {f"data/shoplite-runtime/{name}" for name in ("demo.env", "lock", f"open/{record.stem}")}
+    assert changed <= {f"evals/ground_truth/{record.name}", *state}
     assert set(before) <= set(after)
 
 
@@ -157,6 +162,88 @@ def test_status_changes_nothing(world: World, capsys: pytest.CaptureFixture[str]
     assert "inc-20261225T160000Z-" in output
     assert "toxiproxy_latency" not in output
     assert world.files() == before
+
+
+def _open_record(world: World) -> Path:
+    assert main(REDIS) == 0
+    (path,) = world.records()
+    return path
+
+
+def test_clear_restores_the_stack_before_it_reads_a_truncated_record(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _open_record(world)
+    path.write_text('{"schema_version": 1, "inc', encoding="utf-8")
+    assert main(["clear"]) == 1
+    assert world.stack.readiness_problems() == []
+    assert world.ctx.runtime_env.values() == {}
+    assert path.name in capsys.readouterr().err
+    path.unlink()
+    assert main(["clear"]) == 0
+    assert main(LATENCY) == 0
+
+
+def test_clear_restores_the_containers_while_toxiproxy_is_down(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    path = _open_record(world)
+    world.toxiproxy.is_down = True
+    assert main(["clear"]) == 1
+    assert world.stack.readiness_problems() == []
+    assert "Toxiproxy did not answer" in capsys.readouterr().err
+    assert json.loads(path.read_text("utf-8"))["cleared_at"] is None
+    world.toxiproxy.is_down = False
+    assert main(["clear"]) == 0
+    assert "no longer active" in capsys.readouterr().err
+    assert json.loads(path.read_text("utf-8"))["cleared_at"]
+
+
+def test_clear_from_another_checkout_closes_the_record(world: World, tmp_path: Path) -> None:
+    path = _open_record(world)
+    other = tmp_path / "other"
+    other.mkdir()
+    assert injector.clear(Workspace(other, world.workspace.state_dir), world.ctx).closed == [path.stem]
+    assert json.loads(path.read_text("utf-8"))["cleared_at"]
+
+
+@pytest.mark.parametrize("command", [LATENCY, ["clear"]])
+def test_refused_while_another_run_holds_the_lock(world: World, command: list[str]) -> None:
+    before = world.files()
+    with exclusive_lock(world.workspace.lock):
+        assert main(command) == 2
+    assert {k: v for k, v in world.files().items() if not k.endswith("lock")} == before
+    assert main(command) == 0
+
+
+def test_unexpected_rollback_error_still_says_to_run_clear(
+    world: World, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def broken(timeout_s: float) -> None:
+        raise ValueError("surprise")
+
+    world.toxiproxy.add_error = InjectorError("first problem")
+    monkeypatch.setattr(world.stack, "wait_until_healthy", broken)
+    monkeypatch.setattr(world.stack, "wait_until_ready", lambda timeout_s: None)
+    assert main(LATENCY) == 1
+    assert "Run `clear`" in capsys.readouterr().err
+
+
+def test_record_survives_when_the_fault_cannot_be_undone(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+
+    def written_then_interrupted(root: Path, truth: GroundTruth) -> None:
+        write_ground_truth(root, truth)
+        world.toxiproxy.is_down = True
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(injector, "write_ground_truth", written_then_interrupted)
+    assert main(LATENCY) == 1
+    assert len(world.records()) == 1
+    world.toxiproxy.is_down = False
+    assert main(["clear"]) == 0
+    assert world.toxiproxy.toxics == {}
 
 
 def test_outside_the_repository_is_an_error(

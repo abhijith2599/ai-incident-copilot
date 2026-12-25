@@ -1,30 +1,34 @@
-"""What a shopper and an operator can see of the running ShopLite stack."""
+"""Whether the running ShopLite stack works."""
 
 import time
-import uuid
 from collections.abc import Callable
-from http import HTTPStatus
 
 import httpx
 
 from fault_injector.constants import SERVICE_URLS, Service
 from fault_injector.errors import InjectorError
+from fault_injector.shopper import Shopper
 
-TIMEOUT_S = 10.0
-POLL_INTERVAL_S = 1.0
+TIMEOUT_S = 5.0
+# The pace of a Locust user, so waiting never becomes a burst of requests.
+POLL_INTERVAL_S = 2.0
 UNREACHABLE = "unreachable"
-# The same shape as the baseline traffic, so these requests do not stand out in the telemetry.
-CHECKOUT = {"sku": "SKU-001", "quantity": 1, "customer_id": "cust-1"}
-PRODUCT_PATH = "/products/SKU-001"
 
 
 class Stack:
-    """Readiness and end-to-end checks through the published ports."""
+    """Readiness and end-to-end checks. Only `wait_until_healthy` sends shopper traffic."""
 
-    def __init__(self, sleep: Callable[[float], None] = time.sleep) -> None:
-        """Open a client; `sleep` is replaced in tests."""
+    def __init__(
+        self,
+        shopper: Shopper,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        """Open a client; `sleep` and `clock` are replaced in tests."""
+        self._shopper = shopper
         self._client = httpx.Client(timeout=TIMEOUT_S, trust_env=False)
         self._sleep = sleep
+        self._clock = clock
 
     def failing_checks(self, service: Service) -> list[str]:
         """Return the dependencies the service reports as down."""
@@ -38,41 +42,27 @@ class Stack:
         """Return `service: dependency` for everything that is not ready."""
         return [f"{service}: {name}" for service in Service for name in self.failing_checks(service)]
 
-    def problems(self) -> list[str]:
-        """Return readiness problems, or else whatever a shopper would notice."""
-        return self.readiness_problems() or self._shopper_problems()
+    def wait_until_ready(self, timeout_s: float) -> None:
+        """Poll until every service is ready. Leaves no telemetry, so it is safe right before an injection."""
+        self._wait(self.readiness_problems, timeout_s)
 
-    def _shopper_problems(self) -> list[str]:
-        gateway = SERVICE_URLS[Service.GATEWAY]
-        try:
-            product = self._client.get(f"{gateway}{PRODUCT_PATH}")
-            headers = {"Idempotency-Key": uuid.uuid4().hex}
-            checkout = self._client.post(f"{gateway}/checkout", json=CHECKOUT, headers=headers)
-        except httpx.HTTPError as exc:
-            return [f"gateway: {type(exc).__name__}"]
-        results = (("product", product, HTTPStatus.OK), ("checkout", checkout, HTTPStatus.CREATED))
-        return [
-            f"gateway: {name} {response.status_code}"
-            for name, response, expected in results
-            if response.status_code != expected
-        ]
+    def wait_until_healthy(self, timeout_s: float) -> None:
+        """Poll until every service is ready and a shopper can read a product page and check out."""
+        self._wait(lambda: self.readiness_problems() or self._shopper.problems(), timeout_s)
 
-    def wait_until_healthy(self, attempts: int) -> None:
-        """Poll until the stack is ready and serves a product page and a checkout."""
-        problems: list[str] = []
-        for _ in range(attempts):
-            problems = self.problems()
-            if not problems:
-                return
-            self._sleep(POLL_INTERVAL_S)
-        raise InjectorError(f"ShopLite is not healthy: {', '.join(problems)}")
-
-    def wait_until_failing(self, service: Service, check: str, attempts: int) -> None:
+    def wait_until_failing(self, service: Service, check: str, timeout_s: float) -> None:
         """Poll until the service reports exactly this dependency as down."""
-        failing: list[str] = []
-        for _ in range(attempts):
+
+        def problems() -> list[str]:
             failing = self.failing_checks(service)
-            if failing == [check]:
-                return
+            return [] if failing == [check] else [f"{service} should report only {check}, not {failing}"]
+
+        self._wait(problems, timeout_s)
+
+    def _wait(self, problems: Callable[[], list[str]], timeout_s: float) -> None:
+        """Poll at least once and give up at the deadline; the last round may overrun by its HTTP timeouts."""
+        deadline = self._clock() + timeout_s
+        while found := problems():
+            if self._clock() + POLL_INTERVAL_S > deadline:
+                raise InjectorError(f"ShopLite is not in the expected state: {', '.join(found)}")
             self._sleep(POLL_INTERVAL_S)
-        raise InjectorError(f"{service} should report only {check} as down, but reports {failing}")

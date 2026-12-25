@@ -10,7 +10,7 @@ uv run python -m fault_injector clear
 ```
 
 `inject --json` prints JSON. Exit codes: 0 done, 1 failed (an inject has been rolled back), 2 wrong usage or an
-incident is still open. If the stack was started with an env file, pass the same one before the command:
+incident is still open or another run is in progress. If the stack was started with an env file, pass the same one before the command:
 `python -m fault_injector --env-file ../../../.env inject ...`.
 
 | Fault | Variation 1 | 2 | 3 | 4 |
@@ -29,14 +29,20 @@ incident is still open. If the stack was started with an env file, pass the same
 
 ## What it writes
 - `evals/ground_truth/<incident_id>.json`: the answer. Never mounted into a container, never exported.
-- `data/shoplite-runtime/demo.env`: the settings that differ from the compose defaults. An empty file means no fault.
+- `data/shoplite-runtime/` in the main checkout, shared by every worktree because there is one stack per machine: a
+  lock, the open incidents and `demo.env`, the settings that differ from the compose defaults. An empty file means no fault.
   Pass it with `--env-file` if you run `docker compose up` by hand while an incident is open.
 
 ## Guarantees
 - `inject` refuses to start on an unhealthy or already altered stack, also when another checkout altered it.
 - If `inject` fails or is interrupted (Ctrl+C), the fault is undone before the command returns. A killed process cannot
   do that: run `clear`.
-- `clear` can be repeated. The incident stays open until recovery is confirmed.
+- `clear` tries to undo every fault even when one of them fails, and restores the stack before it looks at any record.
+  It can be repeated, from any checkout. The incident stays open until recovery is confirmed.
+- One `inject` or `clear` runs at a time on a machine.
+- The injector leaves no mark on the telemetry. Readiness checks record nothing, so no request appears at the injection
+  time. The visits that confirm a recovery look like Locust's, and its container sends them while it runs. Without
+  Locust they come from the host, so their spans have a different client address: keep the load running for snapshots.
 - Only the affected container is recreated, and only if nothing but the intended setting would change.
 
 ## Tests

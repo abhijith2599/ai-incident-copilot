@@ -51,6 +51,6 @@ class Fault(Protocol):
         """Apply the fault and return once it is in effect."""
         ...
 
-    def clear(self, ctx: FaultContext) -> None:
-        """Undo the fault; safe when it is not active or was only half applied."""
+    def clear(self, ctx: FaultContext) -> bool:
+        """Undo the fault and return whether it was active; safe when it is not, or only half applied."""
         ...

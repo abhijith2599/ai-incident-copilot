@@ -7,7 +7,7 @@ from typing import Final
 from fault_injector.constants import REDIS_CHECK, REDIS_URL, FaultId, Service
 from fault_injector.faults.base import FaultContext, InjectionResult
 
-EFFECT_ATTEMPTS = 30
+EFFECT_TIMEOUT_S = 60
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,7 @@ class BadRedisUrl:
         correct_url = ctx.compose.configured(chosen.service)[REDIS_URL]
         ctx.runtime_env.set(variable, chosen.url)
         container = ctx.compose.recreate(chosen.service, changing={REDIS_URL})
-        ctx.stack.wait_until_failing(chosen.service, REDIS_CHECK, EFFECT_ATTEMPTS)
+        ctx.stack.wait_until_failing(chosen.service, REDIS_CHECK, EFFECT_TIMEOUT_S)
         return InjectionResult(
             root_cause_service=chosen.service,
             root_cause=f"{chosen.service} was restarted with a bad {REDIS_URL} ({chosen.defect}).",
@@ -63,9 +63,12 @@ class BadRedisUrl:
             started_at=container.started_at,
         )
 
-    def clear(self, ctx: FaultContext) -> None:
+    def clear(self, ctx: FaultContext) -> bool:
         """Restore the default URLs, also when the fault was injected from another checkout."""
+        was_active = False
         for service in SERVICES:
             ctx.runtime_env.unset(_compose_variable(service))
             if ctx.compose.is_outdated(service, {REDIS_URL}):
                 ctx.compose.recreate(service, changing={REDIS_URL})
+                was_active = True
+        return was_active

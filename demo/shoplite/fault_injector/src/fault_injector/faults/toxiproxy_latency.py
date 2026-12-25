@@ -54,6 +54,8 @@ class ToxiproxyLatency:
             started_at=started_at,
         )
 
-    def clear(self, ctx: FaultContext) -> None:
+    def clear(self, ctx: FaultContext) -> bool:
         """Remove every toxic."""
+        was_active = bool(ctx.toxiproxy.altered_proxies())
         ctx.toxiproxy.reset()
+        return was_active
