@@ -23,7 +23,9 @@ from copilot.engine.telemetry.snapshot.provider import DEFAULT_MEMORY_LIMIT
 from copilot.engine.telemetry.snapshot.writer import write_snapshot
 
 DATASET: Final = "phamquiluan/RCAEval"
-DEFAULT_CONFIG: Final = BACKEND_ROOT / "config" / "telemetry" / "rcaeval_smoke.yaml"
+REVISION: Final = "8b6c06a7a15bcecdbf70b611a13b789c5925dc17"
+# Outside `backend/`: the case names are answers and `backend/config` is copied into the API image.
+DEFAULT_CONFIG: Final = BACKEND_ROOT.parent / "evals" / "external" / "rcaeval_smoke.yaml"
 LABELS_DIR: Final = BACKEND_ROOT.parent / "evals" / "ground_truth" / "external" / "rcaeval"
 _CASE_NAME: Final = re.compile(r"^re3ob_(?P<service>[a-z]+)_(?P<fault>f\d+)_\d+$")
 
@@ -66,6 +68,7 @@ def download_case(case: str, cache_dir: Path) -> Path:
     snapshot_download(
         repo_id=DATASET,
         repo_type="dataset",
+        revision=REVISION,
         allow_patterns=[f"{case}/*"],
         local_dir=cache_dir,
         token=False,
@@ -78,8 +81,9 @@ def import_case(case_dir: Path, dirs: ImportDirs, memory_limit: str = DEFAULT_ME
     match = parse_case(case_dir.name)
     incident_id = new_incident_id(datetime.now(UTC))
     header, tables = convert_case(case_dir, incident_id, memory_limit)
+    label = _build_label(case_dir, match)  # before publishing: a bad case must leave nothing behind
     layout = write_snapshot(dirs.snapshots, header, tables)
-    _write_label(dirs.labels / f"{incident_id}.json", case_dir, match)
+    _write_label(dirs.labels / f"{incident_id}.json", label)
     counts = [
         f"{name}={table.num_rows}"
         for name, table in (("metrics", tables.metrics), ("logs", tables.logs), ("spans", tables.spans))
@@ -88,13 +92,16 @@ def import_case(case_dir: Path, dirs: ImportDirs, memory_limit: str = DEFAULT_ME
     return f"{layout.root.name}: {' '.join(counts)}"
 
 
-def _write_label(path: Path, case_dir: Path, match: re.Match[str]) -> None:
-    label = {
+def _build_label(case_dir: Path, match: re.Match[str]) -> dict[str, str | int]:
+    return {
         "case": case_dir.name,
         "root_cause_service": match["service"],
         "fault": match["fault"],
         "inject_time": int((case_dir / "inject_time.txt").read_text(encoding="utf-8").strip()),
     }
+
+
+def _write_label(path: Path, label: dict[str, str | int]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(label, indent=2) + "\n", encoding="utf-8")
 
