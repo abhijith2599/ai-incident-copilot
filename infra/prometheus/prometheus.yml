@@ -2,6 +2,13 @@ global:
   scrape_interval: 15s
   evaluation_interval: 15s
 
+rule_files: ["rules/*.yml"]
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
 # ShopLite, container and Postgres metrics are pushed by the collector to /api/v1/otlp.
 otlp:
   # OpenTelemetry's service.name becomes the service_name label that every query and rule selects on.

@@ -1,0 +1,43 @@
+# Symptoms at the gateway only: an alert must never hint at the service behind the problem.
+#
+# Load is about 2 requests/s, 30 % of them checkouts, so both rules look at the worst route instead of the average of
+# all of them, over 2 minutes, and need a minimum number of requests. The thresholds keep a busy laptop quiet: without
+# any fault it answered 6 % of checkouts with a 502 and had a checkout p95 of 2.3 s, but a median of only 0.4 s
+# (docs/benchmarks/shoplite-baseline.md). That is why latency alerts on the median and not on p95.
+groups:
+  - name: gateway-symptoms
+    rules:
+      - alert: GatewayHighErrorRate
+        # The inner "> 0.05" asks for at least 6 failures in the window.
+        expr: >-
+          max(
+            (sum by (http_route) (rate(http_server_request_duration_seconds_count{service_name="gateway", http_response_status_code=~"5.."}[2m])) > 0.05)
+            /
+            sum by (http_route) (rate(http_server_request_duration_seconds_count{service_name="gateway"}[2m]))
+          ) > 0.2
+        for: 1m
+        # A dip below the threshold must not split one incident into several alerts with new start times.
+        keep_firing_for: 2m
+        labels: {service: gateway, symptom: error_rate, severity: page}
+        annotations:
+          summary: More than 20% of requests to a gateway route fail
+          description: >-
+            {{ $value | humanizePercentage }} of the requests to the worst gateway route got a 5xx answer over the
+            last 2 minutes.
+
+      - alert: GatewayHighLatency
+        # 0.75 is a histogram bucket bound, so the comparison is exact. "> 0.1" asks for at least 12 requests.
+        expr: >-
+          max(
+            histogram_quantile(0.5, sum by (http_route, le) (rate(http_server_request_duration_seconds_bucket{service_name="gateway"}[2m])))
+            and on (http_route)
+            sum by (http_route) (rate(http_server_request_duration_seconds_count{service_name="gateway"}[2m])) > 0.1
+          ) > 0.75
+        for: 1m
+        keep_firing_for: 2m
+        labels: {service: gateway, symptom: latency, severity: page}
+        annotations:
+          summary: Median latency of a gateway route is above 750 ms
+          description: >-
+            Half of the requests to the slowest gateway route took longer than {{ $value | humanizeDuration }} over
+            the last 2 minutes.

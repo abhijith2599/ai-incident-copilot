@@ -1,0 +1,267 @@
+# Traffic per 15 s, as measured under the baseline load: about 22 product reads and 10 checkouts (2.2 requests/s).
+# Faults start at 5m.
+rule_files: ["../rules/gateway.rules.yml"]
+evaluation_interval: 15s
+
+tests:
+  - name: half_of_checkouts_failing_fires_within_3_minutes
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/products/{sku}", http_response_status_code="200"}'
+        values: 0+22.5x60
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="201"}'
+        values: 0+10x20 205+5x40
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="502"}'
+        values: _x20 5+5x40
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: GatewayHighErrorRate
+        exp_alerts:
+          - exp_labels: {service: gateway, symptom: error_rate, severity: page}
+            exp_annotations:
+              summary: More than 20% of requests to a gateway route fail
+              description: >-
+                50% of the requests to the worst gateway route got a 5xx answer over the last 2 minutes.
+      - eval_time: 8m
+        alertname: GatewayHighLatency
+        exp_alerts: []
+
+  # Every request waits for the 2 s timeout, so the same shoppers send less traffic.
+  - name: one_failing_dependency_of_both_routes_fires_within_3_minutes
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/products/{sku}", http_response_status_code="200"}'
+        values: 0+22.5x20 450x40
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/products/{sku}", http_response_status_code="502"}'
+        values: _x20 11+11x40
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="201"}'
+        values: 0+10x20 200x40
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="502"}'
+        values: _x20 5+5x40
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: GatewayHighErrorRate
+        exp_alerts:
+          - exp_labels: {service: gateway, symptom: error_rate, severity: page}
+            exp_annotations:
+              summary: More than 20% of requests to a gateway route fail
+              description: >-
+                100% of the requests to the worst gateway route got a 5xx answer over the last 2 minutes.
+
+  # The fault ends at 9m15s; the ratio is back under the threshold at about 10m30s.
+  - name: alert_keeps_firing_for_2_minutes_and_then_resolves
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="201"}'
+        values: 0+10x20 205+5x16 285+10x44
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="502"}'
+        values: _x20 5+5x16 85x44
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: GatewayHighErrorRate
+        exp_alerts:
+          - exp_labels: {service: gateway, symptom: error_rate, severity: page}
+            exp_annotations:
+              summary: More than 20% of requests to a gateway route fail
+              description: >-
+                50% of the requests to the worst gateway route got a 5xx answer over the last 2 minutes.
+      - eval_time: 11m30s
+        alertname: GatewayHighErrorRate
+        exp_alerts:
+          - exp_labels: {service: gateway, symptom: error_rate, severity: page}
+            exp_annotations:
+              summary: More than 20% of requests to a gateway route fail
+              description: >-
+                27.27% of the requests to the worst gateway route got a 5xx answer over the last 2 minutes.
+      - eval_time: 15m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+
+  # 6.4 % of checkouts, the worst group in the baseline runs.
+  - name: errors_of_a_busy_laptop_stay_silent
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/products/{sku}", http_response_status_code="200"}'
+        values: 0+22.5x60
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="201"}'
+        values: 0+9.36x60
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="502"}'
+        values: 0+0.64x60
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+
+  # Half of all checkouts fail for 30 s.
+  - name: a_burst_of_timeouts_stays_silent
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/products/{sku}", http_response_status_code="200"}'
+        values: 0+22.5x60
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="201"}'
+        values: 0+10x20 205+5x1 220+10x38
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="502"}'
+        values: _x20 5+5x1 10x38
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+      - eval_time: 7m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+
+  # Manual requests: every one fails, but only about 3 in 2 minutes.
+  - name: a_few_failures_without_traffic_stay_silent
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="502"}'
+        values: 1 1 2 2 2 3 3 3 4 4 4 5 5 5 6 6 6 7 7 7 8
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+      - eval_time: 5m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+
+  - name: errors_of_other_services_do_not_fire
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="payments", http_route="/payments", http_response_status_code="500"}'
+        values: 0+5x60
+      - series: 'http_server_request_duration_seconds_count{service_name="payments", http_route="/payments", http_response_status_code="201"}'
+        values: 0+5x60
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/products/{sku}", http_response_status_code="200"}'
+        values: 0+22.5x60
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="201"}'
+        values: 0+10x60
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GatewayHighLatency
+        exp_alerts: []
+
+  # 800 ms more on every checkout; product reads stay fast.
+  - name: slow_checkouts_fire_within_3_minutes
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/products/{sku}", http_response_status_code="200"}'
+        values: 0+22.5x60
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="201"}'
+        values: 0+10x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/products/{sku}", http_response_status_code="200", le="0.5"}'
+        values: 0+22.5x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/products/{sku}", http_response_status_code="200", le="0.75"}'
+        values: 0+22.5x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/products/{sku}", http_response_status_code="200", le="1"}'
+        values: 0+22.5x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/products/{sku}", http_response_status_code="200", le="+Inf"}'
+        values: 0+22.5x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="0.5"}'
+        values: 0+10x20 200x40
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="0.75"}'
+        values: 0+10x20 200.5+0.5x40
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="1"}'
+        values: 0+10x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="+Inf"}'
+        values: 0+10x60
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GatewayHighLatency
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: GatewayHighLatency
+        exp_alerts:
+          - exp_labels: {service: gateway, symptom: latency, severity: page}
+            exp_annotations:
+              summary: Median latency of a gateway route is above 750 ms
+              description: >-
+                Half of the requests to the slowest gateway route took longer than 868.4ms over the last 2 minutes.
+      - eval_time: 8m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+
+  # Median 0.4 s and p95 2.3 s, the worst group in the baseline runs.
+  - name: latency_of_a_busy_laptop_stays_silent
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="201"}'
+        values: 0+10x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="0.25"}'
+        values: 0+3.1x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="0.5"}'
+        values: 0+5.7x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="0.75"}'
+        values: 0+7.2x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="1"}'
+        values: 0+8x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="2.5"}'
+        values: 0+9.6x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="+Inf"}'
+        values: 0+10x60
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GatewayHighLatency
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GatewayHighLatency
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: GatewayHighLatency
+        exp_alerts: []
+
+  - name: slow_requests_without_traffic_stay_silent
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="201"}'
+        values: 0+1x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="0.75"}'
+        values: 0x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="1"}'
+        values: 0+1x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="+Inf"}'
+        values: 0+1x60
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: GatewayHighLatency
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GatewayHighLatency
+        exp_alerts: []
+
+  - name: no_traffic_stays_silent
+    interval: 15s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="201"}'
+        values: 50x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="0.75"}'
+        values: 20x60
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="+Inf"}'
+        values: 50x60
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GatewayHighErrorRate
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GatewayHighLatency
+        exp_alerts: []
