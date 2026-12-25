@@ -1,15 +1,26 @@
 # Core services: docker compose -f infra/compose.yaml --profile core up -d --wait
 # ShopLite demo:  docker compose -f infra/compose.yaml --profile demo up -d --build --wait
+# Telemetry:      docker compose -f infra/compose.yaml --profile observability up -d --wait
 name: copilot
 # Postgres is published on host port 5433, so a Postgres already installed on the laptop keeps 5432.
 
 x-restart: &restart
   restart: unless-stopped
 
+x-default-logging: &default-logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "3"}
+
+# Adds the service name to every log line. The collector ingests only lines that carry it.
+x-filelog-logging: &filelog-logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "3", labels: com.docker.compose.service}
+
 # Shared by the four ShopLite services. Each adds its own environment on top of *shoplite-env.
 x-shoplite-app: &shoplite-app
   <<: *restart
   profiles: [demo, lean-live]
+  logging: *filelog-logging
   mem_limit: 128m
 
 x-shoplite-env: &shoplite-env
@@ -31,6 +42,7 @@ services:
     <<: *restart
     image: paradedb/paradedb:0.28.3-pg17
     profiles: [core]
+    logging: *default-logging
     environment:
       POSTGRES_USER: copilot
       POSTGRES_PASSWORD: copilot
@@ -47,6 +59,7 @@ services:
     <<: *restart
     image: redis:7.4-alpine
     profiles: [core]
+    logging: *default-logging
     ports: ["127.0.0.1:6379:6379"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
@@ -60,6 +73,7 @@ services:
       context: ..
       dockerfile: infra/api.Dockerfile
     profiles: [core]
+    logging: *default-logging
     env_file:
       - path: ../.env
         required: false
@@ -159,6 +173,7 @@ services:
     <<: *restart
     image: postgres:17.12-alpine
     profiles: [demo, lean-live]
+    logging: *filelog-logging
     mem_limit: 128m
     command: ["postgres", "-c", "max_connections=50", "-c", "shared_buffers=32MB"]
     environment:
@@ -177,6 +192,7 @@ services:
     <<: *restart
     image: redis:7.4-alpine
     profiles: [demo, lean-live]
+    logging: *filelog-logging
     mem_limit: 64m
     command: ["redis-server", "--maxmemory", "32mb", "--save", ""]
     healthcheck:
@@ -189,6 +205,7 @@ services:
     <<: *restart
     image: ghcr.io/shopify/toxiproxy:2.13.0
     profiles: [demo, lean-live]
+    logging: *default-logging
     mem_limit: 32m
     command: ["-host=0.0.0.0", "-config=/config/proxies.json"]
     environment:
@@ -209,6 +226,7 @@ services:
     <<: *restart
     image: locustio/locust:2.48.0
     profiles: [demo]
+    logging: *default-logging
     mem_limit: 96m
     command: >-
       -f /mnt/locust/locustfile.py --headless
@@ -220,6 +238,82 @@ services:
       payments: {condition: service_healthy}
       inventory: {condition: service_healthy}
 
+  # Telemetry backends. infra/lean-live.env lowers their limits for the 8 GB laptop.
+  prometheus:
+    <<: *restart
+    image: prom/prometheus:v3.17.0
+    profiles: [observability, lean-live]
+    logging: *default-logging
+    mem_limit: ${PROM_MEM:-300m}
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=${PROM_RETENTION:-24h}
+      - --web.enable-otlp-receiver
+      - --web.enable-lifecycle
+    ports: ["127.0.0.1:9090:9090"]
+    volumes: ["./prometheus:/etc/prometheus:ro", "prom-data:/prometheus"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  alertmanager:
+    <<: *restart
+    image: prom/alertmanager:v0.35.1
+    profiles: [observability, lean-live]
+    logging: *default-logging
+    mem_limit: 64m
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --cluster.listen-address=
+    ports: ["127.0.0.1:9093:9093"]
+    volumes: ["./alertmanager:/etc/alertmanager:ro"]
+    tmpfs: [/alertmanager]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/ready"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # No healthcheck: the image has no shell or HTTP client.
+  loki:
+    <<: *restart
+    image: grafana/loki:3.7.11
+    profiles: [observability, lean-live]
+    logging: *default-logging
+    mem_limit: ${LOKI_MEM:-300m}
+    command: ["-config.file=/etc/loki/loki.yaml", "-config.expand-env=true"]
+    environment:
+      LOKI_RETENTION: ${LOKI_RETENTION:-24h}
+      GOMEMLIMIT: ${LOKI_GOMEMLIMIT:-270MiB}
+    ports: ["127.0.0.1:3100:3100"]
+    volumes: ["./loki:/etc/loki:ro", "loki-data:/loki"]
+
+  # The OTLP port stays inside the network; the collector owns 4317 on the host.
+  jaeger:
+    <<: *restart
+    image: jaegertracing/jaeger:2.23.0
+    profiles: [observability, lean-live]
+    logging: *default-logging
+    mem_limit: ${JAEGER_MEM:-600m}
+    command: ["--config=/etc/jaeger/jaeger.yaml"]
+    environment:
+      JAEGER_MAX_TRACES: ${JAEGER_MAX_TRACES:-20000}
+      # Collect garbage harder near the limit instead of being OOM-killed. Keep it about 10 % below mem_limit.
+      GOMEMLIMIT: ${JAEGER_GOMEMLIMIT:-540MiB}
+    ports: ["127.0.0.1:16686:16686"]
+    volumes: ["./jaeger:/etc/jaeger:ro"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:16686/api/v3/services"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   pgdata:
   shoplite-pgdata:
+  prom-data:
+  loki-data:

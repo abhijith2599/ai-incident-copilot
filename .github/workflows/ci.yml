@@ -90,6 +90,19 @@ jobs:
       - run: uv run python ../../../backend/scripts/check_file_size.py src tests
       - run: uv run pytest -q -m "not integration"
 
+  infra-config:
+    name: infra config
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+      - run: docker compose -f infra/compose.yaml --env-file infra/lean-live.env --profile "*" config -q
+      - run: uv run --directory backend --locked python scripts/check_infra_configs.py
+
   gitleaks:
     name: gitleaks
     runs-on: ubuntu-latest

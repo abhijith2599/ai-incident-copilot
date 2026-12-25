@@ -35,6 +35,9 @@ uv run python scripts/export_snapshot.py --incident-id <id> --since <injector's 
   is refused (exit code 2) while a gateway alert is firing.
 - `--wait-after-alert` reads the other sources no earlier than that many seconds after the start. The export warns
   when the window holds less than two minutes after the start.
+- On the 8 GB laptop (`infra/lean-live.env`) Jaeger keeps 5,000 traces, about 38 minutes at the baseline load. The
+  export must finish within about 7 minutes of the alert, or the oldest traces of the window are gone; 300 seconds of
+  waiting fit.
 - All times are UTC. The window is 30 minutes either side of the start; when its end is clipped to the time of the
   export, the manifest says `window_truncated: true`.
 - A source is all or nothing. If one of its queries fails twice, or metrics, logs or spans return no row at all, the
