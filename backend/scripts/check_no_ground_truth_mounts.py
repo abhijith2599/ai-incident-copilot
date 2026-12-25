@@ -1,42 +1,136 @@
-"""Fail when a compose file mounts `ground_truth` into any service.
+"""Fail when a compose file exposes eval answers or fault state to a container.
 
 Usage: python scripts/check_no_ground_truth_mounts.py [COMPOSE_FILE ...]
-With no arguments it checks infra/compose.yaml at the repo root, if that file exists. Exit code 1 on findings.
+With no arguments it checks every infra/compose*.y*ml at the repo root. Exit code 1 on findings.
+
+A bind source is rejected when it is, contains or lies inside `evals/` or `backend/data/`, so a mounted
+parent directory is caught too. The fault injector's runtime state is closed to every service but the ones it
+acts on. Constructs that pull configuration from elsewhere are findings, because they cannot be checked.
 """
 
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-import yaml
+from copilot.core.compose_files import (
+    COMPOSE_GLOB,
+    NOT_VERIFIABLE,
+    has_drive,
+    indirections,
+    interpolate,
+    load_compose,
+    resolve_source,
+)
+from copilot.core.paths import ANSWER_DIRS, FAULT_STATE_DIR, is_same_branch
 
 FORBIDDEN = "ground_truth"
 REPO_ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_COMPOSE = REPO_ROOT / "infra" / "compose.yaml"
+# Only the services the fault injector acts on may see its state; every other service is closed to it.
+FAULT_STATE_SERVICES = frozenset({"gateway", "orders", "payments", "inventory", "toxiproxy"})
+
+# Compose documents are untyped YAML, hence `Any` for their nodes.
 
 
-def volume_text(volume: Any) -> str:
-    """Return the searchable text of a short-form (string) or long-form (mapping) volume entry."""
+def split_short_volume(volume: str) -> str | None:
+    """Return the source of a `source:target[:mode]` entry, or None for an anonymous volume."""
+    start = 2 if has_drive(volume) else 0
+    end = volume.find(":", start)
+    return volume[:end] if end >= 0 else None
+
+
+def is_bind_path(source: str) -> bool:
+    """True for a host path, False for the name of a volume."""
+    return source.startswith((".", "~", "$")) or "/" in source or "\\" in source or has_drive(source)
+
+
+def bind_source(volume: Any) -> str | None:
+    """Return the host path a short- or long-form volume entry binds, if any."""
     if isinstance(volume, dict):
-        return f"{volume.get('source', '')}:{volume.get('target', '')}"
-    return str(volume)
+        source = volume.get("source")
+        if volume.get("type", "bind") != "bind" or not source:
+            return None
+        return interpolate(str(source))
+    short = split_short_volume(interpolate(str(volume)))
+    return short if short and is_bind_path(short) else None
 
 
-def find_ground_truth_mounts(compose_path: Path) -> list[str]:
-    """Return `service:volume` for every volume that mentions ground_truth."""
-    document = yaml.safe_load(compose_path.read_text(encoding="utf-8")) or {}
-    findings: list[str] = []
+def exposes_protected_path(
+    source: str, compose_dir: Path, repo_root: Path, *, may_read_fault_state: bool = False
+) -> str | None:
+    """Return why handing `source` to a container is unsafe, or None when it is safe."""
+    resolved = resolve_source(source, compose_dir)
+    if resolved is None:
+        return "cannot be verified"
+    protected = [*ANSWER_DIRS, *([] if may_read_fault_state else [FAULT_STATE_DIR])]
+    for relative in protected:
+        if is_same_branch(resolved, (repo_root / relative).resolve()):
+            return f"exposes {relative}"
+    return None
+
+
+def _env_files(service: dict[str, Any]) -> Iterator[str]:
+    entries = service.get("env_file") or []
+    for entry in entries if isinstance(entries, list) else [entries]:
+        yield interpolate(str(entry.get("path", "") if isinstance(entry, dict) else entry))
+
+
+def host_paths(service: dict[str, Any]) -> Iterator[tuple[str, str | None]]:
+    """Yield `(description, host path)` for every way a service takes files from the host."""
+    for volume in service.get("volumes") or []:
+        is_long = isinstance(volume, dict)
+        text = f"{volume.get('source', '')}:{volume.get('target', '')}" if is_long else str(volume)
+        yield text, bind_source(volume)
+    for path in _env_files(service):
+        yield f"env_file {path}", path
+    for rule in (service.get("develop") or {}).get("watch") or []:
+        path = interpolate(str(rule.get("path", "")))
+        yield f"watch {path}", path
+
+
+def shared_sources(document: dict[str, Any]) -> Iterator[tuple[str, str]]:
+    """Yield `(owner, host path)` for bind-backed named volumes and file-based configs and secrets."""
+    for name, volume in (document.get("volumes") or {}).items():
+        device = ((volume or {}).get("driver_opts") or {}).get("device")
+        if device:
+            yield f"volume {name}", interpolate(str(device))
+    for section in ("configs", "secrets"):
+        for name, entry in (document.get(section) or {}).items():
+            if (entry or {}).get("file"):
+                yield f"{section} {name}", interpolate(str(entry["file"]))
+
+
+def _service_findings(document: dict[str, Any], compose_dir: Path, repo_root: Path) -> Iterator[str]:
     for name, service in (document.get("services") or {}).items():
-        for volume in (service or {}).get("volumes") or []:
-            text = volume_text(volume)
-            if FORBIDDEN in text:
-                findings.append(f"{name}:{text}")
+        service = service or {}
+        allowed = name in FAULT_STATE_SERVICES
+        if "volumes_from" in service:
+            yield f"{name}:volumes_from ({NOT_VERIFIABLE})"
+        for text, source in host_paths(service):
+            reason = source and exposes_protected_path(
+                source, compose_dir, repo_root, may_read_fault_state=allowed
+            )
+            if FORBIDDEN in text.casefold():
+                yield f"{name}:{text}"
+            elif reason:
+                yield f"{name}:{text} ({reason})"
+
+
+def find_ground_truth_mounts(compose_path: Path, repo_root: Path = REPO_ROOT) -> list[str]:
+    """Return `service:volume` for every mount that exposes, or might expose, a protected path."""
+    document = load_compose(compose_path)
+    compose_dir = compose_path.resolve().parent
+    findings = [*indirections(document), *_service_findings(document, compose_dir, repo_root)]
+    for owner, source in shared_sources(document):
+        reason = exposes_protected_path(source, compose_dir, repo_root)
+        if reason:
+            findings.append(f"{owner}:{source} ({reason})")
     return findings
 
 
 def main(argv: list[str]) -> int:
     """Run the check from the command line; return the process exit code."""
-    paths = [Path(arg) for arg in argv] or ([DEFAULT_COMPOSE] if DEFAULT_COMPOSE.is_file() else [])
+    paths = [Path(arg) for arg in argv] or sorted((REPO_ROOT / "infra").glob(COMPOSE_GLOB))
     findings = [f"{path}: {finding}" for path in paths for finding in find_ground_truth_mounts(path)]
     for finding in findings:
         print(f"ground-truth mount: {finding}")

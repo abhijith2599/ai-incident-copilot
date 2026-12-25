@@ -1,0 +1,13 @@
+# The api image builds from the repository root. Eval answers, raw benchmark data, fault state and secrets
+# must never enter the build context (scripts/check_image_contents.py checks the first three).
+evals/
+data/
+backend/data/
+backend/snapshots/
+.git/
+**/.env
+**/.env.*
+!**/.env.example
+**/.venv/
+**/__pycache__/
+**/node_modules/
