@@ -14,8 +14,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from copilot.core.constants import DEFAULT_LOG_RETENTION_DAYS, DEFAULT_NOISY_LOGGERS, LogLevelName
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
-LOCAL_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@localhost:5432/copilot"
-LOCAL_REDIS_URL = "redis://localhost:6379/0"
+# 127.0.0.1, not localhost: Windows tries ::1 first, and Docker publishes on IPv4 only (5 s stall).
+LOCAL_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@127.0.0.1:5433/copilot"
+LOCAL_REDIS_URL = "redis://127.0.0.1:6379/0"
 LogLevel = Annotated[
     LogLevelName,
     BeforeValidator(lambda value: value.upper() if isinstance(value, str) else value),
