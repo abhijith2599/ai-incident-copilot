@@ -21,9 +21,10 @@ Two 10-minute Locust runs through the gateway: 5 users, 1-3 s wait, 7 product re
 
 ## Where the errors come from
 
-All 38 errors (24 and 14) were 502s caused by the 2 s upstream timeout, and all services slowed
-down together. Run 2 therefore sampled host CPU every 10 s (mean 80 %, range 29-100 %). Grouping gateway requests by
-the nearest sample:
+All 38 errors (24 and 14) were 502s. Locust reports only the status, so the cause was checked in the gateway's logs for
+both runs: every 502 has a matching `upstream_failed` line with `ReadTimeout`, the 2 s upstream timeout. Those logs are
+not in the repo. In run 1 the median duration rose in all four services at the same time, so run 2 sampled host CPU
+every 10 s (mean 80 %, range 29-100 %). Grouping gateway requests by the nearest sample:
 
 | Host CPU | Checkouts | Checkout p50 / p95 (ms) | Product reads | Product p50 / p95 (ms) | 502s |
 |---|---|---|---|---|---|
@@ -38,6 +39,7 @@ the host. Alert thresholds should be set from an idle-machine run, or a busy lap
 
 Highest `docker stats` value over both runs (87 samples), and the compose `mem_limit`. Limits at least twice the peak
 were lowered after the runs, except Redis, whose 32 MB `maxmemory` needs headroom. No container was OOM-killed.
+**The lowered limits have not been load-tested yet**; only the integration tests have run under them, without Locust.
 
 | Container | Peak (MiB) | Limit during the runs | Limit now |
 |---|---|---|---|
