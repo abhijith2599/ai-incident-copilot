@@ -2,7 +2,9 @@
 
 import logging
 import sys
+import threading
 import time
+from collections.abc import Mapping
 from typing import Any
 
 import structlog
@@ -13,6 +15,9 @@ TRACE_ID_WIDTH = 32
 SPAN_ID_WIDTH = 16
 TELEMETRY_LOGGER = "opentelemetry"
 TELEMETRY_LOG_WINDOW_S = 300.0
+TELEMETRY_LOG_MAX_KEYS = 256
+
+RepeatKey = tuple[str, int, str, tuple[str, ...], str | None]
 
 
 def add_trace_context(_logger: WrappedLogger, _method: str, event_dict: EventDict) -> EventDict:
@@ -32,6 +37,14 @@ def _service_adder(service: str) -> Processor:
     return add_service
 
 
+def _repeat_key(record: logging.LogRecord) -> RepeatKey:
+    """Identify a message by what it reports; float arguments (retry delays) differ on every repeat."""
+    args = record.args.values() if isinstance(record.args, Mapping) else record.args or ()
+    details = tuple(str(arg) for arg in args if not isinstance(arg, float))
+    error = record.exc_info[0] if record.exc_info else None
+    return record.name, record.levelno, str(record.msg), details, error.__name__ if error else None
+
+
 class TelemetryLogLimiter(logging.Filter):
     """Pass each distinct OpenTelemetry SDK message once per window; pass everything else.
 
@@ -42,18 +55,28 @@ class TelemetryLogLimiter(logging.Filter):
     def __init__(self) -> None:
         """Start with nothing seen."""
         super().__init__()
-        self._last_passed: dict[tuple[str, int, str], float] = {}
+        self._last_passed: dict[RepeatKey, float] = {}
+        self._lock = threading.Lock()  # traces and metrics are exported from separate threads
+
+    @property
+    def tracked(self) -> int:
+        """How many distinct messages are remembered; at most TELEMETRY_LOG_MAX_KEYS."""
+        return len(self._last_passed)
 
     def filter(self, record: logging.LogRecord) -> bool:
-        """Compare the unformatted message, because the retry delay in the text differs every time."""
+        """Return False for a repeat inside the window. When full, the oldest message is forgotten."""
         if record.name.split(".", 1)[0] != TELEMETRY_LOGGER:
             return True
-        key = (record.name, record.levelno, str(record.msg))
+        key = _repeat_key(record)
         now = time.monotonic()
-        last = self._last_passed.get(key)
-        if last is not None and now - last < TELEMETRY_LOG_WINDOW_S:
-            return False
-        self._last_passed[key] = now
+        with self._lock:
+            last = self._last_passed.get(key)
+            if last is not None and now - last < TELEMETRY_LOG_WINDOW_S:
+                return False
+            self._last_passed.pop(key, None)
+            if len(self._last_passed) >= TELEMETRY_LOG_MAX_KEYS:
+                del self._last_passed[next(iter(self._last_passed))]
+            self._last_passed[key] = now
         return True
 
 
