@@ -20,10 +20,12 @@ services:
 
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
-    rules = tmp_path / "infra" / "prometheus" / "rules"
-    rules.mkdir(parents=True)
+    prometheus = tmp_path / "infra" / "prometheus"
+    for name in ("rules/gateway.rules.yml", "tests/gateway.rules.test.yml"):
+        path = prometheus / name
+        path.parent.mkdir(parents=True)
+        path.touch()
     (tmp_path / "infra" / "compose.yaml").write_text(COMPOSE, encoding="utf-8")
-    (rules / "gateway.rules.yml").touch()
     return tmp_path
 
 
@@ -69,9 +71,14 @@ def test_stops_and_returns_1_on_first_failure(
     assert "bad field" in capsys.readouterr().out
 
 
-def test_skips_rule_tests_when_no_test_files(repo: Path, docker: FakeDocker) -> None:
-    assert main(repo) == 0
-    assert not any("test" in command for command in docker.commands)
+@pytest.mark.parametrize("folder", ["rules", "tests"])
+def test_missing_rule_or_test_files_fail(
+    folder: str, repo: Path, docker: FakeDocker, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for path in (repo / "infra" / "prometheus" / folder).iterdir():
+        path.unlink()
+    assert main(repo) == 1
+    assert f"no {folder}/*.yml" in capsys.readouterr().out
 
 
 def test_rule_files_are_passed_as_container_paths(repo: Path, docker: FakeDocker) -> None:

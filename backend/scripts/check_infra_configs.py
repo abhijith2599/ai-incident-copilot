@@ -27,9 +27,7 @@ class Check:
     args: tuple[str, ...]
     config_dir: str
     mount: str
-    files_glob: str | None = (
-        None  # matching files are appended to `args`; without a match the check is skipped
-    )
+    files_glob: str | None = None  # matching files are appended to `args`; no match is a failure
 
 
 CHECKS = (
@@ -93,7 +91,7 @@ def load_images(compose_path: Path) -> dict[str, str]:
 
 
 def build_command(check: Check, images: Mapping[str, str], infra_dir: Path) -> list[str] | None:
-    """Return the `docker run` command of a check, or None when it has no files to look at."""
+    """Return the `docker run` command of a check, or None when the files it should check are missing."""
     host_dir = infra_dir / check.config_dir
     files: list[str] = []
     if check.files_glob:
@@ -113,7 +111,7 @@ def failures(repo_root: Path) -> Iterator[str]:
     for check in CHECKS:
         command = build_command(check, images, infra_dir)
         if command is None:
-            print(f"{check.label}: skipped, no {check.files_glob}")
+            yield f"{check.label}: FAILED\nno {check.files_glob} in {infra_dir / check.config_dir}"
             continue
         result = subprocess.run(  # noqa: S603  # fixed commands from CHECKS, no shell
             command, capture_output=True, text=True, encoding="utf-8", timeout=CHECK_TIMEOUT_S, check=False

@@ -8,7 +8,7 @@ import yaml
 
 from scripts.check_infra_configs import REPO_ROOT
 
-RULES_FILE = REPO_ROOT / "infra" / "prometheus" / "rules" / "gateway.rules.yml"
+RULE_FILES = sorted((REPO_ROOT / "infra" / "prometheus" / "rules").glob("*.yml"))
 COMPOSE_FILE = REPO_ROOT / "infra" / "compose.yaml"
 SERVICE_LABEL_OPT = "com.docker.compose.service"
 VISIBLE_SERVICES = {"gateway", "orders", "payments", "inventory", "shoplite-postgres", "shoplite-redis"}
@@ -17,10 +17,15 @@ CAUSE = re.compile(r"orders|payments|inventory|postgres|redis|toxiproxy|deploy|f
 # Parsed YAML is untyped, hence `Any`.
 RULES: list[dict[str, Any]] = [
     rule
-    for group in yaml.safe_load(RULES_FILE.read_text(encoding="utf-8"))["groups"]
+    for path in RULE_FILES
+    for group in yaml.safe_load(path.read_text(encoding="utf-8"))["groups"]
     for rule in group["rules"]
 ]
 each_rule = pytest.mark.parametrize("rule", RULES, ids=lambda rule: rule["alert"])
+
+
+def test_there_are_rules_to_check() -> None:
+    assert RULES
 
 
 @each_rule
