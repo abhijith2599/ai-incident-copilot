@@ -1,0 +1,2701 @@
+{
+ "result": {
+  "resourceSpans": [
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "deployment.environment",
+       "value": {
+        "stringValue": "demo"
+       }
+      },
+      {
+       "key": "service.instance.id",
+       "value": {
+        "stringValue": "0fad61ca-b270-4682-93e0-927268db1a49"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "gateway"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "baseline"
+       }
+      },
+      {
+       "key": "telemetry.auto.version",
+       "value": {
+        "stringValue": "0.67b2"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "python"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "1.46.2"
+       }
+      }
+     ]
+    },
+    "scopeSpans": [
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.httpx",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "f8d8280f542ec831bb3e16966e0a58d8",
+        "spanId": "258edaeea7e67a98",
+        "parentSpanId": "c59f32aaa86bafd2",
+        "flags": 256,
+        "name": "GET",
+        "kind": 3,
+        "startTimeUnixNano": "1798222139136695622",
+        "endTimeUnixNano": "1798222139208737727",
+        "attributes": [
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "GET"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "200"
+          }
+         },
+         {
+          "key": "network.peer.address",
+          "value": {
+           "stringValue": "inventory-upstream"
+          }
+         },
+         {
+          "key": "network.peer.port",
+          "value": {
+           "intValue": "18104"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "inventory-upstream"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "18104"
+          }
+         },
+         {
+          "key": "url.full",
+          "value": {
+           "stringValue": "http://inventory-upstream:18104/stock/SKU-015"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     },
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.fastapi",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "f8d8280f542ec831bb3e16966e0a58d8",
+        "spanId": "778748cac084087d",
+        "parentSpanId": "c59f32aaa86bafd2",
+        "flags": 256,
+        "name": "GET /products/{sku} http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222139234650554",
+        "endTimeUnixNano": "1798222139234945981",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.start"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "200"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "f8d8280f542ec831bb3e16966e0a58d8",
+        "spanId": "c8f825fe578ac61c",
+        "parentSpanId": "c59f32aaa86bafd2",
+        "flags": 256,
+        "name": "GET /products/{sku} http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222139236918974",
+        "endTimeUnixNano": "1798222139237063338",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "f8d8280f542ec831bb3e16966e0a58d8",
+        "spanId": "1b2f01d5fa45b60c",
+        "parentSpanId": "c59f32aaa86bafd2",
+        "flags": 256,
+        "name": "GET /products/{sku} http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222139246433185",
+        "endTimeUnixNano": "1798222139246479043",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "f8d8280f542ec831bb3e16966e0a58d8",
+        "spanId": "c59f32aaa86bafd2",
+        "flags": 256,
+        "name": "GET /products/{sku}",
+        "kind": 2,
+        "startTimeUnixNano": "1798222139120359611",
+        "endTimeUnixNano": "1798222139246566907",
+        "attributes": [
+         {
+          "key": "client.address",
+          "value": {
+           "stringValue": "172.18.0.17"
+          }
+         },
+         {
+          "key": "client.port",
+          "value": {
+           "intValue": "53566"
+          }
+         },
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "GET"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "200"
+          }
+         },
+         {
+          "key": "http.route",
+          "value": {
+           "stringValue": "/products/{sku}"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "172.18.0.8:8000"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "url.path",
+          "value": {
+           "stringValue": "/products/SKU-015"
+          }
+         },
+         {
+          "key": "url.scheme",
+          "value": {
+           "stringValue": "http"
+          }
+         },
+         {
+          "key": "user_agent.original",
+          "value": {
+           "stringValue": "shoplite-web/1.0"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     }
+    ]
+   },
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "deployment.environment",
+       "value": {
+        "stringValue": "demo"
+       }
+      },
+      {
+       "key": "service.instance.id",
+       "value": {
+        "stringValue": "ebf8d851-a6be-4d91-8a62-7b7c12f50923"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "inventory"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "baseline"
+       }
+      },
+      {
+       "key": "telemetry.auto.version",
+       "value": {
+        "stringValue": "0.67b2"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "python"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "1.46.2"
+       }
+      }
+     ]
+    },
+    "scopeSpans": [
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.redis",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "f8d8280f542ec831bb3e16966e0a58d8",
+        "spanId": "cbb1ede72f881c51",
+        "parentSpanId": "08c4df637b3b66dd",
+        "flags": 256,
+        "name": "GET",
+        "kind": 3,
+        "startTimeUnixNano": "1798222139148562911",
+        "endTimeUnixNano": "1798222139157061943",
+        "attributes": [
+         {
+          "key": "db.redis.args_length",
+          "value": {
+           "intValue": "2"
+          }
+         },
+         {
+          "key": "db.redis.database_index",
+          "value": {
+           "intValue": "0"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "GET ?"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "redis"
+          }
+         },
+         {
+          "key": "network.transport",
+          "value": {
+           "stringValue": "tcp"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "redis-upstream"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "16379"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     },
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.fastapi",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "f8d8280f542ec831bb3e16966e0a58d8",
+        "spanId": "3b10a32f8c8de28d",
+        "parentSpanId": "08c4df637b3b66dd",
+        "flags": 256,
+        "name": "GET /stock/{sku} http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222139169417006",
+        "endTimeUnixNano": "1798222139169694423",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.start"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "200"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "f8d8280f542ec831bb3e16966e0a58d8",
+        "spanId": "e748585caeca2372",
+        "parentSpanId": "08c4df637b3b66dd",
+        "flags": 256,
+        "name": "GET /stock/{sku} http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222139183411667",
+        "endTimeUnixNano": "1798222139183579361",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "f8d8280f542ec831bb3e16966e0a58d8",
+        "spanId": "b872e2b75f608970",
+        "parentSpanId": "08c4df637b3b66dd",
+        "flags": 256,
+        "name": "GET /stock/{sku} http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222139184602477",
+        "endTimeUnixNano": "1798222139184734664",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "f8d8280f542ec831bb3e16966e0a58d8",
+        "spanId": "08c4df637b3b66dd",
+        "parentSpanId": "258edaeea7e67a98",
+        "flags": 768,
+        "name": "GET /stock/{sku}",
+        "kind": 2,
+        "startTimeUnixNano": "1798222139146597727",
+        "endTimeUnixNano": "1798222139184952726",
+        "attributes": [
+         {
+          "key": "client.address",
+          "value": {
+           "stringValue": "172.18.0.5"
+          }
+         },
+         {
+          "key": "client.port",
+          "value": {
+           "intValue": "54766"
+          }
+         },
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "GET"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "200"
+          }
+         },
+         {
+          "key": "http.route",
+          "value": {
+           "stringValue": "/stock/{sku}"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "172.18.0.9:8000"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "url.path",
+          "value": {
+           "stringValue": "/stock/SKU-015"
+          }
+         },
+         {
+          "key": "url.scheme",
+          "value": {
+           "stringValue": "http"
+          }
+         },
+         {
+          "key": "user_agent.original",
+          "value": {
+           "stringValue": "python-httpx/0.29.0"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     }
+    ]
+   },
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "deployment.environment",
+       "value": {
+        "stringValue": "demo"
+       }
+      },
+      {
+       "key": "service.instance.id",
+       "value": {
+        "stringValue": "b115ddfd-faab-4958-99cd-d16146313d7e"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "orders"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "baseline"
+       }
+      },
+      {
+       "key": "telemetry.auto.version",
+       "value": {
+        "stringValue": "0.67b2"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "python"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "1.46.2"
+       }
+      }
+     ]
+    },
+    "scopeSpans": [
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.fastapi",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "caabaa9bd3d44d2e",
+        "parentSpanId": "980a3be6358044ec",
+        "flags": 256,
+        "name": "POST /orders http receive",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136310796127",
+        "endTimeUnixNano": "1798222136310963156",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.request"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "ad4c2968c877d88e",
+        "parentSpanId": "980a3be6358044ec",
+        "flags": 256,
+        "name": "POST /orders http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136417745339",
+        "endTimeUnixNano": "1798222136418402372",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.start"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "201"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "8bc283b4702b258d",
+        "parentSpanId": "980a3be6358044ec",
+        "flags": 256,
+        "name": "POST /orders http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136420344836",
+        "endTimeUnixNano": "1798222136420508060",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "1af5560cd789471d",
+        "parentSpanId": "980a3be6358044ec",
+        "flags": 256,
+        "name": "POST /orders http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136421515228",
+        "endTimeUnixNano": "1798222136421659387",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "980a3be6358044ec",
+        "parentSpanId": "67e257399392a1d6",
+        "flags": 768,
+        "name": "POST /orders",
+        "kind": 2,
+        "startTimeUnixNano": "1798222136309228673",
+        "endTimeUnixNano": "1798222136421991262",
+        "attributes": [
+         {
+          "key": "client.address",
+          "value": {
+           "stringValue": "172.18.0.5"
+          }
+         },
+         {
+          "key": "client.port",
+          "value": {
+           "intValue": "43246"
+          }
+         },
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "POST"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "201"
+          }
+         },
+         {
+          "key": "http.route",
+          "value": {
+           "stringValue": "/orders"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "172.18.0.10:8000"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "url.path",
+          "value": {
+           "stringValue": "/orders"
+          }
+         },
+         {
+          "key": "url.scheme",
+          "value": {
+           "stringValue": "http"
+          }
+         },
+         {
+          "key": "user_agent.original",
+          "value": {
+           "stringValue": "python-httpx/0.29.0"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     },
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.redis",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "e753922fe182a943",
+        "parentSpanId": "980a3be6358044ec",
+        "flags": 256,
+        "name": "SET",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136315456319",
+        "endTimeUnixNano": "1798222136318959841",
+        "attributes": [
+         {
+          "key": "db.redis.args_length",
+          "value": {
+           "intValue": "6"
+          }
+         },
+         {
+          "key": "db.redis.database_index",
+          "value": {
+           "intValue": "0"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "SET ? ? ? ? ?"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "redis"
+          }
+         },
+         {
+          "key": "network.transport",
+          "value": {
+           "stringValue": "tcp"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "shoplite-redis"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "6379"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "f9b85a7ed65a1e27",
+        "parentSpanId": "980a3be6358044ec",
+        "flags": 256,
+        "name": "SET",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136400936564",
+        "endTimeUnixNano": "1798222136403007678",
+        "attributes": [
+         {
+          "key": "db.redis.args_length",
+          "value": {
+           "intValue": "5"
+          }
+         },
+         {
+          "key": "db.redis.database_index",
+          "value": {
+           "intValue": "0"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "SET ? ? ? ?"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "redis"
+          }
+         },
+         {
+          "key": "network.transport",
+          "value": {
+           "stringValue": "tcp"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "shoplite-redis"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "6379"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     },
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.httpx",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "f756a94fc704d230",
+        "parentSpanId": "980a3be6358044ec",
+        "flags": 256,
+        "name": "POST",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136320030728",
+        "endTimeUnixNano": "1798222136399359826",
+        "attributes": [
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "POST"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "201"
+          }
+         },
+         {
+          "key": "network.peer.address",
+          "value": {
+           "stringValue": "payments-upstream"
+          }
+         },
+         {
+          "key": "network.peer.port",
+          "value": {
+           "intValue": "18103"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "payments-upstream"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "18103"
+          }
+         },
+         {
+          "key": "url.full",
+          "value": {
+           "stringValue": "http://payments-upstream:18103/payments"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     },
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.asyncpg",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "e78fef155f4e9d77",
+        "parentSpanId": "980a3be6358044ec",
+        "flags": 256,
+        "name": "INSERT",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136403338915",
+        "endTimeUnixNano": "1798222136409758173",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "INSERT INTO orders (order_id, status, sku, quantity, customer_id, total) VALUES ($1, $2, $3, $4, $5, $6)"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "a97dff0f407c4d5c",
+        "parentSpanId": "980a3be6358044ec",
+        "flags": 256,
+        "name": "SELECT",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136410550525",
+        "endTimeUnixNano": "1798222136413367621",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "SELECT pg_advisory_unlock_all();\nCLOSE ALL;\nUNLISTEN *;\nRESET ALL;"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.11.0"
+     }
+    ]
+   },
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "deployment.environment",
+       "value": {
+        "stringValue": "demo"
+       }
+      },
+      {
+       "key": "service.instance.id",
+       "value": {
+        "stringValue": "ebf8d851-a6be-4d91-8a62-7b7c12f50923"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "inventory"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "baseline"
+       }
+      },
+      {
+       "key": "telemetry.auto.version",
+       "value": {
+        "stringValue": "0.67b2"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "python"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "1.46.2"
+       }
+      }
+     ]
+    },
+    "scopeSpans": [
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.redis",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "2e12845eef71a897",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "DEL",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136373789080",
+        "endTimeUnixNano": "1798222136376059320",
+        "attributes": [
+         {
+          "key": "db.redis.args_length",
+          "value": {
+           "intValue": "2"
+          }
+         },
+         {
+          "key": "db.redis.database_index",
+          "value": {
+           "intValue": "0"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "DEL ?"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "redis"
+          }
+         },
+         {
+          "key": "network.transport",
+          "value": {
+           "stringValue": "tcp"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "redis-upstream"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "16379"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     },
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.asyncpg",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "2339d3695a006766",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "SELECT",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136353081454",
+        "endTimeUnixNano": "1798222136354764962",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "SELECT sku, name, price, quantity AS available FROM stock WHERE sku = $1"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "1dbf1d010ce8a1fb",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "SELECT",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136355707507",
+        "endTimeUnixNano": "1798222136357367713",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "SELECT pg_advisory_unlock_all();\nCLOSE ALL;\nUNLISTEN *;\nRESET ALL;"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "3f3a7b3996ae66bb",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "BEGIN;",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136359409911",
+        "endTimeUnixNano": "1798222136360689214",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "BEGIN;"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "8e530c8a99c639ec",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "UPDATE",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136361308487",
+        "endTimeUnixNano": "1798222136363900180",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "UPDATE stock SET quantity = quantity - $2 WHERE sku = $1 AND quantity >= $2"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "dbf77b62b6170812",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "INSERT",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136364639575",
+        "endTimeUnixNano": "1798222136366133335",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "INSERT INTO reservations (reservation_id, sku, quantity, order_id) VALUES ($1, $2, $3, $4)"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "86e9dc6d2db7a8b0",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "COMMIT;",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136366896758",
+        "endTimeUnixNano": "1798222136371999895",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "COMMIT;"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "fb501b9765cf6cf2",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "SELECT",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136372340575",
+        "endTimeUnixNano": "1798222136373550694",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "SELECT pg_advisory_unlock_all();\nCLOSE ALL;\nUNLISTEN *;\nRESET ALL;"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.11.0"
+     },
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.fastapi",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "4e6131ea9a678137",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "POST /reservations http receive",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136348752928",
+        "endTimeUnixNano": "1798222136348990136",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.request"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "9c877047d7008fec",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "POST /reservations http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136377081074",
+        "endTimeUnixNano": "1798222136377136642",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.start"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "201"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "bf812508c2bf5176",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "POST /reservations http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136377575252",
+        "endTimeUnixNano": "1798222136377598011",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "b8b542e01632f05b",
+        "parentSpanId": "a5ff93c47629b604",
+        "flags": 256,
+        "name": "POST /reservations http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136377743629",
+        "endTimeUnixNano": "1798222136377764290",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "a5ff93c47629b604",
+        "parentSpanId": "54fc4b26822aff8d",
+        "flags": 768,
+        "name": "POST /reservations",
+        "kind": 2,
+        "startTimeUnixNano": "1798222136345232021",
+        "endTimeUnixNano": "1798222136377810547",
+        "attributes": [
+         {
+          "key": "client.address",
+          "value": {
+           "stringValue": "172.18.0.5"
+          }
+         },
+         {
+          "key": "client.port",
+          "value": {
+           "intValue": "46044"
+          }
+         },
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "POST"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "201"
+          }
+         },
+         {
+          "key": "http.route",
+          "value": {
+           "stringValue": "/reservations"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "172.18.0.9:8000"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "url.path",
+          "value": {
+           "stringValue": "/reservations"
+          }
+         },
+         {
+          "key": "url.scheme",
+          "value": {
+           "stringValue": "http"
+          }
+         },
+         {
+          "key": "user_agent.original",
+          "value": {
+           "stringValue": "python-httpx/0.29.0"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     }
+    ]
+   },
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "deployment.environment",
+       "value": {
+        "stringValue": "demo"
+       }
+      },
+      {
+       "key": "service.instance.id",
+       "value": {
+        "stringValue": "0c0fa009-6ca6-43f7-9b5f-87a3414c2695"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "payments"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "baseline"
+       }
+      },
+      {
+       "key": "telemetry.auto.version",
+       "value": {
+        "stringValue": "0.67b2"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "python"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "1.46.2"
+       }
+      }
+     ]
+    },
+    "scopeSpans": [
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.fastapi",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "f5263a4c3c900034",
+        "parentSpanId": "4c9d8e32e991495a",
+        "flags": 256,
+        "name": "POST /payments http receive",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136325527706",
+        "endTimeUnixNano": "1798222136325822315",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.request"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "67fb453bdc42fc25",
+        "parentSpanId": "4c9d8e32e991495a",
+        "flags": 256,
+        "name": "POST /payments http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136397506554",
+        "endTimeUnixNano": "1798222136397567122",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.start"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "201"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "faea4be0c2a71567",
+        "parentSpanId": "4c9d8e32e991495a",
+        "flags": 256,
+        "name": "POST /payments http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136398048025",
+        "endTimeUnixNano": "1798222136398076207",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "4d0f8a3954f4985e",
+        "parentSpanId": "4c9d8e32e991495a",
+        "flags": 256,
+        "name": "POST /payments http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136398224015",
+        "endTimeUnixNano": "1798222136398245338",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "4c9d8e32e991495a",
+        "parentSpanId": "f756a94fc704d230",
+        "flags": 768,
+        "name": "POST /payments",
+        "kind": 2,
+        "startTimeUnixNano": "1798222136324910368",
+        "endTimeUnixNano": "1798222136398292605",
+        "attributes": [
+         {
+          "key": "client.address",
+          "value": {
+           "stringValue": "172.18.0.5"
+          }
+         },
+         {
+          "key": "client.port",
+          "value": {
+           "intValue": "60206"
+          }
+         },
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "POST"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "201"
+          }
+         },
+         {
+          "key": "http.route",
+          "value": {
+           "stringValue": "/payments"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "172.18.0.11:8000"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "url.path",
+          "value": {
+           "stringValue": "/payments"
+          }
+         },
+         {
+          "key": "url.scheme",
+          "value": {
+           "stringValue": "http"
+          }
+         },
+         {
+          "key": "user_agent.original",
+          "value": {
+           "stringValue": "python-httpx/0.29.0"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     },
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.asyncpg",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "5c26e51a2ef613c4",
+        "parentSpanId": "4c9d8e32e991495a",
+        "flags": 256,
+        "name": "INSERT",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136326897400",
+        "endTimeUnixNano": "1798222136333092181",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "INSERT INTO payments (payment_id, order_id, amount, status, sku, quantity) VALUES ($1, $2, 0, 'pending', $3, $4) ON CONFLICT (order_id) DO NOTHING RETURNING payment_id"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "c5ebfb247a1c6c60",
+        "parentSpanId": "4c9d8e32e991495a",
+        "flags": 256,
+        "name": "SELECT",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136334414858",
+        "endTimeUnixNano": "1798222136335677745",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "SELECT pg_advisory_unlock_all();\nCLOSE ALL;\nUNLISTEN *;\nRESET ALL;"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "65354d7b4cc07ff8",
+        "parentSpanId": "4c9d8e32e991495a",
+        "flags": 256,
+        "name": "UPDATE",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136380594983",
+        "endTimeUnixNano": "1798222136386714610",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "UPDATE payments SET amount = $2, status = 'charged' WHERE order_id = $1 AND status = 'pending'"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "b8b66bddbabf7768",
+        "parentSpanId": "4c9d8e32e991495a",
+        "flags": 256,
+        "name": "SELECT",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136387912272",
+        "endTimeUnixNano": "1798222136389677575",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "SELECT pg_advisory_unlock_all();\nCLOSE ALL;\nUNLISTEN *;\nRESET ALL;"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "531ef85efb3a78ca",
+        "parentSpanId": "4c9d8e32e991495a",
+        "flags": 256,
+        "name": "SELECT",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136390096333",
+        "endTimeUnixNano": "1798222136392434891",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "SELECT payment_id, order_id, amount, status, sku, quantity FROM payments WHERE order_id = $1"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "7780c6b9b3bbc91e",
+        "parentSpanId": "4c9d8e32e991495a",
+        "flags": 256,
+        "name": "SELECT",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136394210700",
+        "endTimeUnixNano": "1798222136396517629",
+        "attributes": [
+         {
+          "key": "db.name",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "db.statement",
+          "value": {
+           "stringValue": "SELECT pg_advisory_unlock_all();\nCLOSE ALL;\nUNLISTEN *;\nRESET ALL;"
+          }
+         },
+         {
+          "key": "db.system",
+          "value": {
+           "stringValue": "postgresql"
+          }
+         },
+         {
+          "key": "db.user",
+          "value": {
+           "stringValue": "shoplite"
+          }
+         },
+         {
+          "key": "net.peer.name",
+          "value": {
+           "stringValue": "shoplite-postgres"
+          }
+         },
+         {
+          "key": "net.peer.port",
+          "value": {
+           "intValue": "5432"
+          }
+         },
+         {
+          "key": "net.transport",
+          "value": {
+           "stringValue": "ip_tcp"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.11.0"
+     },
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.httpx",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "54fc4b26822aff8d",
+        "parentSpanId": "4c9d8e32e991495a",
+        "flags": 256,
+        "name": "POST",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136338590522",
+        "endTimeUnixNano": "1798222136378728685",
+        "attributes": [
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "POST"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "201"
+          }
+         },
+         {
+          "key": "network.peer.address",
+          "value": {
+           "stringValue": "inventory-upstream"
+          }
+         },
+         {
+          "key": "network.peer.port",
+          "value": {
+           "intValue": "18204"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "inventory-upstream"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "18204"
+          }
+         },
+         {
+          "key": "url.full",
+          "value": {
+           "stringValue": "http://inventory-upstream:18204/reservations"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     }
+    ]
+   },
+   {
+    "resource": {
+     "attributes": [
+      {
+       "key": "deployment.environment",
+       "value": {
+        "stringValue": "demo"
+       }
+      },
+      {
+       "key": "service.instance.id",
+       "value": {
+        "stringValue": "0fad61ca-b270-4682-93e0-927268db1a49"
+       }
+      },
+      {
+       "key": "service.name",
+       "value": {
+        "stringValue": "gateway"
+       }
+      },
+      {
+       "key": "service.version",
+       "value": {
+        "stringValue": "baseline"
+       }
+      },
+      {
+       "key": "telemetry.auto.version",
+       "value": {
+        "stringValue": "0.67b2"
+       }
+      },
+      {
+       "key": "telemetry.sdk.language",
+       "value": {
+        "stringValue": "python"
+       }
+      },
+      {
+       "key": "telemetry.sdk.name",
+       "value": {
+        "stringValue": "opentelemetry"
+       }
+      },
+      {
+       "key": "telemetry.sdk.version",
+       "value": {
+        "stringValue": "1.46.2"
+       }
+      }
+     ]
+    },
+    "scopeSpans": [
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.httpx",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "67e257399392a1d6",
+        "parentSpanId": "ef8e32c95d830735",
+        "flags": 256,
+        "name": "POST",
+        "kind": 3,
+        "startTimeUnixNano": "1798222136304553476",
+        "endTimeUnixNano": "1798222136423670708",
+        "attributes": [
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "POST"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "201"
+          }
+         },
+         {
+          "key": "network.peer.address",
+          "value": {
+           "stringValue": "orders-upstream"
+          }
+         },
+         {
+          "key": "network.peer.port",
+          "value": {
+           "intValue": "18102"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "orders-upstream"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "18102"
+          }
+         },
+         {
+          "key": "url.full",
+          "value": {
+           "stringValue": "http://orders-upstream:18102/orders"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     },
+     {
+      "scope": {
+       "name": "opentelemetry.instrumentation.fastapi",
+       "version": "0.67b2"
+      },
+      "spans": [
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "8a5e1f658c45e0ea",
+        "parentSpanId": "ef8e32c95d830735",
+        "flags": 256,
+        "name": "POST /checkout http receive",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136298228614",
+        "endTimeUnixNano": "1798222136298374766",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.request"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "cf19436e090cb733",
+        "parentSpanId": "ef8e32c95d830735",
+        "flags": 256,
+        "name": "POST /checkout http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136435022537",
+        "endTimeUnixNano": "1798222136435108755",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.start"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "201"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "03352ffaf736d56a",
+        "parentSpanId": "ef8e32c95d830735",
+        "flags": 256,
+        "name": "POST /checkout http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136437430652",
+        "endTimeUnixNano": "1798222136437790727",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "68232f5d46b7a567",
+        "parentSpanId": "ef8e32c95d830735",
+        "flags": 256,
+        "name": "POST /checkout http send",
+        "kind": 1,
+        "startTimeUnixNano": "1798222136438553173",
+        "endTimeUnixNano": "1798222136438589957",
+        "attributes": [
+         {
+          "key": "asgi.event.type",
+          "value": {
+           "stringValue": "http.response.body"
+          }
+         }
+        ],
+        "status": {}
+       },
+       {
+        "traceId": "83cf9d9494f0e734d0306a43800bed6c",
+        "spanId": "ef8e32c95d830735",
+        "flags": 256,
+        "name": "POST /checkout",
+        "kind": 2,
+        "startTimeUnixNano": "1798222136295483408",
+        "endTimeUnixNano": "1798222136438761029",
+        "attributes": [
+         {
+          "key": "client.address",
+          "value": {
+           "stringValue": "172.18.0.17"
+          }
+         },
+         {
+          "key": "client.port",
+          "value": {
+           "intValue": "53592"
+          }
+         },
+         {
+          "key": "http.request.method",
+          "value": {
+           "stringValue": "POST"
+          }
+         },
+         {
+          "key": "http.response.status_code",
+          "value": {
+           "intValue": "201"
+          }
+         },
+         {
+          "key": "http.route",
+          "value": {
+           "stringValue": "/checkout"
+          }
+         },
+         {
+          "key": "network.protocol.version",
+          "value": {
+           "stringValue": "1.1"
+          }
+         },
+         {
+          "key": "server.address",
+          "value": {
+           "stringValue": "172.18.0.8:8000"
+          }
+         },
+         {
+          "key": "server.port",
+          "value": {
+           "intValue": "8000"
+          }
+         },
+         {
+          "key": "url.path",
+          "value": {
+           "stringValue": "/checkout"
+          }
+         },
+         {
+          "key": "url.scheme",
+          "value": {
+           "stringValue": "http"
+          }
+         },
+         {
+          "key": "user_agent.original",
+          "value": {
+           "stringValue": "shoplite-web/1.0"
+          }
+         }
+        ],
+        "status": {}
+       }
+      ],
+      "schemaUrl": "https://opentelemetry.io/schemas/1.21.0"
+     }
+    ]
+   }
+  ]
+ }
+}

@@ -1,6 +1,5 @@
 # One PromQL template per metric tool. {service} is replaced with a validated service name.
-# Each expression must return at most one series (aggregate away every label).
-# TODO(part B): placeholders until P1 Task 12 checks each expression against the running stack.
+# Each expression returns at most one series. Checked against the running stack: docs/telemetry-contract.md.
 
 # Share of requests answered 5xx, 0 to 1. No sample when the service has no traffic (0/0 is NaN).
 error_rate: >-
@@ -11,14 +10,15 @@ error_rate: >-
 latency_p95: >-
   histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="{service}"}[1m])))
 
-# Container CPU utilisation as docker_stats reports it.
+# CPU cores in use, averaged over a minute; 1 is one full core. Not container_cpu_utilization_ratio, which averages
+# since the Docker VM started (ADR 0003).
 saturation: >-
-  max(container_cpu_utilization_ratio{service_name="{service}"})
+  sum(rate(container_cpu_usage_nanoseconds_total{service_name="{service}"}[1m])) / 1e9
 
-# Open connections; only shoplite-postgres has this series.
+# Open connections, the collector's own included; only shoplite-postgres has this series.
 db_connections: >-
   sum(postgresql_backends{service_name="{service}"})
 
-# Cumulative restarts.
+# Cumulative restarts by Docker's restart policy; back to 0 when the container is replaced.
 container_restarts: >-
   max(container_restarts_total{service_name="{service}"})
