@@ -87,3 +87,20 @@ def test_api_key_lookup_rejects_other_settings(name: str) -> None:
 
 def test_get_settings_is_cached() -> None:
     assert get_settings() is get_settings()
+
+
+@pytest.mark.parametrize("name", ["prometheus_url", "loki_url", "jaeger_url", "alertmanager_url"])
+def test_telemetry_urls_default_to_ipv4_loopback(name: str) -> None:
+    assert getattr(load(), name).host == "127.0.0.1"
+
+
+def test_telemetry_url_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("LOKI_URL", "http://loki:3100")
+    assert str(load().loki_url) == "http://loki:3100/"
+
+
+def test_telemetry_paths_default_inside_the_repo() -> None:
+    settings = load()
+    assert settings.metric_queries_file == BACKEND_ROOT / "config" / "telemetry" / "metrics.yaml"
+    assert settings.deploy_repo == BACKEND_ROOT.parent / "data" / "shoplite-deploy-repo"
+    assert settings.snapshot_dir == BACKEND_ROOT / "snapshots"

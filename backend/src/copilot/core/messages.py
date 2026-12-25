@@ -20,6 +20,12 @@ class CoreMessages:
     REQUEST_REJECTED = Message(code="request_rejected", text="The request was rejected.")
 
 
+class TelemetryMessages:
+    """Errors of the live telemetry sources."""
+
+    SOURCE = Message(code="telemetry.source", text="A telemetry source could not be read.")
+
+
 class SnapshotMessages:
     """Errors of the telemetry snapshot format."""
 

@@ -1,0 +1,24 @@
+# One PromQL template per metric tool. {service} is replaced with a validated service name.
+# Each expression must return at most one series (aggregate away every label).
+# TODO(part B): placeholders until P1 Task 12 checks each expression against the running stack.
+
+# Share of requests answered 5xx, 0 to 1. No sample when the service has no traffic (0/0 is NaN).
+error_rate: >-
+  (sum(rate(http_server_request_duration_seconds_count{service_name="{service}",http_response_status_code=~"5.."}[1m])) or vector(0))
+  / sum(rate(http_server_request_duration_seconds_count{service_name="{service}"}[1m]))
+
+# Seconds.
+latency_p95: >-
+  histogram_quantile(0.95, sum by (le) (rate(http_server_request_duration_seconds_bucket{service_name="{service}"}[1m])))
+
+# Container CPU utilisation as docker_stats reports it.
+saturation: >-
+  max(container_cpu_utilization_ratio{service_name="{service}"})
+
+# Open connections; only shoplite-postgres has this series.
+db_connections: >-
+  sum(postgresql_backends{service_name="{service}"})
+
+# Cumulative restarts.
+container_restarts: >-
+  max(container_restarts_total{service_name="{service}"})
