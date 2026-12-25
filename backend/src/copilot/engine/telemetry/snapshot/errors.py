@@ -20,3 +20,9 @@ class SnapshotExistsError(AppError):
     """A snapshot with the same incident id is already on disk."""
 
     message = SnapshotMessages.EXISTS
+
+
+class ExportFailedError(AppError):
+    """Every telemetry source failed, so there is nothing to put in a snapshot."""
+
+    message = SnapshotMessages.EXPORT

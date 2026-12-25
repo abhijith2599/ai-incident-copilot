@@ -32,3 +32,4 @@ class SnapshotMessages:
     FORMAT = Message(code="snapshot.format", text="The snapshot is malformed.")
     LEAK = Message(code="snapshot.leak", text="The snapshot contains ground-truth or fault information.")
     EXISTS = Message(code="snapshot.exists", text="A snapshot with this incident id already exists.")
+    EXPORT = Message(code="snapshot.export", text="No telemetry source could be exported.")
