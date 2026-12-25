@@ -39,12 +39,8 @@ def logs_table(records: Iterable[LogRecord]) -> pa.Table:
 
 
 def spans_table(spans: Iterable[Span]) -> pa.Table:
-    """One row per distinct span, oldest first.
-
-    A trace is returned by every search that touches it, so the same span arrives several times.
-    """
-    unique = {(span.trace_id, span.span_id): span for span in spans}
-    ordered = sorted(unique.values(), key=lambda span: (span.start, span.trace_id, span.span_id))
+    """One row per span, oldest first."""
+    ordered = sorted(spans, key=lambda span: (span.start, span.trace_id, span.span_id))
     rows = [{**dict(span), "attributes": _to_json(span.attributes)} for span in ordered]
     return pa.Table.from_pylist(rows, schema=SPANS_SCHEMA)
 

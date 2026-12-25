@@ -16,14 +16,18 @@ pytestmark = pytest.mark.integration
 
 async def test_live_stack_exports_and_opens(tmp_path: Path) -> None:
     now = datetime.now(UTC)
-    # Clipped to now, this is the last five minutes.
+    start = now - timedelta(seconds=1)
+    # No incident is needed: `since` hides any gateway alert that is firing, so the explicit start applies.
+    # Clipped to now, the window is the last five minutes.
     request = ExportRequest(
-        incident_id=f"inc-{now:%Y%m%dT%H%M%SZ}-000000",
-        started_at=now - timedelta(seconds=1),
+        incident_id=f"inc-{now:%Y%m%dT%H}0000Z-000000",
+        since=start,
+        started_at=start,
         window_minutes=5,
+        require_all=True,
         out_dir=tmp_path,
     )
-    layout = await run_export(request, get_settings(), now)
+    layout = await run_export(request, get_settings())
 
     provider = SnapshotProvider.open(layout.root)
     window = provider.manifest.window

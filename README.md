@@ -26,15 +26,24 @@ backend/snapshots/<incident_id>/
 Export one from the running stack, from `backend/`, **while the alert is still firing** (Alertmanager drops
 resolved alerts):
 ```
-uv run python scripts/export_snapshot.py --incident-id <id> --started-at <UTC time ending in Z>
+uv run python scripts/export_snapshot.py --incident-id <id> --since <injector's started_at> --wait-after-alert 300 --require-all
 ```
+- **Start:** the snapshot is centred on the start of the first gateway alert, never on the time the fault was
+  injected, which would give the answer's timing away. For the same reason the id carries only the UTC hour.
+- `--since` only skips alerts of an earlier run and is stored nowhere (default: the hour in the id). `--started-at`
+  is for incidents without a gateway alert: pass the time of the first visible symptom, never the injector's. It
+  is refused (exit code 2) while a gateway alert is firing.
+- `--wait-after-alert` reads the other sources no earlier than that many seconds after the start. The export warns
+  when the window holds less than two minutes after the start.
 - All times are UTC. The window is 30 minutes either side of the start; when its end is clipped to the time of the
   export, the manifest says `window_truncated: true`.
-- A source is all or nothing. If one of its queries fails (one metric of one service, say), the manifest marks the
-  whole source `unavailable`, its file is absent and the log names the failed queries. The export still succeeds.
-- Exit code 1 means nothing was written: every source failed, the snapshot exists or it would leak the answer.
-- Truncated results (20,000 log lines per service, 4,999 traces per service and 10 minutes, 64 KiB per diff) and
-  queries that returned nothing are logged as warnings, not recorded in the manifest.
+- A source is all or nothing. If one of its queries fails twice, or metrics, logs or spans return no row at all, the
+  manifest marks the whole source `unavailable`, its file is absent and the log says why. The export still succeeds
+  unless `--require-all` is given.
+- Exit code 1 means nothing was written: no start was found, metrics, logs, spans and alerts are all unavailable,
+  the snapshot exists, it would leak the answer or the disk refused it.
+- Logs and traces are read in 10-minute slices of at most 20,000 lines and 4,999 traces per service. An overfull
+  slice keeps its newest lines. Diffs are cut at 64 KiB. Cuts and services without rows are logged as warnings.
 
 ## Numbers
 No numbers yet: every number here will come from a run with a manifest.

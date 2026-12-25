@@ -1,7 +1,7 @@
 """Alerts currently held by Alertmanager."""
 
-from collections.abc import Callable
-from datetime import UTC, datetime
+from collections.abc import Callable, Iterable
+from datetime import datetime
 from typing import Final
 
 import httpx
@@ -9,7 +9,7 @@ from pydantic import AwareDatetime, BaseModel, Field, RootModel
 
 from copilot.engine.telemetry.models import Alert, TimeWindow
 from copilot.engine.telemetry.sources.http import HttpBackend
-from copilot.engine.telemetry.sources.timestamps import EPOCH
+from copilot.engine.telemetry.sources.timestamps import EPOCH, utc_now
 
 ALERTS_PATH: Final = "/api/v2/alerts"
 NAME_LABEL: Final = "alertname"
@@ -26,10 +26,6 @@ class _Response(RootModel[list[_Alert]]):
     pass
 
 
-def _utc_now() -> datetime:
-    return datetime.now(UTC)
-
-
 class AlertmanagerSource:
     """Client for the Alertmanager v2 API.
 
@@ -37,18 +33,26 @@ class AlertmanagerSource:
     """
 
     def __init__(
-        self, client: httpx.AsyncClient, base_url: str, clock: Callable[[], datetime] = _utc_now
+        self, client: httpx.AsyncClient, base_url: str, clock: Callable[[], datetime] = utc_now
     ) -> None:
         """Use `client` for every request to `base_url`; `clock` decides whether an alert has ended."""
         self._backend = HttpBackend("alertmanager", client, base_url)
         self._clock = clock
 
-    async def alerts(self, window: TimeWindow) -> list[Alert]:
-        """Alerts that started in `window` (end exclusive), oldest first."""
+    async def current(self) -> list[Alert]:
+        """Every alert Alertmanager holds, oldest first."""
         response = await self._backend.get(ALERTS_PATH, {"active": "true"}, _Response)
         now = self._clock()
-        started = [alert for alert in response.root if window.start <= alert.starts_at < window.end]
-        return [_to_alert(alert, now) for alert in sorted(started, key=lambda alert: alert.starts_at)]
+        return [_to_alert(alert, now) for alert in sorted(response.root, key=lambda alert: alert.starts_at)]
+
+    async def alerts(self, window: TimeWindow) -> list[Alert]:
+        """Alerts that started in `window` (end exclusive), oldest first."""
+        return started_in(await self.current(), window)
+
+
+def started_in(alerts: Iterable[Alert], window: TimeWindow) -> list[Alert]:
+    """The alerts that started in `window` (end exclusive)."""
+    return [alert for alert in alerts if window.start <= alert.starts_at < window.end]
 
 
 def _to_alert(alert: _Alert, now: datetime) -> Alert:

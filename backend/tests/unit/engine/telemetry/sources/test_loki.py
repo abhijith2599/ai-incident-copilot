@@ -127,6 +127,43 @@ async def test_loki_stops_at_max_lines(
     assert fetched.truncated is truncated
 
 
+@pytest.mark.usefixtures("small_pages")
+@pytest.mark.parametrize("after", range(6))
+async def test_loki_newest_keeps_equal_timestamps_across_page_edges(
+    after: int, source: LokiSource, window: TimeWindow, respx_mock: respx.MockRouter
+) -> None:
+    entries = [Entry(START_NS + i, f"before {i}") for i in range(7)]
+    entries += [Entry(START_NS + 100, "tied")] * 4
+    entries += [Entry(START_NS + 200 + i, f"after {i}") for i in range(after)]
+    fake = serve(respx_mock, entries)
+    fetched = await source.query("gateway", window, 1000, newest=True)
+    assert messages(fetched) == [entry.line for entry in entries]
+    assert not fetched.truncated
+    assert fake.requests[0]["direction"] == "backward"
+
+
+@pytest.mark.usefixtures("small_pages")
+@pytest.mark.parametrize(("available", "truncated"), [(12, False), (13, True), (40, True)])
+async def test_loki_newest_keeps_the_last_lines_in_time_order(
+    available: int, truncated: bool, source: LokiSource, window: TimeWindow, respx_mock: respx.MockRouter
+) -> None:
+    serve(respx_mock, [Entry(START_NS + i, f"line {i}") for i in range(available)])
+    fetched = await source.query("gateway", window, 12, newest=True)
+    assert messages(fetched) == [f"line {i}" for i in range(available - 12, available)]
+    assert fetched.truncated is truncated
+
+
+@pytest.mark.usefixtures("small_pages")
+async def test_loki_newest_passes_an_instant_that_overflows_a_page(
+    source: LokiSource, window: TimeWindow, respx_mock: respx.MockRouter
+) -> None:
+    entries = [Entry(START_NS + 1, "before")] + [Entry(START_NS + 2, "tied")] * 9
+    serve(respx_mock, entries)
+    fetched = await source.query("gateway", window, 1000, newest=True)
+    assert messages(fetched) == ["before", *["tied"] * 5]
+    assert fetched.truncated
+
+
 async def test_loki_ns_timestamps_to_utc(
     source: LokiSource, window: TimeWindow, respx_mock: respx.MockRouter
 ) -> None:

@@ -67,3 +67,11 @@ async def test_alertmanager_no_alerts_is_empty(
 ) -> None:
     respx_mock.get(URL).respond(json=[])
     assert await source.alerts(window) == []
+
+
+async def test_alertmanager_current_lists_every_alert_oldest_first(
+    source: AlertmanagerSource, respx_mock: respx.MockRouter
+) -> None:
+    raw = [raw_alert("new", "2026-12-01T10:30:00Z"), raw_alert("yesterday", "2026-11-30T10:00:00Z")]
+    respx_mock.get(URL).respond(json=raw)
+    assert [alert.fingerprint for alert in await source.current()] == ["yesterday", "new"]

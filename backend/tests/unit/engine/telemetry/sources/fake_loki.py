@@ -1,4 +1,4 @@
-"""An in-memory Loki that honours start, end, limit and forward order, so pagination is tested for real."""
+"""An in-memory Loki that honours start, end, limit and direction, so pagination is tested for real."""
 
 from typing import Any, NamedTuple
 
@@ -23,7 +23,8 @@ class FakeLoki:
         self.requests.append(params)
         assert len(self.requests) <= MAX_CALLS, "pagination does not terminate"
         start, end, limit = (int(params[name]) for name in ("start", "end", "limit"))
-        hits = [entry for entry in self.entries if start <= entry.ns < end][:limit]
+        ordered = self.entries[::-1] if params["direction"] == "backward" else self.entries
+        hits = [entry for entry in ordered if start <= entry.ns < end][:limit]
         return httpx.Response(200, json=streams(hits))
 
 
