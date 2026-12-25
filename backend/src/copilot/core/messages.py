@@ -32,3 +32,13 @@ class SnapshotMessages:
     FORMAT = Message(code="snapshot.format", text="The snapshot is malformed.")
     LEAK = Message(code="snapshot.leak", text="The snapshot contains ground-truth or fault information.")
     EXISTS = Message(code="snapshot.exists", text="A snapshot with this incident id already exists.")
+    EXPORT = Message(code="snapshot.export", text="Metrics, logs, spans and alerts are all unavailable.")
+    INCOMPLETE = Message(code="snapshot.incomplete", text="A telemetry source is unavailable.")
+    START_UNKNOWN = Message(
+        code="snapshot.start_unknown",
+        text="No firing gateway alert since the lower bound; pass the first symptom time with --started-at.",
+    )
+    START_CONFLICT = Message(
+        code="snapshot.start_conflict",
+        text="A gateway alert is firing, so its start is used; drop --started-at.",
+    )

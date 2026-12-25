@@ -20,3 +20,27 @@ class SnapshotExistsError(AppError):
     """A snapshot with the same incident id is already on disk."""
 
     message = SnapshotMessages.EXISTS
+
+
+class ExportFailedError(AppError):
+    """No source that shows symptoms could be read, so a snapshot would be useless."""
+
+    message = SnapshotMessages.EXPORT
+
+
+class IncompleteExportError(AppError):
+    """A source is unavailable and the caller asked for a complete snapshot."""
+
+    message = SnapshotMessages.INCOMPLETE
+
+
+class StartUnknownError(AppError):
+    """Nothing usable says when the incident became visible."""
+
+    message = SnapshotMessages.START_UNKNOWN
+
+
+class StartConflictError(AppError):
+    """An explicit start was given although a gateway alert already defines it."""
+
+    message = SnapshotMessages.START_CONFLICT

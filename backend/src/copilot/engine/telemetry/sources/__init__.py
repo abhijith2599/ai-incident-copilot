@@ -4,7 +4,8 @@ Every client raises `TelemetrySourceError` when its backend cannot answer, so a 
 outage for "nothing matched".
 """
 
-from copilot.engine.telemetry.sources.alertmanager import AlertmanagerSource
+from copilot.engine.telemetry.sources.alertmanager import AlertmanagerSource, started_in
+from copilot.engine.telemetry.sources.bundle import TelemetrySources
 from copilot.engine.telemetry.sources.deploys import GitTagDeploySource
 from copilot.engine.telemetry.sources.errors import TelemetrySourceError
 from copilot.engine.telemetry.sources.jaeger import JaegerSource
@@ -20,4 +21,6 @@ __all__ = [
     "LokiSource",
     "PrometheusSource",
     "TelemetrySourceError",
+    "TelemetrySources",
+    "started_in",
 ]

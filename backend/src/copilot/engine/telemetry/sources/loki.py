@@ -50,18 +50,24 @@ class _Line(NamedTuple):
 
 
 class _Cursor:
-    """Where the next page starts, and which lines at that instant were already returned.
+    """What is left to read, and which lines at its edge were already returned.
 
-    The next page starts at the last timestamp, not after it: more lines may share that nanosecond. The lines
-    already seen there come back and are subtracted by count, so genuine repeats survive.
+    Pages move from the start forwards or, for `newest`, from the end backwards. The next page includes the
+    last timestamp seen: more lines may share that nanosecond. The lines already seen there come back and are
+    subtracted by count, so genuine repeats survive.
     """
 
-    def __init__(self, start: int) -> None:
+    def __init__(self, start: int, end: int, newest: bool) -> None:
         self.start = start
+        self.end = end
+        self.newest = newest
         self.seen: Counter[_Line] = Counter()
+        self._edge: int | None = None
 
     def advance(self, page: list[_Line]) -> list[_Line]:
         """Move past `page` and return its lines that no earlier page had."""
+        if not page:
+            return []
         repeats = self.seen.copy()
         fresh = []
         for line in page:
@@ -69,18 +75,26 @@ class _Cursor:
                 repeats[line] -= 1
             else:
                 fresh.append(line)
-        last = page[-1].ns if page else self.start
-        at_last = Counter(line for line in page if line.ns == last)
-        if last > self.start:
-            self.start, self.seen = last, at_last
-        else:
-            self.seen |= at_last
+        edge = page[-1].ns
+        at_edge = Counter(line for line in page if line.ns == edge)
+        self.seen = self.seen | at_edge if edge == self._edge else at_edge
+        self._move_to(edge)
         return fresh
 
     def skip_instant(self) -> None:
         """Give up on the current nanosecond."""
-        self.start += 1
+        if self.newest:
+            self.end -= 1
+        else:
+            self.start += 1
         self.seen = Counter()
+
+    def _move_to(self, edge: int) -> None:
+        self._edge = edge
+        if self.newest:
+            self.end = edge + 1  # `end` is exclusive
+        else:
+            self.start = edge
 
 
 class LokiSource:
@@ -90,44 +104,49 @@ class LokiSource:
         """Use `client` for every request to `base_url`."""
         self._backend = HttpBackend("loki", client, base_url)
 
-    async def query(self, service: str, window: TimeWindow, max_lines: int) -> Fetched[LogRecord]:
-        """The first `max_lines` lines of `service` in `window` (end exclusive), oldest first."""
+    async def query(
+        self, service: str, window: TimeWindow, max_lines: int, *, newest: bool = False
+    ) -> Fetched[LogRecord]:
+        """Lines of `service` in `window` (end exclusive), oldest first.
+
+        When there are more than `max_lines`, the first ones are kept, or the last ones if `newest` is set.
+        """
         if max_lines < 1:
             raise ValueError("max_lines must be at least 1")
         selector = f'{{{_SERVICE_LABEL}="{require_service_name(service)}"}}'
-        cursor = _Cursor(to_unix_ns(window.start))
-        end = to_unix_ns(window.end)
+        cursor = _Cursor(to_unix_ns(window.start), to_unix_ns(window.end), newest)
         lines: list[_Line] = []
         skipped = False
-        while cursor.start < end and len(lines) <= max_lines:
+        while cursor.start < cursor.end and len(lines) <= max_lines:
             # One line beyond the cap proves truncation; the lines already seen come back first.
             limit = min(PAGE_LIMIT, max_lines + 1 - len(lines) + cursor.seen.total())
-            page = await self._page(selector, (cursor.start, end), limit)
+            page = await self._page(selector, cursor, limit)
             fresh = cursor.advance(page)
             lines.extend(fresh)
             if len(page) < limit:
                 break
             if not fresh:
                 # A whole page shares one nanosecond, and Loki offers no way to page inside it.
-                log.warning("loki_lines_skipped", service=service, at_ns=cursor.start)
+                log.warning("loki_lines_skipped", service=service, at_ns=page[-1].ns)
                 skipped = True
                 cursor.skip_instant()
-        records = [_to_record(service, line) for line in lines[:max_lines]]
+        kept = lines[:max_lines]
+        records = [_to_record(service, line) for line in (reversed(kept) if newest else kept)]
         return Fetched(records, truncated=skipped or len(lines) > max_lines)
 
-    async def _page(self, selector: str, span_ns: tuple[int, int], limit: int) -> list[_Line]:
-        start, end = span_ns
+    async def _page(self, selector: str, cursor: _Cursor, limit: int) -> list[_Line]:
+        """One page in reading order: ascending, or descending for `newest`."""
         params: QueryParams = {
             "query": selector,
-            "start": start,
-            "end": end,
+            "start": cursor.start,
+            "end": cursor.end,
             "limit": limit,
-            "direction": "forward",
+            "direction": "backward" if cursor.newest else "forward",
         }
         response = await self._backend.get(QUERY_RANGE_PATH, params, _Response)
         if response.status != "success" or response.data is None:
             raise source_error("loki", "query failed")
-        return sorted(_lines(response.data.result), key=attrgetter("ns"))
+        return sorted(_lines(response.data.result), key=attrgetter("ns"), reverse=cursor.newest)
 
 
 def _lines(streams: Iterable[_Stream]) -> Iterable[_Line]:

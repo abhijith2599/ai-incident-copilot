@@ -16,6 +16,11 @@ UnixNs = Annotated[int, Field(ge=0, lt=_MAX_UNIX_S * 10**9)]
 UnixSeconds = Annotated[float, Field(ge=0, lt=_MAX_UNIX_S)]
 
 
+def utc_now() -> datetime:
+    """The current time."""
+    return datetime.now(UTC)
+
+
 def from_unix_ns(value: int) -> datetime:
     """UTC datetime of a nanosecond Unix time, rounded down to the microsecond."""
     return EPOCH + timedelta(microseconds=value // NS_PER_US)
