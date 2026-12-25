@@ -32,6 +32,7 @@ from copilot.engine.telemetry.sources import TelemetrySources
 
 PROCESS_NAME: Final = "export-snapshot"
 GIT_TIMEOUT_S: Final = 10
+EXPORT_TIMEOUT_S: Final = 60.0  # an export reads an hour of data; the default suits small interactive queries
 EXIT_FAILED: Final = 1
 EXIT_BAD_ARGUMENTS: Final = 2
 
@@ -133,7 +134,7 @@ def summarise(layout: SnapshotLayout) -> str:
 
 async def run_export(request: ExportRequest, settings: Settings) -> SnapshotLayout:
     """Export through one HTTP client shared by every source."""
-    async with httpx.AsyncClient(timeout=settings.telemetry_timeout_s) as client:
+    async with httpx.AsyncClient(timeout=max(settings.telemetry_timeout_s, EXPORT_TIMEOUT_S)) as client:
         return await export_snapshot(request, TelemetrySources.from_settings(settings, client))
 
 
