@@ -3,8 +3,8 @@
 from copilot.core.config import BACKEND_ROOT
 
 SOURCE_ROOT = BACKEND_ROOT / "src" / "copilot"
-# These name the path or marker only to block it.
-GUARDS = frozenset({"core/config.py", "engine/telemetry/snapshot/leakage.py"})
+# This names the marker only to block it.
+GUARDS = frozenset({"engine/telemetry/snapshot/leakage.py"})
 
 
 def test_copilot_source_never_mentions_ground_truth() -> None:

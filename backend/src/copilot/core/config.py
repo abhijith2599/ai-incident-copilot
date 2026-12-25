@@ -22,7 +22,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from copilot.core.constants import DEFAULT_LOG_RETENTION_DAYS, DEFAULT_NOISY_LOGGERS, LogLevelName
-from copilot.core.paths import is_same_branch
+from copilot.core.paths import ANSWER_DIRS, FAULT_STATE_DIR, is_same_branch
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
 # 127.0.0.1, not localhost: Windows tries ::1 first, and Docker publishes on IPv4 only (5 s stall).
@@ -33,9 +33,7 @@ LogLevel = Annotated[
     BeforeValidator(lambda value: value.upper() if isinstance(value, str) else value),
 ]
 OFFLINE_MODE_ERROR = "{mode} mode cannot call live LLMs; set ALLOW_LIVE_LLM=false"
-# Named here only so the snapshot directory can be kept away from it.
-GROUND_TRUTH_DIR = BACKEND_ROOT.parent / "evals" / "ground_truth"
-SNAPSHOT_DIR_ERROR = "SNAPSHOT_DIR must not be, contain or lie inside the eval ground truth"
+SNAPSHOT_DIR_ERROR = "SNAPSHOT_DIR must not be, contain or lie inside {protected}"
 
 
 class RunMode(StrEnum):
@@ -101,9 +99,10 @@ class Settings(BaseSettings):
         return self
 
     @model_validator(mode="after")
-    def _snapshots_stay_clear_of_ground_truth(self) -> Self:
-        if is_same_branch(self.snapshot_dir.resolve(), GROUND_TRUTH_DIR.resolve()):
-            raise ValueError(SNAPSHOT_DIR_ERROR)
+    def _snapshots_stay_clear_of_answers(self) -> Self:
+        for protected in (*ANSWER_DIRS, FAULT_STATE_DIR):
+            if is_same_branch(self.snapshot_dir.resolve(), (BACKEND_ROOT.parent / protected).resolve()):
+                raise ValueError(SNAPSHOT_DIR_ERROR.format(protected=protected))
         return self
 
     def api_key(self, env_name: str) -> SecretStr | None:

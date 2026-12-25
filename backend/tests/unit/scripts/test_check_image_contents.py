@@ -78,3 +78,62 @@ def test_dockerfile_specific_ignore_file_wins(tmp_path: Path) -> None:
     make_repo(tmp_path, "FROM x\n")
     (tmp_path / "infra" / "api.Dockerfile.dockerignore").write_text("data/\n", encoding="utf-8")
     assert main([str(tmp_path)]) == 1
+
+
+def scan_compose(root: Path, body: str) -> list[str]:
+    make_repo(root, "FROM x\n")
+    (root / "infra" / "compose.yaml").write_text(body, encoding="utf-8")
+    return find_image_leaks(root)
+
+
+def build(options: str) -> str:
+    return f"services:\n  web:\n    build: {options}\n"
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["include: [other.yaml]\n", "services:\n  web:\n    extends: {file: other.yaml, service: base}\n"],
+)
+def test_flags_include_and_extends(tmp_path: Path, body: str) -> None:
+    (finding,) = scan_compose(tmp_path, body)
+    assert "not verifiable" in finding
+
+
+@pytest.mark.parametrize(
+    "contexts", ["{gt: ../evals}", "[raw=../backend/data]", "{all: ..}", "{x: 'https://host/repo.git'}"]
+)
+def test_flags_additional_contexts(tmp_path: Path, contexts: str) -> None:
+    options = f"{{context: .., dockerfile: infra/api.Dockerfile, additional_contexts: {contexts}}}"
+    (finding,) = scan_compose(tmp_path, build(options))
+    assert "additional context" in finding
+
+
+def test_allows_image_and_config_additional_contexts(tmp_path: Path) -> None:
+    contexts = "{base: 'docker-image://python', other: 'service:api', conf: ../infra}"
+    options = f"{{context: .., dockerfile: infra/api.Dockerfile, additional_contexts: {contexts}}}"
+    assert scan_compose(tmp_path, build(options)) == []
+
+
+@pytest.mark.parametrize(
+    ("options", "reason"),
+    [
+        ("../evals", "lies inside evals"),
+        ("{context: ../backend/data/rcaeval}", "lies inside backend/data"),
+        ("{context: .., dockerfile_inline: 'FROM x'}", "dockerfile_inline cannot be verified"),
+        ("{context: '${SRC}'}", "build context cannot be verified"),
+        ("{context: .., dockerfile: infra/missing}", "cannot be verified"),
+    ],
+)
+def test_flags_unsafe_build_entries(tmp_path: Path, options: str, reason: str) -> None:
+    assert any(reason in finding for finding in scan_compose(tmp_path, build(options)))
+
+
+def test_checks_compose_dockerfiles_with_any_name(tmp_path: Path) -> None:
+    (tmp_path / "web.build").write_text("FROM x\nCOPY evals /e\n", encoding="utf-8")
+    findings = scan_compose(tmp_path, build("{context: .., dockerfile: web.build}"))
+    assert findings == ["web.build: COPY evals takes evals"]
+
+
+@pytest.mark.parametrize("line", ["!e*", "!*/external", "!**/*.yaml", "!eval?", "![e]vals"])
+def test_wildcard_reinclude_counts_as_reincluding(tmp_path: Path, line: str) -> None:
+    assert find_image_leaks(make_repo(tmp_path, "FROM x\n", f"{IGNORE_ALL}{line}\n"))

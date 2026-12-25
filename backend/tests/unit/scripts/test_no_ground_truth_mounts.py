@@ -103,18 +103,14 @@ def test_allows_legitimate_mounts(tmp_path: Path, volume: str) -> None:
     assert scan(tmp_path, volume) == []
 
 
-def test_fault_state_is_only_closed_to_copilot_services(tmp_path: Path) -> None:
-    volume = "'../data/shoplite-runtime:/runtime'"
-    assert scan(tmp_path, volume, service="toxiproxy") == []
-    assert len(scan(tmp_path, volume, service="worker")) == 1
+@pytest.mark.parametrize("service", ["gateway", "orders", "payments", "inventory", "toxiproxy"])
+def test_fault_state_is_open_to_the_faulted_services(tmp_path: Path, service: str) -> None:
+    assert scan(tmp_path, "'../data/shoplite-runtime:/runtime'", service=service) == []
 
 
-@pytest.mark.parametrize(
-    "marker", ["profiles: [core]", "build: {context: .., dockerfile: infra/api.Dockerfile}"]
-)
-def test_recognises_copilot_services_by_profile_and_image(tmp_path: Path, marker: str) -> None:
-    volume = f"'../data/shoplite-runtime:/runtime'\n    {marker}"
-    assert len(scan(tmp_path, volume, service="other")) == 1
+@pytest.mark.parametrize("service", ["api", "worker", "prometheus", "locust", "new-service"])
+def test_fault_state_is_closed_to_every_other_service(tmp_path: Path, service: str) -> None:
+    assert len(scan(tmp_path, "'../data/shoplite-runtime:/runtime'", service=service)) == 1
 
 
 @pytest.mark.parametrize(
@@ -132,3 +128,48 @@ def test_flags_protected_paths_outside_service_volumes(tmp_path: Path, extra: st
 def test_repository_compose_files_pass() -> None:
     assert main([]) == 0
     assert find_ground_truth_mounts(REPO_ROOT / "infra" / "compose.yaml") == []
+
+
+def scan_body(tmp_path: Path, body: str) -> list[str]:
+    infra = tmp_path / "infra"
+    infra.mkdir(exist_ok=True)
+    return find_ground_truth_mounts(write(infra, body), tmp_path)
+
+
+@pytest.mark.parametrize(
+    "body",
+    ["include: [other.yaml]\n", "services:\n  api:\n    extends: {file: other.yaml, service: base}\n"],
+)
+def test_flags_include_and_extends(tmp_path: Path, body: str) -> None:
+    (finding,) = scan_body(tmp_path, body)
+    assert "not verifiable" in finding
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "env_file: ../data/shoplite-runtime/demo.env",
+        "env_file: [../.env, ../data/shoplite-runtime/demo.env]",
+        "env_file: [{path: ../data/shoplite-runtime/demo.env, required: false}]",
+        "volumes_from: [toxiproxy]",
+        "develop: {watch: [{path: ../evals, action: sync, target: /e}]}",
+    ],
+)
+def test_flags_other_routes_into_a_container(tmp_path: Path, key: str) -> None:
+    assert len(scan_body(tmp_path, f"services:\n  api:\n    {key}\n")) == 1
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "env_file: [{path: ../.env, required: false}]",
+        "volumes: ['./otel/collector.yaml:/etc/otel/config.yaml:ro']",
+        "volumes: ['./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro']",
+        "volumes: ['./prometheus/rules.yml:/etc/prometheus/rules.yml:ro']",
+        "volumes: ['../demo/shoplite/load/locustfile.py:/mnt/locustfile.py:ro']",
+        "volumes: ['/var/lib/docker/containers:/var/lib/docker/containers:ro']",
+        "volumes: ['/var/run/docker.sock:/var/run/docker.sock:ro']",
+    ],
+)
+def test_planned_stack_entries_stay_allowed(tmp_path: Path, key: str) -> None:
+    assert scan_body(tmp_path, f"services:\n  otel-collector:\n    {key}\n") == []

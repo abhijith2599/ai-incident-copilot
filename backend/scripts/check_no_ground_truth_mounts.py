@@ -4,47 +4,44 @@ Usage: python scripts/check_no_ground_truth_mounts.py [COMPOSE_FILE ...]
 With no arguments it checks every infra/compose*.y*ml at the repo root. Exit code 1 on findings.
 
 A bind source is rejected when it is, contains or lies inside `evals/` or `backend/data/`, so a mounted
-parent directory is caught too. Copilot services are also kept away from the fault injector's runtime state.
+parent directory is caught too. The fault injector's runtime state is closed to every service but the ones it
+acts on. Constructs that pull configuration from elsewhere are findings, because they cannot be checked.
 """
 
-import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-import yaml
-
+from copilot.core.compose_files import (
+    COMPOSE_GLOB,
+    NOT_VERIFIABLE,
+    has_drive,
+    indirections,
+    interpolate,
+    load_compose,
+    resolve_source,
+)
 from copilot.core.paths import ANSWER_DIRS, FAULT_STATE_DIR, is_same_branch
 
 FORBIDDEN = "ground_truth"
 REPO_ROOT = Path(__file__).resolve().parents[2]
-COMPOSE_GLOB = "compose*.y*ml"
-COPILOT_SERVICES = frozenset({"api", "worker"})
-COPILOT_PROFILE = "core"
-COPILOT_DOCKERFILE = "api.Dockerfile"
-_VARIABLE = re.compile(r"\$\{\w+(?::?-(?P<default>[^}]*))?[^}]*\}|\$\w+")
-_DRIVE = re.compile(r"^[A-Za-z]:")
+# Only the services the fault injector acts on may see its state; every other service is closed to it.
+FAULT_STATE_SERVICES = frozenset({"gateway", "orders", "payments", "inventory", "toxiproxy"})
 
 # Compose documents are untyped YAML, hence `Any` for their nodes.
 
 
-def interpolate(text: str) -> str:
-    """Apply `${VAR:-default}` defaults; variables without one stay, so the source cannot be verified."""
-    return _VARIABLE.sub(lambda match: match["default"] or match[0], text)
-
-
 def split_short_volume(volume: str) -> str | None:
     """Return the source of a `source:target[:mode]` entry, or None for an anonymous volume."""
-    drive = _DRIVE.match(volume)
-    start = drive.end() if drive else 0
+    start = 2 if has_drive(volume) else 0
     end = volume.find(":", start)
     return volume[:end] if end >= 0 else None
 
 
 def is_bind_path(source: str) -> bool:
     """True for a host path, False for the name of a volume."""
-    return source.startswith((".", "~", "$")) or "/" in source or "\\" in source or bool(_DRIVE.match(source))
+    return source.startswith((".", "~", "$")) or "/" in source or "\\" in source or has_drive(source)
 
 
 def bind_source(volume: Any) -> str | None:
@@ -58,37 +55,37 @@ def bind_source(volume: Any) -> str | None:
     return short if short and is_bind_path(short) else None
 
 
-def resolve_source(source: str, compose_dir: Path) -> Path | None:
-    """Resolve a bind source as compose does; None when it depends on an unknown variable or drive."""
-    path = Path(source.replace("\\", "/")).expanduser()
-    if "$" in source or (_DRIVE.match(source) and not path.is_absolute()):
-        return None
-    return (compose_dir / path).resolve()
-
-
 def exposes_protected_path(
-    source: str, compose_dir: Path, repo_root: Path, *, is_copilot: bool
+    source: str, compose_dir: Path, repo_root: Path, *, may_read_fault_state: bool = False
 ) -> str | None:
-    """Return why binding `source` is unsafe, or None when it is safe."""
+    """Return why handing `source` to a container is unsafe, or None when it is safe."""
     resolved = resolve_source(source, compose_dir)
     if resolved is None:
         return "cannot be verified"
-    protected = [*ANSWER_DIRS, *([FAULT_STATE_DIR] if is_copilot else [])]
+    protected = [*ANSWER_DIRS, *([] if may_read_fault_state else [FAULT_STATE_DIR])]
     for relative in protected:
         if is_same_branch(resolved, (repo_root / relative).resolve()):
             return f"exposes {relative}"
     return None
 
 
-def is_copilot_service(name: str, service: dict[str, Any]) -> bool:
-    """True for services that run copilot code or belong to the copilot's own stack."""
-    build = service.get("build")
-    dockerfile = str(build.get("dockerfile", "")) if isinstance(build, dict) else ""
-    return (
-        name in COPILOT_SERVICES
-        or COPILOT_PROFILE in (service.get("profiles") or [])
-        or dockerfile.endswith(COPILOT_DOCKERFILE)
-    )
+def _env_files(service: dict[str, Any]) -> Iterator[str]:
+    entries = service.get("env_file") or []
+    for entry in entries if isinstance(entries, list) else [entries]:
+        yield interpolate(str(entry.get("path", "") if isinstance(entry, dict) else entry))
+
+
+def host_paths(service: dict[str, Any]) -> Iterator[tuple[str, str | None]]:
+    """Yield `(description, host path)` for every way a service takes files from the host."""
+    for volume in service.get("volumes") or []:
+        is_long = isinstance(volume, dict)
+        text = f"{volume.get('source', '')}:{volume.get('target', '')}" if is_long else str(volume)
+        yield text, bind_source(volume)
+    for path in _env_files(service):
+        yield f"env_file {path}", path
+    for rule in (service.get("develop") or {}).get("watch") or []:
+        path = interpolate(str(rule.get("path", "")))
+        yield f"watch {path}", path
 
 
 def shared_sources(document: dict[str, Any]) -> Iterator[tuple[str, str]]:
@@ -106,15 +103,13 @@ def shared_sources(document: dict[str, Any]) -> Iterator[tuple[str, str]]:
 def _service_findings(document: dict[str, Any], compose_dir: Path, repo_root: Path) -> Iterator[str]:
     for name, service in (document.get("services") or {}).items():
         service = service or {}
-        is_copilot = is_copilot_service(name, service)
-        for volume in service.get("volumes") or []:
-            text = (
-                f"{volume.get('source', '')}:{volume.get('target', '')}"
-                if isinstance(volume, dict)
-                else str(volume)
+        allowed = name in FAULT_STATE_SERVICES
+        if "volumes_from" in service:
+            yield f"{name}:volumes_from ({NOT_VERIFIABLE})"
+        for text, source in host_paths(service):
+            reason = source and exposes_protected_path(
+                source, compose_dir, repo_root, may_read_fault_state=allowed
             )
-            source = bind_source(volume)
-            reason = source and exposes_protected_path(source, compose_dir, repo_root, is_copilot=is_copilot)
             if FORBIDDEN in text.casefold():
                 yield f"{name}:{text}"
             elif reason:
@@ -122,12 +117,12 @@ def _service_findings(document: dict[str, Any], compose_dir: Path, repo_root: Pa
 
 
 def find_ground_truth_mounts(compose_path: Path, repo_root: Path = REPO_ROOT) -> list[str]:
-    """Return `service:volume` for every mount that exposes a protected path."""
-    document = yaml.safe_load(compose_path.read_text(encoding="utf-8")) or {}
+    """Return `service:volume` for every mount that exposes, or might expose, a protected path."""
+    document = load_compose(compose_path)
     compose_dir = compose_path.resolve().parent
-    findings = list(_service_findings(document, compose_dir, repo_root))
+    findings = [*indirections(document), *_service_findings(document, compose_dir, repo_root)]
     for owner, source in shared_sources(document):
-        reason = exposes_protected_path(source, compose_dir, repo_root, is_copilot=True)
+        reason = exposes_protected_path(source, compose_dir, repo_root)
         if reason:
             findings.append(f"{owner}:{source} ({reason})")
     return findings

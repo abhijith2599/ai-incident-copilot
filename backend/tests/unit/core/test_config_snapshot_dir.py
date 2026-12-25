@@ -17,13 +17,18 @@ REPO_ROOT = BACKEND_ROOT.parent
         REPO_ROOT / "evals",
         REPO_ROOT,
         BACKEND_ROOT / ".." / "evals",
+        REPO_ROOT / "evals" / "cases",
+        BACKEND_ROOT / "data",
+        BACKEND_ROOT / "data" / "rcaeval",
+        REPO_ROOT / "data" / "shoplite-runtime",
+        REPO_ROOT / "data",
     ],
 )
-def test_snapshot_dir_touching_ground_truth_is_rejected(path: Path) -> None:
+def test_snapshot_dir_touching_protected_paths_is_rejected(path: Path) -> None:
     with pytest.raises(ValidationError, match="SNAPSHOT_DIR"):
         Settings(snapshot_dir=path)
 
 
-@pytest.mark.parametrize("path", [BACKEND_ROOT / "snapshots", REPO_ROOT / "evals" / "cases"])
-def test_snapshot_dir_beside_ground_truth_is_allowed(path: Path) -> None:
+@pytest.mark.parametrize("path", [BACKEND_ROOT / "snapshots", REPO_ROOT / "data" / "snapshots"])
+def test_snapshot_dir_beside_protected_paths_is_allowed(path: Path) -> None:
     assert Settings(snapshot_dir=path).snapshot_dir == path

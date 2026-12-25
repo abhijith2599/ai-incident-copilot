@@ -7,20 +7,31 @@ Exit code 1 on findings.
 """
 
 import json
+import os
 import posixpath
 import sys
 from collections.abc import Iterator
 from fnmatch import fnmatchcase
 from pathlib import Path
+from typing import Any
 
-import yaml
-
-from copilot.core.paths import ANSWER_DIRS, FAULT_STATE_DIR, path_parts
+from copilot.core.compose_files import (
+    COMPOSE_GLOB,
+    indirections,
+    interpolate,
+    load_compose,
+    resolve_source,
+)
+from copilot.core.paths import ANSWER_DIRS, FAULT_STATE_DIR, is_same_branch, path_parts
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROTECTED = (*ANSWER_DIRS, FAULT_STATE_DIR)
 SKIPPED_DIRS = frozenset({".git", ".venv", "node_modules"})
 ANY_DEPTH = "**"
+WILDCARDS = frozenset("*?[")
+SECRETS_EXAMPLE = ".env.example"
+# Additional contexts with these prefixes name an image or another service, not host files.
+IMAGE_CONTEXTS = ("docker-image://", "service:")
 
 
 def find_dockerfiles(repo_root: Path) -> list[Path]:
@@ -35,20 +46,72 @@ def find_dockerfiles(repo_root: Path) -> list[Path]:
     return found
 
 
-def compose_contexts(repo_root: Path) -> dict[Path, set[Path]]:
-    """Map each Dockerfile that compose builds to its build contexts."""
-    contexts: dict[Path, set[Path]] = {}
-    for compose in sorted((repo_root / "infra").glob("compose*.y*ml")):
-        document = yaml.safe_load(compose.read_text(encoding="utf-8")) or {}
-        for service in (document.get("services") or {}).values():
+def _local_context(value: str, base: Path) -> Path | None:
+    """Return the directory a build context names; None when it is remote or depends on a variable."""
+    text = interpolate(value)
+    return None if "://" in text or text.startswith("git@") else resolve_source(text, base)
+
+
+def _additional_contexts(options: dict[str, Any]) -> Iterator[str]:
+    entries = options.get("additional_contexts") or {}
+    if isinstance(entries, dict):
+        yield from (str(value) for value in entries.values())
+    else:
+        yield from (str(entry).partition("=")[2] for entry in entries)
+
+
+def _additional_findings(options: dict[str, Any], base: Path, repo_root: Path) -> Iterator[str]:
+    for value in _additional_contexts(options):
+        if value.startswith(IMAGE_CONTEXTS):
+            continue
+        path = _local_context(value, base)
+        if path is None:
+            yield f"additional context {value} cannot be verified"
+            continue
+        exposed = [name for name in PROTECTED if is_same_branch(path, (repo_root / name).resolve())]
+        if exposed:
+            yield f"additional context {value} exposes {', '.join(exposed)}"
+
+
+class Builds:
+    """What the compose files build: the contexts of each Dockerfile, and findings about the entries."""
+
+    def __init__(self, repo_root: Path) -> None:
+        """Read every build entry of infra/compose*.y*ml."""
+        self.repo_root = repo_root
+        self.contexts: dict[Path, set[Path]] = {}
+        self.findings: list[str] = []
+        for compose in sorted((repo_root / "infra").glob(COMPOSE_GLOB)):
+            self._read(compose)
+
+    def _read(self, compose: Path) -> None:
+        document = load_compose(compose)
+        self.findings.extend(f"{compose.name}: {reason}" for reason in indirections(document))
+        for name, service in (document.get("services") or {}).items():
             build = (service or {}).get("build")
-            if not build:
+            if build is None:
                 continue
             options = build if isinstance(build, dict) else {"context": build}
-            context = (compose.parent / options.get("context", ".")).resolve()
-            dockerfile = (context / options.get("dockerfile", "Dockerfile")).resolve()
-            contexts.setdefault(dockerfile, set()).add(context)
-    return contexts
+            reasons = self._entry(options, compose.parent)
+            self.findings.extend(f"{compose.name}: {name}: {reason}" for reason in reasons)
+
+    def _entry(self, options: dict[str, Any], compose_dir: Path) -> Iterator[str]:
+        yield from _additional_findings(options, compose_dir, self.repo_root)
+        context = _local_context(str(options.get("context", ".")), compose_dir)
+        if context is None:
+            yield "build context cannot be verified"
+            return
+        for protected in PROTECTED:
+            if _relative_parts(context, (self.repo_root / protected).resolve()) is not None:
+                yield f"build context lies inside {protected}"
+        if "dockerfile_inline" in options:
+            yield "dockerfile_inline cannot be verified"
+            return
+        dockerfile = (context / interpolate(str(options.get("dockerfile", "Dockerfile")))).resolve()
+        if dockerfile.is_file():
+            self.contexts.setdefault(dockerfile, set()).add(context)
+        else:
+            yield f"dockerfile {dockerfile.name} not found, so it cannot be verified"
 
 
 def copy_sources(dockerfile_text: str) -> Iterator[str]:
@@ -89,13 +152,19 @@ def is_excluded(ignore_text: str, target: tuple[str, ...]) -> bool:
             continue
         if not line.startswith("!"):
             excluded = excluded or _matches(_pattern_parts(line), target)
-            continue
-        pattern = _pattern_parts(line[1:])
-        # A re-include of anything at or below the target lets part of it back in.
-        inside = pattern[:1] != (ANY_DEPTH,) and all(map(fnmatchcase, target, pattern[: len(target)]))
-        if inside or _matches(pattern, target):
+        elif _may_reinclude(_pattern_parts(line[1:]), target):
             excluded = False
     return excluded
+
+
+def _may_reinclude(pattern: tuple[str, ...], target: tuple[str, ...]) -> bool:
+    """True when a `!` pattern could let the target, or part of it, back in.
+
+    Wildcards are not resolved: any wildcard counts, apart from the one for the secrets template.
+    """
+    if WILDCARDS.intersection("".join(pattern)):
+        return pattern[-1] != SECRETS_EXAMPLE
+    return _matches(pattern, target) or pattern[: len(target)] == target
 
 
 def _relative_parts(path: Path, base: Path) -> tuple[str, ...] | None:
@@ -127,13 +196,13 @@ def _ignore_findings(dockerfile: Path, context: Path, repo_root: Path) -> Iterat
 
 
 def find_image_leaks(repo_root: Path) -> list[str]:
-    """Return `dockerfile: reason` for every way a protected directory could reach an image."""
+    """Return every way a protected directory could reach an image."""
     repo_root = repo_root.resolve()
-    contexts = compose_contexts(repo_root)
-    findings: list[str] = []
-    for dockerfile in find_dockerfiles(repo_root):
-        name = dockerfile.relative_to(repo_root).as_posix()
-        for context in sorted(contexts.get(dockerfile.resolve(), {repo_root})):
+    builds = Builds(repo_root)
+    findings = list(builds.findings)
+    for dockerfile in sorted({*find_dockerfiles(repo_root), *builds.contexts}):
+        name = Path(os.path.relpath(dockerfile, repo_root)).as_posix()
+        for context in sorted(builds.contexts.get(dockerfile, {repo_root})):
             reasons = [
                 *_copy_findings(dockerfile, context, repo_root),
                 *_ignore_findings(dockerfile, context, repo_root),
