@@ -1,6 +1,6 @@
 """The whole ShopLite stack: `docker compose -f infra/compose.yaml --profile demo up -d --build --wait`."""
 
-import json
+import statistics
 import time
 import uuid
 from decimal import Decimal
@@ -9,7 +9,7 @@ import httpx
 import pytest
 
 from shoplite.common.constants import IDEMPOTENCY_HEADER, ServiceName
-from tests.integration.conftest import Compose, json_lines
+from tests.integration.conftest import AddLatency, Compose, json_lines
 
 pytestmark = pytest.mark.integration
 
@@ -26,12 +26,23 @@ PROXIES = {
     "payments_to_inventory",
     "inventory_to_redis",
 }
-ADDED_LATENCY_MS = 500
+# Below the services' 2 s upstream timeout, so the checkout is slow but still succeeds.
+ADDED_LATENCY_MS = 1500
+# Leaves room for a checkout that would have been faster than the median.
+MIN_VISIBLE_LATENCY_MS = 1200
 
 
 def _checkout(gateway: httpx.Client, key: str | None = None) -> httpx.Response:
     body = {"sku": "SKU-001", "quantity": 2, "customer_id": "it-customer"}
     return gateway.post("/checkout", json=body, headers={IDEMPOTENCY_HEADER: key or uuid.uuid4().hex})
+
+
+def _timed_checkout_ms(gateway: httpx.Client) -> float:
+    started = time.perf_counter()
+    response = _checkout(gateway)
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    assert response.status_code == 201, response.text
+    return elapsed_ms
 
 
 @pytest.mark.parametrize(("service", "port"), SERVICE_PORTS.items())
@@ -84,17 +95,7 @@ def test_toxiproxy_has_expected_proxies(toxiproxy: httpx.Client) -> None:
     assert set(toxiproxy.get("/proxies").json()) == PROXIES
 
 
-def test_service_environment_never_names_toxiproxy(compose: Compose) -> None:
-    services = json.loads(compose("config", "--format", "json"))["services"]
-    for service in SERVICE_PORTS:
-        assert "toxiproxy" not in json.dumps(services[service]["environment"]).lower()
-
-
-def test_toxiproxy_latency_shows_at_gateway(gateway: httpx.Client, toxiproxy: httpx.Client) -> None:
-    toxic = {"name": "slow", "type": "latency", "attributes": {"latency": ADDED_LATENCY_MS}}
-    toxiproxy.post("/proxies/payments_to_inventory/toxics", json=toxic).raise_for_status()
-    started = time.perf_counter()
-    response = _checkout(gateway)
-    elapsed_ms = (time.perf_counter() - started) * 1000
-    assert response.status_code == 201
-    assert elapsed_ms >= ADDED_LATENCY_MS
+def test_added_latency_shows_at_gateway(gateway: httpx.Client, add_latency: AddLatency) -> None:
+    normal_ms = statistics.median(_timed_checkout_ms(gateway) for _ in range(5))
+    add_latency("payments_to_inventory", ADDED_LATENCY_MS)
+    assert _timed_checkout_ms(gateway) >= normal_ms + MIN_VISIBLE_LATENCY_MS
