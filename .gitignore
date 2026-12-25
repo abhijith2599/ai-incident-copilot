@@ -29,6 +29,8 @@ logs/
 /snapshots/
 backend/data/
 backend/snapshots/
+# Labels of imported public datasets (the datasets themselves live in backend/data/).
+evals/ground_truth/external/
 
 # Secrets: never commit real keys. Copy .env.example to .env and fill it in.
 .env

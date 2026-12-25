@@ -55,6 +55,9 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: PositiveInt = 8000
     models_file: Path = BACKEND_ROOT / "config" / "models.yaml"
+    snapshot_dir: Path = BACKEND_ROOT / "snapshots"
+    rcaeval_cache_dir: Path = BACKEND_ROOT / "data" / "rcaeval"
+    duckdb_memory_limit: str = "1GB"
 
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
