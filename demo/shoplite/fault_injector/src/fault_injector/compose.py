@@ -20,6 +20,11 @@ COMMAND_TIMEOUT_S = 120
 WAIT_TIMEOUT_S = 90
 STDERR_TAIL = 500
 IMAGE = "image"
+# A separate process group keeps Ctrl+C in the console away from docker while it changes containers.
+if sys.platform == "win32":
+    NEW_GROUP = subprocess.CREATE_NEW_PROCESS_GROUP
+else:
+    NEW_GROUP = 0
 
 
 @dataclass(frozen=True)
@@ -38,8 +43,6 @@ def _child_env() -> dict[str, str]:
 
 def run_docker(args: Sequence[str]) -> str:
     """Run one docker command to completion and return its output."""
-    # A separate process group keeps Ctrl+C in the console away from docker while it changes containers.
-    flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
     try:
         result = subprocess.run(  # noqa: S603 - fixed program, arguments built here, no shell
             ["docker", *args],  # noqa: S607 - docker is wherever the laptop installed it
@@ -48,7 +51,7 @@ def run_docker(args: Sequence[str]) -> str:
             errors="replace",
             timeout=COMMAND_TIMEOUT_S,
             env=_child_env(),
-            creationflags=flags,
+            creationflags=NEW_GROUP,
             start_new_session=sys.platform != "win32",
             check=False,
         )
