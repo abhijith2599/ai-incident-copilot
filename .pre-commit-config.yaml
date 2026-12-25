@@ -40,7 +40,7 @@ repos:
         files: ^backend/.*\.py$
       - id: file-size-demo
         name: file and function size limits (demo)
-        entry: uv run --project backend python backend/scripts/check_file_size.py demo/shoplite/src demo/shoplite/tests demo/shoplite/load
+        entry: uv run --project backend python backend/scripts/check_file_size.py demo/shoplite/src demo/shoplite/tests demo/shoplite/load demo/shoplite/fault_injector/src demo/shoplite/fault_injector/tests
         language: system
         pass_filenames: false
         files: ^demo/shoplite/.*\.py$
@@ -55,7 +55,13 @@ repos:
         entry: uv run --directory demo/shoplite mypy
         language: system
         pass_filenames: false
-        files: ^demo/shoplite/(.*\.py|pyproject\.toml)$
+        files: ^demo/shoplite/(?!fault_injector/)(.*\.py|pyproject\.toml)$
+      - id: mypy-fault-injector
+        name: mypy --strict (fault injector)
+        entry: uv run --directory demo/shoplite/fault_injector mypy
+        language: system
+        pass_filenames: false
+        files: ^demo/shoplite/fault_injector/(.*\.py|pyproject\.toml)$
       - id: import-linter
         name: import-linter contracts
         entry: uv run --directory backend lint-imports
