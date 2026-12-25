@@ -1,0 +1,31 @@
+service:
+  extensions: [jaeger_storage, jaeger_query]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [jaeger_storage_exporter]
+
+extensions:
+  jaeger_storage:
+    backends:
+      memstore:
+        memory:
+          # A search deeper than this is refused, and so is any search deeper than 10000.
+          max_traces: ${env:JAEGER_MAX_TRACES:-20000}
+  jaeger_query:
+    storage:
+      traces: memstore
+    # Otherwise Jaeger records its own queries as a service among the ShopLite traces.
+    enable_tracing: false
+    http:
+      endpoint: 0.0.0.0:16686
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+
+exporters:
+  jaeger_storage_exporter:
+    trace_storage: memstore

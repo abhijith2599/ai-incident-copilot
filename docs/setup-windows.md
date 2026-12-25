@@ -60,7 +60,15 @@ not `localhost`, which can stall for seconds on Windows. Locust sends load until
 (default 5) for more. `core` and `demo` share one compose project, so name the services when you stop or remove them.
 Baseline figures: [docs/benchmarks/shoplite-baseline.md](benchmarks/shoplite-baseline.md).
 
-## 7. Measure RAM (optional)
+## 7. Start the telemetry backends (optional)
+```powershell
+docker compose -f infra/compose.yaml --profile observability up -d --wait
+uv run --directory backend python scripts/check_infra_configs.py
+```
+Prometheus is on port 9090, Alertmanager 9093, Loki 3100 (ready after about 20 s) and Jaeger 16686. Run the second
+command after changing a config under `infra/`. On the 8 GB laptop add `--env-file infra/lean-live.env`.
+
+## 8. Measure RAM (optional)
 ```powershell
 .\scripts\measure_ram.ps1 -Profile core -Label 16gb
 ```

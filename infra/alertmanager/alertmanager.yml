@@ -1,0 +1,13 @@
+route:
+  receiver: copilot-webhook
+  group_by: [alertname, service]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+
+receivers:
+  # Nothing serves this route before P4, so failed notifications in Alertmanager's log are expected until then.
+  - name: copilot-webhook
+    webhook_configs:
+      - url: http://api:8000/api/v1/alerts
+        send_resolved: true
