@@ -1,0 +1,68 @@
+import json
+from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
+
+from fault_injector.constants import FaultId
+from fault_injector.errors import InjectorError
+from fault_injector.ground_truth import GroundTruth, close, discard, find_open, write_ground_truth
+
+INCIDENT = "inc-20261225T160000Z-0a1b2c"
+STARTED = datetime(2026, 12, 25, 16, 42, 7, 123456, tzinfo=UTC)
+
+
+def _truth(incident_id: str = INCIDENT) -> GroundTruth:
+    return GroundTruth(
+        incident_id=incident_id,
+        fault_id=FaultId.TOXIPROXY_LATENCY,
+        variation=1,
+        root_cause_service="inventory",
+        root_cause="slow hop",
+        expected_action={"type": "toxiproxy_disable", "proxy": "payments_to_inventory"},
+        params={"latency_ms": 800},
+        started_at=STARTED,
+    )
+
+
+def test_written_only_under_evals_ground_truth(tmp_path: Path) -> None:
+    path = write_ground_truth(tmp_path, _truth())
+    assert path.parent == tmp_path / "evals" / "ground_truth"
+    assert [p for p in tmp_path.rglob("*") if p.is_file()] == [path]
+
+
+def test_started_at_is_utc_with_z(tmp_path: Path) -> None:
+    record = json.loads(write_ground_truth(tmp_path, _truth()).read_text("utf-8"))
+    assert record["started_at"] == "2026-12-25T16:42:07.123Z"
+    assert record["cleared_at"] is None
+    assert record["schema_version"] == 1
+    assert record["symptom_service"] == "gateway"
+
+
+def test_refuses_overwrite(tmp_path: Path) -> None:
+    write_ground_truth(tmp_path, _truth())
+    with pytest.raises(InjectorError, match="already exists"):
+        write_ground_truth(tmp_path, _truth())
+
+
+def test_close_sets_cleared_at(tmp_path: Path) -> None:
+    path = write_ground_truth(tmp_path, _truth())
+    assert [truth.incident_id for truth in find_open(tmp_path)] == [INCIDENT]
+    close(tmp_path, INCIDENT, STARTED.replace(minute=50))
+    record = json.loads(path.read_text("utf-8"))
+    assert record["cleared_at"] == "2026-12-25T16:50:07.123Z"
+    assert record["started_at"] == "2026-12-25T16:42:07.123Z"
+    assert find_open(tmp_path) == []
+
+
+def test_unreadable_record_is_reported(tmp_path: Path) -> None:
+    write_ground_truth(tmp_path, _truth()).write_text("{", encoding="utf-8")
+    with pytest.raises(InjectorError, match="not a valid"):
+        find_open(tmp_path)
+
+
+def test_discard_is_safe_without_a_record(tmp_path: Path) -> None:
+    discard(tmp_path, INCIDENT)
+    path = write_ground_truth(tmp_path, _truth())
+    discard(tmp_path, INCIDENT)
+    assert not path.exists()

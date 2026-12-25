@@ -1,0 +1,38 @@
+"""Names and limits shared by the fault injector."""
+
+from enum import StrEnum
+from typing import Final
+
+
+class FaultId(StrEnum):
+    """Every fault that can be injected. Written to ground truth only."""
+
+    TOXIPROXY_LATENCY = "toxiproxy_latency"
+    BAD_REDIS_URL = "bad_redis_url"
+
+
+class Service(StrEnum):
+    """The ShopLite services."""
+
+    GATEWAY = "gateway"
+    ORDERS = "orders"
+    PAYMENTS = "payments"
+    INVENTORY = "inventory"
+
+
+# 127.0.0.1, not localhost: on Windows localhost tries IPv6 first and stalls for seconds.
+TOXIPROXY_URL: Final = "http://127.0.0.1:8474"
+SERVICE_URLS: Final = {
+    Service.GATEWAY: "http://127.0.0.1:8101",
+    Service.ORDERS: "http://127.0.0.1:8102",
+    Service.PAYMENTS: "http://127.0.0.1:8103",
+    Service.INVENTORY: "http://127.0.0.1:8104",
+}
+
+COMPOSE_PROJECT: Final = "copilot"
+COMPOSE_FILE: Final = "infra/compose.yaml"
+RUNTIME_ENV_FILE: Final = "data/shoplite-runtime/demo.env"
+GROUND_TRUTH_DIR: Final = "evals/ground_truth"
+
+REDIS_URL: Final = "REDIS_URL"
+REDIS_CHECK: Final = "redis"

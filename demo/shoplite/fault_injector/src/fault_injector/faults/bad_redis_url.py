@@ -1,0 +1,71 @@
+"""A service restarted with a Redis URL that does not work."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Final
+
+from fault_injector.constants import REDIS_CHECK, REDIS_URL, FaultId, Service
+from fault_injector.faults.base import FaultContext, InjectionResult
+
+EFFECT_ATTEMPTS = 30
+
+
+@dataclass(frozen=True)
+class RedisUrlVariation:
+    """The service, its new URL and what is wrong with it."""
+
+    service: Service
+    url: str
+    defect: str
+
+
+VARIATIONS: Final[Mapping[int, RedisUrlVariation]] = {
+    1: RedisUrlVariation(Service.INVENTORY, "redis://redis-upstream:16380/0", "wrong port"),
+    2: RedisUrlVariation(Service.ORDERS, "redis://shoplite-redis-old:6379/0", "wrong host"),
+    3: RedisUrlVariation(Service.INVENTORY, "redis://shoplite-redis-old:6379/0", "wrong host"),
+    4: RedisUrlVariation(Service.ORDERS, "redis://shoplite-redis:6379/99", "database index out of range"),
+}
+SERVICES: Final = tuple(dict.fromkeys(variation.service for variation in VARIATIONS.values()))
+
+
+def _compose_variable(service: Service) -> str:
+    return f"SHOPLITE_{service.upper()}_{REDIS_URL}"
+
+
+class BadRedisUrl:
+    """Recreates one service with a broken `REDIS_URL`."""
+
+    fault_id = FaultId.BAD_REDIS_URL
+    variations = VARIATIONS
+
+    def inject(self, ctx: FaultContext, variation: int) -> InjectionResult:
+        """Recreate the service with the bad URL and wait until it reports Redis as down.
+
+        The fault takes effect when Docker starts the replacement container: the old one never had the bad
+        URL and the new one never has a good one. The wait for its health check does not count.
+        """
+        chosen = VARIATIONS[variation]
+        variable = _compose_variable(chosen.service)
+        ctx.runtime_env.unset(variable)
+        correct_url = ctx.compose.configured(chosen.service)[REDIS_URL]
+        ctx.runtime_env.set(variable, chosen.url)
+        container = ctx.compose.recreate(chosen.service, changing={REDIS_URL})
+        ctx.stack.wait_until_failing(chosen.service, REDIS_CHECK, EFFECT_ATTEMPTS)
+        return InjectionResult(
+            root_cause_service=chosen.service,
+            root_cause=f"{chosen.service} was restarted with a bad {REDIS_URL} ({chosen.defect}).",
+            expected_action={
+                "type": "set_config",
+                "key": f"{chosen.service.upper()}_{REDIS_URL}",
+                "value": correct_url,
+            },
+            params={"service": chosen.service.value, "redis_url": chosen.url},
+            started_at=container.started_at,
+        )
+
+    def clear(self, ctx: FaultContext) -> None:
+        """Restore the default URLs, also when the fault was injected from another checkout."""
+        for service in SERVICES:
+            ctx.runtime_env.unset(_compose_variable(service))
+            if ctx.compose.is_outdated(service, {REDIS_URL}):
+                ctx.compose.recreate(service, changing={REDIS_URL})
