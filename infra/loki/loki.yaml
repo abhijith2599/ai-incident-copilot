@@ -3,6 +3,9 @@ auth_enabled: false
 server:
   http_listen_port: 3100
   log_level: warn
+  # The default is 4 MB. A page of 5000 error lines is 10 MB, and Loki then retries forever without answering.
+  grpc_server_max_recv_msg_size: 67108864
+  grpc_server_max_send_msg_size: 67108864
 
 common:
   path_prefix: /loki
@@ -26,6 +29,9 @@ ingester:
   wal:
     # The default is 4 GB, far above the container's memory limit, so a restart after heavy load would be OOM-killed.
     replay_memory_ceiling: 75MB
+
+frontend_worker:
+  grpc_client_config: {max_recv_msg_size: 67108864, max_send_msg_size: 67108864}
 
 limits_config:
   allow_structured_metadata: true

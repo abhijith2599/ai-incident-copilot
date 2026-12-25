@@ -1,11 +1,27 @@
 # ShopLite baseline (no fault)
 
+## Clean run (use this one)
+
+10 minutes on 2026-12-25 (18:23-18:33 UTC), same laptop with nothing else testing on it: host CPU mostly under 50 %,
+full stack running (`core`, `demo`, `observability`), the lowered memory limits below. Latency is the gateway's own
+histogram over the last 9 minutes; requests and errors are from Locust.
+
+| Route | Requests | p50 (ms) | p95 (ms) | Errors |
+|---|---|---|---|---|
+| `GET /products/{sku}` | 1034 | 8 | 22 | 0 % |
+| `POST /checkout` | 458 | 45 | 72 | 0 % |
+| all (2.5 req/s) | 1492 | 10 | 64 | 0 % |
+
+No alert fired. All 16 containers together used 951 MiB ([ram.md](ram.md)).
+
+## Earlier runs on a busy laptop
+
 Two 10-minute Locust runs through the gateway: 5 users, 1-3 s wait, 7 product reads for every 3 checkouts.
 
 - **Date and laptop:** 2026-12-25, 16 GB laptop (Intel i3-1215U, 8 logical CPUs, Docker VM 7.6 GB).
 - **The laptop was not idle.** The copilot `core` services and an unrelated OpenTelemetry Collector test stack
   (4-6 containers) ran on the same Docker VM. Treat latency and errors as a loaded-machine result, not as what ShopLite
-  can do. **A clean baseline on an idle machine is pending.**
+  can do. See the clean run above.
 - No telemetry collector was running, so every OTLP export failed and was retried in the background.
 
 ## Load, from Locust
@@ -39,7 +55,7 @@ the host. Alert thresholds should be set from an idle-machine run, or a busy lap
 
 Highest `docker stats` value over both runs (87 samples), and the compose `mem_limit`. Limits at least twice the peak
 were lowered after the runs, except Redis, whose 32 MB `maxmemory` needs headroom. No container was OOM-killed.
-**The lowered limits have not been load-tested yet**; only the integration tests have run under them, without Locust.
+The clean run and the [fault runs](fault-to-snapshot.md) used the lowered limits without a restart or OOM kill.
 
 | Container | Peak (MiB) | Limit during the runs | Limit now |
 |---|---|---|---|

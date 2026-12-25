@@ -102,3 +102,6 @@ The `commit-msg` hook rejects non-Conventional subjects and any attribution line
   (#9), CI tier (a) with gitleaks (#10), API health/readiness + Alembic + compose `core` (#11). `main` is protected
   (checks `backend (tier a)`, `gitleaks`; linear history). CI needs `actions/checkout@v6` (sha256 repo).
   Open for P0 exit: compose `core` live run and RAM rows on both laptops (Docker Desktop not installed yet).
+- **2026-12-26:** P1 done (PRs #13-#29): ShopLite, telemetry stack, alert rules, fault injector, snapshots, leakage
+  guards, RCAEval import. All three faults run end to end (`docs/benchmarks/fault-to-snapshot.md`). Open: RAM rows on the
+  8 GB laptop. Next: P2 (MCP tool server).

@@ -39,7 +39,8 @@ MAX_LOG_LINES_PER_SLICE: Final = 20_000  # per service
 # Jaeger rejects a search deeper than its `max_traces` (5000 in lean-live), and the client asks for one trace
 # more than its limit.
 MAX_TRACES_PER_SLICE: Final = 4999  # per service
-MAX_PARALLEL_QUERIES: Final = 4  # per source; the backends run on a laptop
+# Per source, and all sources are read at once. Four each made Loki and Jaeger time out on a laptop.
+MAX_PARALLEL_QUERIES: Final = 2
 RETRY_DELAY_S: Final = 1.0
 _SLICE_MARK: Final = "@"
 
