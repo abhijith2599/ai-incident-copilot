@@ -13,7 +13,10 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $out = Join-Path $repoRoot 'docs\benchmarks\ram.md'
 
-$lines = @(& docker stats --no-stream --format '{{.Name}}|{{.MemUsage}}')
+$ids = @(& docker ps -q --filter 'label=com.docker.compose.project=copilot')
+if ($LASTEXITCODE -ne 0) { throw 'docker ps failed. Is Docker Desktop running?' }
+if ($ids.Count -eq 0) { throw 'No copilot containers are running. Start the compose profile first.' }
+$lines = @(& docker stats --no-stream --format '{{.Name}}|{{.MemUsage}}' $ids)
 if ($LASTEXITCODE -ne 0) { throw 'docker stats failed. Is Docker Desktop running?' }
 
 function ConvertTo-MiB([string]$text) {

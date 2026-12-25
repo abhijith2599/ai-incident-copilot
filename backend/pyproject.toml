@@ -34,6 +34,9 @@ dev = [
     "ruff>=0.17.6",
     "types-pyyaml>=6.0.12.20261206",
 ]
+external = [
+    "huggingface-hub>=2.8.0",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -92,6 +95,11 @@ plugins = ["pydantic.mypy"]
 [[tool.mypy.overrides]]
 # pyarrow ships no type stubs.
 module = ["pyarrow", "pyarrow.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+# Installed only with the `external` dependency group.
+module = ["huggingface_hub"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

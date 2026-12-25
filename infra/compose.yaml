@@ -1,5 +1,6 @@
 # Core services. Start with: docker compose -f infra/compose.yaml --profile core up -d --wait
 name: copilot
+# Postgres is published on host port 5433, so a Postgres already installed on the laptop keeps 5432.
 
 x-restart: &restart
   restart: unless-stopped
@@ -13,7 +14,7 @@ services:
       POSTGRES_USER: copilot
       POSTGRES_PASSWORD: copilot
       POSTGRES_DB: copilot
-    ports: ["127.0.0.1:5432:5432"]
+    ports: ["127.0.0.1:5433:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U copilot -d copilot"]

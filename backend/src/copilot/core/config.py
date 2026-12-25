@@ -24,8 +24,9 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from copilot.core.constants import DEFAULT_LOG_RETENTION_DAYS, DEFAULT_NOISY_LOGGERS, LogLevelName
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
-LOCAL_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@localhost:5432/copilot"
-LOCAL_REDIS_URL = "redis://localhost:6379/0"
+# 127.0.0.1, not localhost: Windows tries ::1 first, and Docker publishes on IPv4 only (5 s stall).
+LOCAL_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@127.0.0.1:5433/copilot"
+LOCAL_REDIS_URL = "redis://127.0.0.1:6379/0"
 LogLevel = Annotated[
     LogLevelName,
     BeforeValidator(lambda value: value.upper() if isinstance(value, str) else value),
@@ -64,6 +65,9 @@ class Settings(BaseSettings):
     api_host: str = "127.0.0.1"
     api_port: PositiveInt = 8000
     models_file: Path = BACKEND_ROOT / "config" / "models.yaml"
+    snapshot_dir: Path = BACKEND_ROOT / "snapshots"
+    rcaeval_cache_dir: Path = BACKEND_ROOT / "data" / "rcaeval"
+    duckdb_memory_limit: str = "1GB"
 
     # The app runs natively against published ports; compose services override these with service names.
     # 127.0.0.1, not localhost: on Windows localhost tries ::1 first, which costs seconds per connection.
@@ -74,9 +78,6 @@ class Settings(BaseSettings):
     telemetry_timeout_s: PositiveFloat = 10.0
     metric_queries_file: Path = BACKEND_ROOT / "config" / "telemetry" / "metrics.yaml"
     deploy_repo: Path = BACKEND_ROOT.parent / "data" / "shoplite-deploy-repo"
-    snapshot_dir: Path = BACKEND_ROOT / "snapshots"
-    rcaeval_cache_dir: Path = BACKEND_ROOT / "data" / "rcaeval"
-    duckdb_memory_limit: str = "1GB"
 
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None

@@ -6,6 +6,8 @@ from pathlib import Path
 from typing import Any, Self
 
 import duckdb
+import pyarrow.compute as pc
+import pyarrow.parquet as pq
 from pydantic import TypeAdapter
 
 from copilot.engine.telemetry.limits import MAX_LOGS, MAX_POINTS, MAX_SPANS_PER_TRACE, MAX_TRACES, MIN_STEP_S
@@ -54,6 +56,7 @@ class SnapshotProvider:
         self.layout = layout
         self.manifest = manifest
         self._memory_limit = memory_limit
+        self._has_metrics = manifest.sources["metrics"] == "ok" and _has_known_metric(layout.metrics)
         self._alerts = _load(layout.alerts, _ALERTS) if manifest.sources["alerts"] == "ok" else []
         self._deploys = _load(layout.deploys, _DEPLOYS) if manifest.sources["deploys"] == "ok" else []
 
@@ -73,10 +76,17 @@ class SnapshotProvider:
     async def metric_range(
         self, service: str, metric: MetricName, window: TimeWindow, step_s: int = 30
     ) -> QueryResult[MetricPoint]:
-        """Samples of `metric`, averaged into buckets of at least `MIN_STEP_S` seconds."""
+        """Samples of `metric`, averaged into buckets of at least `MIN_STEP_S` seconds.
+
+        A file holding no `MetricName` at all (unmapped raw names) is `unavailable`, not an empty series.
+        """
+        if missing := self._missing("metrics"):
+            return missing
+        if not self._has_metrics:
+            return QueryResult.unavailable("no known metric names in snapshot")
         clipped = self._clip(window)
-        if (missing := self._missing("metrics")) or clipped is None:
-            return missing or QueryResult.ok([])
+        if clipped is None:
+            return QueryResult.ok([])
         params = [
             max(step_s, MIN_STEP_S),
             self.manifest.window.start,
@@ -180,6 +190,11 @@ class SnapshotProvider:
                 return connection.execute(sql, params).fetchall()
             finally:
                 connection.close()
+
+
+def _has_known_metric(path: Path) -> bool:
+    names = pc.unique(pq.read_table(path, columns=["metric"])["metric"]).to_pylist()
+    return not set(names).isdisjoint(MetricName)
 
 
 def _raise_if_leaky(snapshot_dir: Path) -> None:
