@@ -60,5 +60,7 @@ class PrometheusSource:
 
 def _to_points(series: _Series, window: TimeWindow) -> list[MetricPoint]:
     points = [MetricPoint(ts=from_unix_seconds(ts), value=v) for ts, v in series.values if math.isfinite(v)]
-    # Prometheus includes a sample at exactly `end`; every window here is half-open.
-    return [point for point in points if window.start <= point.ts < window.end]
+    # Prometheus truncates `start` to the millisecond: compare at that precision or lose the first sample.
+    # It also includes a sample at exactly `end`; every window here is half-open.
+    start = window.start.replace(microsecond=window.start.microsecond // 1000 * 1000)
+    return [point for point in points if start <= point.ts < window.end]

@@ -74,10 +74,10 @@ async def test_jaeger_sends_window_and_one_extra_trace(
     route = respx_mock.get(URL).respond(json=body())
     await source.spans("gateway", window, 10)
     assert dict(route.calls.last.request.url.params) == {
-        "query.service_name": "gateway",
-        "query.start_time_min": "2026-12-01T10:00:00.000000Z",
-        "query.start_time_max": "2026-12-01T11:00:00.000000Z",
-        "query.search_depth": "11",
+        "query.serviceName": "gateway",
+        "query.startTimeMin": "2026-12-01T10:00:00.000000Z",
+        "query.startTimeMax": "2026-12-01T11:00:00.000000Z",
+        "query.searchDepth": "11",
     }
 
 
@@ -175,6 +175,6 @@ async def test_jaeger_malformed_id_raises(
 
 async def test_jaeger_rejects_bad_arguments(source: JaegerSource, window: TimeWindow) -> None:
     with pytest.raises(ValueError, match="invalid service name"):
-        await source.spans("a&query.search_depth=1", window, 10)
+        await source.spans("a&query.searchDepth=1", window, 10)
     with pytest.raises(ValueError, match="limit"):
         await source.spans("gateway", window, 0)

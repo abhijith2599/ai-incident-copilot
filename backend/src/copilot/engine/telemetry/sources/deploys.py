@@ -81,7 +81,8 @@ class GitTagDeploySource:
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.DEVNULL,
             )
-        except OSError as exc:
+        # NotImplementedError: a Windows selector event loop cannot start subprocesses.
+        except (OSError, NotImplementedError) as exc:
             raise source_error(SOURCE_NAME, f"cannot run git ({type(exc).__name__})") from exc
         try:
             async with asyncio.timeout(self._timeout_s):

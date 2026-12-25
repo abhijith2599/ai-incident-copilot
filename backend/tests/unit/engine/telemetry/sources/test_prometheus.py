@@ -93,3 +93,11 @@ async def test_prometheus_refuses_to_mix_several_series(
     respx_mock.get(URL).respond(json=matrix([[START_S, "1"]], [[START_S, "2"]]))
     with pytest.raises(TelemetrySourceError, match="expected one series, got 2"):
         await source.range("up", window, 15)
+
+
+async def test_prometheus_keeps_first_sample_when_start_has_microseconds(
+    source: PrometheusSource, window: TimeWindow, respx_mock: respx.MockRouter
+) -> None:
+    shifted = TimeWindow(start=window.start + timedelta(microseconds=1500), end=window.end)
+    respx_mock.get(URL).respond(json=matrix([[START_S + 0.001, "1"], [START_S + 15.001, "2"]]))
+    assert [point.value for point in await source.range("up", shifted, 15)] == [1.0, 2.0]

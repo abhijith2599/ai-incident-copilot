@@ -45,10 +45,10 @@ class JaegerSource:
         if limit < 1:
             raise ValueError("limit must be at least 1")
         params: QueryParams = {
-            "query.service_name": require_service_name(service),
-            "query.start_time_min": to_rfc3339(window.start),
-            "query.start_time_max": to_rfc3339(window.end),
-            "query.search_depth": limit + 1,
+            "query.serviceName": require_service_name(service),
+            "query.startTimeMin": to_rfc3339(window.start),
+            "query.startTimeMax": to_rfc3339(window.end),
+            "query.searchDepth": limit + 1,
         }
         response = await self._backend.fetch(TRACES_PATH, params)
         if _is_empty_search(response):
