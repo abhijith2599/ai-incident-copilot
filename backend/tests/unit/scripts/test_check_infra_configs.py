@@ -14,6 +14,7 @@ services:
   alertmanager: {image: "prom/alertmanager:v0.0.2"}
   loki: {image: "grafana/loki:0.0.3"}
   jaeger: {image: "jaegertracing/jaeger:0.0.4"}
+  otel-collector: {image: "otel/collector:0.0.5"}
   api: {build: .}
 """
 
@@ -92,6 +93,13 @@ def test_mount_paths_are_absolute_posix(repo: Path) -> None:
     volume = command[command.index("-v") + 1]
     assert volume == f"{(repo / 'infra' / 'prometheus').resolve().as_posix()}:/etc/prometheus:ro"
     assert "\\" not in volume
+
+
+def test_collector_config_is_validated_as_the_compose_user(repo: Path, docker: FakeDocker) -> None:
+    main(repo)
+    command = next(command for command in docker.commands if "otel/collector:0.0.5" in command)
+    assert command[-2:] == ["validate", "--config=/etc/otelcol-contrib/collector.yaml"]
+    assert command[command.index("--user") + 1] == "0:0"
 
 
 def test_missing_docker_returns_1(

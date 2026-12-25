@@ -1,5 +1,6 @@
 import base64
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -11,6 +12,8 @@ from copilot.engine.telemetry.sources import Fetched, JaegerSource, TelemetrySou
 
 BASE = "http://jaeger.test"
 URL = f"{BASE}/api/v3/traces"
+# Two real traces, one product read and one checkout, recorded from the running stack.
+RECORDED = Path(__file__).resolve().parents[6] / "infra" / "jaeger" / "sample-v3-traces.json"
 START_NS = 1_796_119_200 * 10**9
 TRACE = "0af7651916cd43dd8448eb211c80319c"
 ROOT, CHILD = "b7ad6b7169203331", "00f067aa0ba902b7"
@@ -57,6 +60,18 @@ async def test_jaeger_flattens_spans_with_service_and_parent(
         ("orders", CHILD, ROOT),
     ]
     assert not fetched.truncated
+
+
+async def test_jaeger_parses_a_recorded_response(
+    source: JaegerSource, window: TimeWindow, respx_mock: respx.MockRouter
+) -> None:
+    respx_mock.get(URL).respond(content=RECORDED.read_bytes())
+    spans = (await source.spans("gateway", window, 10)).items
+    assert len(spans) == 51
+    roots = {(span.service, span.operation) for span in spans if span.parent_span_id is None}
+    assert roots == {("gateway", "GET /products/{sku}"), ("gateway", "POST /checkout")}
+    assert {span.service for span in spans} == {"gateway", "orders", "payments", "inventory"}
+    assert {span.parent_span_id for span in spans} - {None} <= {span.span_id for span in spans}
 
 
 async def test_jaeger_converts_ns_times_exactly(

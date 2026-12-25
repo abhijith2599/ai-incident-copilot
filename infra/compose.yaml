@@ -238,6 +238,28 @@ services:
       payments: {condition: service_healthy}
       inventory: {condition: service_healthy}
 
+  # Root without capabilities: the log directory and the Docker socket are closed to other users (ADR 0003).
+  otel-collector:
+    <<: *restart
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    profiles: [observability, lean-live]
+    logging: *default-logging
+    mem_limit: ${OTEL_MEM:-200m}
+    user: "0:0"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    command: ["--config=/etc/otelcol-contrib/collector.yaml"]
+    environment:
+      OTEL_MEM_MIB: ${OTEL_MEM_MIB:-160}
+      SHOPLITE_PG_USER: ${SHOPLITE_PG_USER:-shoplite}
+      SHOPLITE_PG_PASSWORD: ${SHOPLITE_PG_PASSWORD:-shoplite}
+    ports: ["127.0.0.1:4317:4317", "127.0.0.1:4318:4318"]
+    volumes:
+      - ./otel:/etc/otelcol-contrib:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - otelcol-data:/var/lib/otelcol
+
   # Telemetry backends. infra/lean-live.env lowers their limits for the 8 GB laptop.
   prometheus:
     <<: *restart
@@ -317,3 +339,4 @@ volumes:
   shoplite-pgdata:
   prom-data:
   loki-data:
+  otelcol-data:

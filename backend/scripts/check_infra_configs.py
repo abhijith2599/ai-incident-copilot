@@ -28,6 +28,7 @@ class Check:
     config_dir: str
     mount: str
     files_glob: str | None = None  # matching files are appended to `args`; no match is a failure
+    user: str | None = None  # default: the user of the image
 
 
 CHECKS = (
@@ -81,6 +82,15 @@ CHECKS = (
         "jaeger",
         "/etc/jaeger",
     ),
+    Check(
+        "otel collector config",
+        "otel-collector",
+        "/otelcol-contrib",
+        ("validate", "--config=/etc/otelcol-contrib/collector.yaml"),
+        "otel",
+        "/etc/otelcol-contrib",
+        user="0:0",  # as in compose; `validate` creates the state directory
+    ),
 )
 
 
@@ -100,8 +110,8 @@ def build_command(check: Check, images: Mapping[str, str], infra_dir: Path) -> l
         if not files:
             return None
     volume = f"{host_dir.resolve().as_posix()}:{check.mount}:ro"
-    docker = ["docker", "run", "--rm", "-v", volume, "--entrypoint", check.binary, images[check.service]]
-    return [*docker, *check.args, *files]
+    options = ["-v", volume, *(["--user", check.user] if check.user else []), "--entrypoint", check.binary]
+    return ["docker", "run", "--rm", *options, images[check.service], *check.args, *files]
 
 
 def failures(repo_root: Path) -> Iterator[str]:
