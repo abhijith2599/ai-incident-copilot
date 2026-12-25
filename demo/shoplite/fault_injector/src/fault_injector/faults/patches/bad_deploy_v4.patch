@@ -1,0 +1,13 @@
+diff --git a/src/shoplite/inventory/service.py b/src/shoplite/inventory/service.py
+index 4cc5123..e9ec643 100644
+--- a/src/shoplite/inventory/service.py
++++ b/src/shoplite/inventory/service.py
+@@ -18,7 +18,7 @@ async def get_stock(store: StockStore, cache: KeyValue, sku: str) -> StockItem:
+     """Return a product; Redis first, Postgres on a miss. A Redis failure is raised, not hidden."""
+     cached = await cache.get(_cache_key(sku))
+     if cached is not None:
+-        return StockItem.model_validate_json(cached)
++        return StockItem.model_validate(cached)
+     item = await store.get_stock(sku)
+     if item is None:
+         raise NotFoundError(f"unknown sku {sku}")

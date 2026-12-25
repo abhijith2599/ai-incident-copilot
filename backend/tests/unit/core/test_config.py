@@ -2,6 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from copilot.core.config import BACKEND_ROOT, LOCAL_DATABASE_URL, RunMode, Settings, get_settings
+from copilot.core.paths import main_checkout
 
 
 def load() -> Settings:
@@ -102,5 +103,5 @@ def test_telemetry_url_comes_from_env(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_telemetry_paths_default_inside_the_repo() -> None:
     settings = load()
     assert settings.metric_queries_file == BACKEND_ROOT / "config" / "telemetry" / "metrics.yaml"
-    assert settings.deploy_repo == BACKEND_ROOT.parent / "data" / "shoplite-deploy-repo"
+    assert settings.deploy_repo == main_checkout(BACKEND_ROOT.parent) / "data" / "shoplite-deploy-repo"
     assert settings.snapshot_dir == BACKEND_ROOT / "snapshots"

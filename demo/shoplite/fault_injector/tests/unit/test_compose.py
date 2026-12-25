@@ -23,7 +23,7 @@ class FakeDocker:
         self.is_running = True
         self.calls: list[list[str]] = []
 
-    def __call__(self, args: Sequence[str]) -> str:
+    def __call__(self, args: Sequence[str], timeout_s: float = 0) -> str:
         self.calls.append(list(args))
         if args[0] == "ps":
             return self.ids
@@ -95,3 +95,21 @@ def test_shell_variables_cannot_override_the_env_file(monkeypatch: pytest.Monkey
     assert "SHOPLITE_INVENTORY_REDIS_URL" not in env
     assert "COMPOSE_PROJECT_NAME" not in env
     assert "SHOPLITE_PG_PASSWORD" in env
+
+
+def test_build_uses_the_shared_dockerfile_and_its_own_timeout(
+    monkeypatch: pytest.MonkeyPatch, runner: ComposeRunner, tmp_path: Path
+) -> None:
+    calls: list[tuple[list[str], float]] = []
+    monkeypatch.setattr(compose, "run_docker", lambda args, timeout_s: calls.append((args, timeout_s)))
+    runner.build_image(tmp_path / "context", Service.PAYMENTS, "shoplite-payments:abc")
+    ((args, timeout_s),) = calls
+    assert args[:3] == ["build", "-f", str(tmp_path / "infra/shoplite.Dockerfile")]
+    assert args[3:] == [
+        "--build-arg",
+        "SERVICE=payments",
+        "-t",
+        "shoplite-payments:abc",
+        str(tmp_path / "context"),
+    ]
+    assert timeout_s > compose.COMMAND_TIMEOUT_S

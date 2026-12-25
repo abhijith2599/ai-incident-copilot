@@ -1,4 +1,4 @@
-"""Both faults against the running stack (the compose `demo` profile)."""
+"""Every fault against the running stack (the compose `demo` profile)."""
 
 import json
 import time
@@ -33,8 +33,8 @@ def restored_stack() -> Iterator[None]:
         path.unlink()
 
 
-def _checkout() -> tuple[int, float]:
-    body = {"sku": "SKU-001", "quantity": 1, "customer_id": "cust-1"}
+def _checkout(sku: str = "SKU-001") -> tuple[int, float]:
+    body = {"sku": sku, "quantity": 1, "customer_id": "cust-1"}
     headers = {"Idempotency-Key": uuid.uuid4().hex}
     started = time.perf_counter()
     response = httpx.post(f"{GATEWAY}/checkout", json=body, headers=headers, timeout=10, trust_env=False)
@@ -63,4 +63,14 @@ def test_bad_redis_url_gives_gateway_5xx_then_cleared(capsys: pytest.CaptureFixt
     assert (ready.status_code, ready.json()["failing"]) == (503, ["redis"])
     assert main(["clear"]) == 0
     assert _checkout()[0] == 201
+    assert json.loads(record.read_text("utf-8"))["cleared_at"]
+
+
+def test_bad_deploy_gives_gateway_5xx_then_rollback_clears(capsys: pytest.CaptureFixture[str]) -> None:
+    assert main(["setup"]) == 0
+    capsys.readouterr()
+    record = _inject(capsys, "bad_deploy")
+    assert _checkout("SKU-003")[0] == 502
+    assert main(["clear"]) == 0
+    assert _checkout("SKU-003")[0] == 201
     assert json.loads(record.read_text("utf-8"))["cleared_at"]

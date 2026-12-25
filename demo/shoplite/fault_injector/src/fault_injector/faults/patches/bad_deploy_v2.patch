@@ -1,0 +1,29 @@
+diff --git a/src/shoplite/payments/service.py b/src/shoplite/payments/service.py
+index 1caa0ae..a4f604c 100644
+--- a/src/shoplite/payments/service.py
++++ b/src/shoplite/payments/service.py
+@@ -1,6 +1,6 @@
+ """Payments use case: reserve the stock, price it, record the charge."""
+ 
+-from decimal import ROUND_HALF_EVEN, Decimal
++from decimal import ROUND_HALF_EVEN, Context, Decimal
+ from uuid import uuid4
+ 
+ import httpx
+@@ -11,6 +11,7 @@ from shoplite.common.http import call_upstream
+ from shoplite.payments.repository import PaymentStore
+ from shoplite.payments.schemas import Payment, PaymentRequest
+ 
++MONEY_CONTEXT = Context(prec=4, rounding=ROUND_HALF_EVEN)
+ CHARGED = "charged"
+ IN_PROGRESS = "a payment for this order is in progress"
+ MISMATCH = "this order already has a payment for a different request"
+@@ -18,7 +19,7 @@ MISMATCH = "this order already has a payment for a different request"
+ 
+ def round_amount(amount: Decimal) -> Decimal:
+     """Round to cents, half to even (banker's rounding)."""
+-    return amount.quantize(MONEY_QUANTUM, rounding=ROUND_HALF_EVEN)
++    return amount.quantize(MONEY_QUANTUM, context=MONEY_CONTEXT)
+ 
+ 
+ def _same_request(payment: Payment, request: PaymentRequest) -> bool:

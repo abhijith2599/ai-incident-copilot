@@ -1,0 +1,13 @@
+diff --git a/src/shoplite/orders/service.py b/src/shoplite/orders/service.py
+index 930506a..32b1353 100644
+--- a/src/shoplite/orders/service.py
++++ b/src/shoplite/orders/service.py
+@@ -79,7 +79,7 @@ async def _charge(deps: OrdersDeps, order_request: OrderRequest, order_id: str)
+         f"{deps.payments_url}/payments",
+         json={"order_id": order_id, "sku": order_request.sku, "quantity": order_request.quantity},
+     )
+-    return Decimal(str(payment["amount"]))
++    return Decimal(payment["total"])
+ 
+ 
+ async def create_order(deps: OrdersDeps, order_request: OrderRequest, key: str) -> Order:

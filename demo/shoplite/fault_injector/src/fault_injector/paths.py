@@ -3,7 +3,7 @@
 import os
 from pathlib import Path
 
-from fault_injector.constants import COMPOSE_FILE, GROUND_TRUTH_DIR, STATE_DIR
+from fault_injector.constants import COMPOSE_FILE, DEPLOY_REPO_DIR, GROUND_TRUTH_DIR, STATE_DIR
 from fault_injector.errors import InjectorError
 from fault_injector.processes import run
 
@@ -33,6 +33,11 @@ def main_checkout(root: Path) -> Path:
 def state_dir(root: Path) -> Path:
     """Return the shared folder with the runtime env, the lock and the open incidents."""
     return main_checkout(root) / STATE_DIR
+
+
+def deploy_repo_dir(root: Path) -> Path:
+    """Return the shared release history; the copilot's `deploy_repo` setting has the same default."""
+    return main_checkout(root) / DEPLOY_REPO_DIR
 
 
 def record_path(root: Path, incident_id: str) -> Path:

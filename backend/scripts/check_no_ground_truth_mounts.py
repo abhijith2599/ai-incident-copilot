@@ -22,7 +22,7 @@ from copilot.core.compose_files import (
     load_compose,
     resolve_source,
 )
-from copilot.core.paths import ANSWER_DIRS, FAULT_STATE_DIR, is_same_branch
+from copilot.core.paths import ANSWER_DIRS, FAULT_STATE_DIR, is_same_branch, protected_paths
 
 FORBIDDEN = "ground_truth"
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -63,8 +63,8 @@ def exposes_protected_path(
     if resolved is None:
         return "cannot be verified"
     protected = [*ANSWER_DIRS, *([] if may_read_fault_state else [FAULT_STATE_DIR])]
-    for relative in protected:
-        if is_same_branch(resolved, (repo_root / relative).resolve()):
+    for relative, path in protected_paths(repo_root, *protected):
+        if is_same_branch(resolved, path):
             return f"exposes {relative}"
     return None
 

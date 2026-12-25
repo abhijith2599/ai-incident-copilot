@@ -7,6 +7,7 @@ from typing import Protocol
 
 from fault_injector.compose import ComposeRunner
 from fault_injector.constants import FaultId
+from fault_injector.deployer import Deployer
 from fault_injector.runtime_env import RuntimeEnv
 from fault_injector.stack import Stack
 from fault_injector.toxiproxy import ToxiproxyClient
@@ -20,6 +21,7 @@ class FaultContext:
     toxiproxy: ToxiproxyClient
     runtime_env: RuntimeEnv
     stack: Stack
+    deployer: Deployer
     now: Callable[[], datetime]
 
 

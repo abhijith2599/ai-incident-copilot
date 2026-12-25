@@ -9,6 +9,7 @@ class FaultId(StrEnum):
 
     TOXIPROXY_LATENCY = "toxiproxy_latency"
     BAD_REDIS_URL = "bad_redis_url"
+    BAD_DEPLOY = "bad_deploy"
 
 
 class Service(StrEnum):
@@ -31,8 +32,11 @@ SERVICE_URLS: Final = {
 
 COMPOSE_PROJECT: Final = "copilot"
 COMPOSE_FILE: Final = "infra/compose.yaml"
+DOCKERFILE: Final = "infra/shoplite.Dockerfile"
+SHOPLITE_SOURCE: Final = "demo/shoplite"
 # Below the main checkout, whichever worktree runs the injector.
 STATE_DIR: Final = "data/shoplite-runtime"
+DEPLOY_REPO_DIR: Final = "data/shoplite-deploy-repo"
 RUNTIME_ENV_NAME: Final = "demo.env"
 LOCK_NAME: Final = "lock"
 OPEN_INCIDENTS_NAME: Final = "open"

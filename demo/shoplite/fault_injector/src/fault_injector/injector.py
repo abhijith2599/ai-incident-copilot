@@ -5,6 +5,7 @@ from pathlib import Path
 
 from fault_injector.constants import LOCK_NAME, OPEN_INCIDENTS_NAME, FaultId
 from fault_injector.errors import InjectorError, OpenIncidentError
+from fault_injector.faults.bad_deploy import active_changes
 from fault_injector.faults.base import Fault, FaultContext, InjectionResult
 from fault_injector.faults.registry import FAULTS
 from fault_injector.ground_truth import GroundTruth, close, write_ground_truth
@@ -54,10 +55,12 @@ class ClearResult:
 
 
 def _altered(ctx: FaultContext) -> list[str]:
-    return [f"proxy {name} is altered" for name in ctx.toxiproxy.altered_proxies()]
+    proxies = [f"proxy {name} is altered" for name in ctx.toxiproxy.altered_proxies()]
+    return proxies + [f"release {sha[:12]} is not undone" for sha in active_changes(ctx.deployer.repo)]
 
 
-def _require_clean(workspace: Workspace, ctx: FaultContext) -> None:
+def require_clean(workspace: Workspace, ctx: FaultContext) -> None:
+    """Refuse to go on while an incident is open or a fault is active, wherever it was injected from."""
     open_ids = list(workspace.open_incidents.records())
     if open_ids:
         raise OpenIncidentError(f"{open_ids[0]} is still open; run `clear` first")
@@ -128,7 +131,7 @@ def inject(workspace: Workspace, ctx: FaultContext, fault: Fault, variation: int
         InjectorError: the stack was not healthy, or the fault did not take effect.
     """
     with exclusive_lock(workspace.lock):
-        _require_clean(workspace, ctx)
+        require_clean(workspace, ctx)
         truth: GroundTruth | None = None
         try:
             truth = _record(workspace.root, fault, variation, fault.inject(ctx, variation))

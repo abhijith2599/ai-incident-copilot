@@ -1,7 +1,7 @@
 [project]
 name = "shoplite"
 version = "0.1.0"
-description = "ShopLite: four small demo services that the Incident Copilot monitors and that faults are injected into."
+description = "ShopLite: a small online shop made of four services."
 license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
@@ -88,6 +88,6 @@ ignore_missing_imports = true
 testpaths = ["tests"]
 pythonpath = ["src", "."]
 addopts = "-ra --strict-markers --strict-config -m 'not integration'"
-markers = ["integration: needs the compose demo profile running (excluded by default; run with -m integration)"]
+markers = ["integration: needs the running services (excluded by default; run with -m integration)"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"

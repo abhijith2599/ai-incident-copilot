@@ -60,6 +60,10 @@ not `localhost`, which can stall for seconds on Windows. Locust sends load until
 (default 5) for more. `core` and `demo` share one compose project, so name the services when you stop or remove them.
 Baseline figures: [docs/benchmarks/shoplite-baseline.md](benchmarks/shoplite-baseline.md).
 
+To inject faults, run the injector's `setup` once; see
+[demo/shoplite/fault_injector/README.md](../demo/shoplite/fault_injector/README.md). From then on, add
+`--env-file data/shoplite-runtime/demo.env` to the compose commands above.
+
 ## 7. Start the telemetry backends (optional)
 ```powershell
 docker compose -f infra/compose.yaml --profile observability up -d --wait

@@ -40,9 +40,9 @@ def test_inject_writes_only_allowed_paths(world: World, command: list[str]) -> N
 
 @pytest.mark.parametrize("fault_id", FaultId)
 @pytest.mark.parametrize("variation", ["1", "2", "3", "4"])
-def test_runtime_env_never_names_fault(world: World, fault_id: FaultId, variation: str) -> None:
+def test_runtime_env_never_names_fault(shop: World, fault_id: FaultId, variation: str) -> None:
     assert main(["inject", fault_id, "--variation", variation]) == 0
-    text = world.ctx.runtime_env.ensure().read_text("utf-8")
+    text = shop.ctx.runtime_env.ensure().read_text("utf-8")
     assert not [word for word in (*FaultId, "inc-", "fault", "toxi") if word in text]
 
 
