@@ -21,6 +21,12 @@ Traces and metrics leave through OTLP (`OTEL_*` variables); `OTEL_SDK_DISABLED=t
 The orders service needs `SHOPLITE_ORDER_ID_SECRET` (a long random string); order ids are an HMAC of customer and idempotency key.
 ShopLite has no authentication by design (it is the demo fault target), so `GET /orders/{id}` has no ownership check.
 
-Baseline load: `load/locustfile.py` (7 product reads : 3 checkouts), run from its own image (Task 2).
+Run the whole stack with the compose `demo` profile (commands in [docs/setup-windows.md](../../docs/setup-windows.md)):
+the four services, their own Postgres and Redis, Toxiproxy between them, and Locust. `uv run pytest -m integration`
+tests the running stack. A telemetry collector is optional: without one, each service logs an export failure once
+every five minutes and carries on.
+
+Baseline load: `load/locustfile.py` (7 product reads : 3 checkouts), run from the Locust image; results are in
+[docs/benchmarks/shoplite-baseline.md](../../docs/benchmarks/shoplite-baseline.md).
 
 Accepted demo behaviour: there is no cross-service compensation. If orders fails after payments charged and inventory reserved, the charge and the reservation stay (the idempotency key is released so the shopper can retry).

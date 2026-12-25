@@ -1,9 +1,30 @@
-# Core services. Start with: docker compose -f infra/compose.yaml --profile core up -d --wait
+# Core services: docker compose -f infra/compose.yaml --profile core up -d --wait
+# ShopLite demo:  docker compose -f infra/compose.yaml --profile demo up -d --build --wait
 name: copilot
 # Postgres is published on host port 5433, so a Postgres already installed on the laptop keeps 5432.
 
 x-restart: &restart
   restart: unless-stopped
+
+# Shared by the four ShopLite services. Each adds its own environment on top of *shoplite-env.
+x-shoplite-app: &shoplite-app
+  <<: *restart
+  profiles: [demo, lean-live]
+  mem_limit: 128m
+
+x-shoplite-env: &shoplite-env
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: otlp
+  OTEL_LOGS_EXPORTER: none
+  OTEL_SEMCONV_STABILITY_OPT_IN: http
+  OTEL_METRIC_EXPORT_INTERVAL: "10000"
+  # Health probes would dilute request rates and error ratios.
+  OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: healthz,readyz
+
+x-shoplite-database-url: &shoplite-database-url
+  DATABASE_URL: postgresql://${SHOPLITE_PG_USER:-shoplite}:${SHOPLITE_PG_PASSWORD:-shoplite}@shoplite-postgres:5432/shoplite
 
 services:
   postgres:
@@ -56,5 +77,149 @@ services:
       retries: 10
       start_period: 10s
 
+  # Upstream URLs use the neutral *-upstream aliases, so telemetry never names Toxiproxy.
+  gateway:
+    <<: *shoplite-app
+    image: ${SHOPLITE_GATEWAY_IMAGE:-shoplite-gateway:baseline}
+    build:
+      context: ../demo/shoplite
+      dockerfile: ../../infra/shoplite.Dockerfile
+      args: {SERVICE: gateway}
+    environment:
+      <<: *shoplite-env
+      OTEL_SERVICE_NAME: gateway
+      OTEL_RESOURCE_ATTRIBUTES: service.version=${SHOPLITE_GATEWAY_RELEASE_SHA:-baseline},deployment.environment=demo
+      SHOPLITE_RELEASE_SHA: ${SHOPLITE_GATEWAY_RELEASE_SHA:-baseline}
+      ORDERS_URL: http://orders-upstream:18102
+      INVENTORY_URL: http://inventory-upstream:18104
+    ports: ["127.0.0.1:8101:8000"]
+    depends_on:
+      toxiproxy: {condition: service_healthy}
+
+  orders:
+    <<: *shoplite-app
+    image: ${SHOPLITE_ORDERS_IMAGE:-shoplite-orders:baseline}
+    build:
+      context: ../demo/shoplite
+      dockerfile: ../../infra/shoplite.Dockerfile
+      args: {SERVICE: orders}
+    environment:
+      <<: [*shoplite-env, *shoplite-database-url]
+      OTEL_SERVICE_NAME: orders
+      OTEL_RESOURCE_ATTRIBUTES: service.version=${SHOPLITE_ORDERS_RELEASE_SHA:-baseline},deployment.environment=demo
+      SHOPLITE_RELEASE_SHA: ${SHOPLITE_ORDERS_RELEASE_SHA:-baseline}
+      PAYMENTS_URL: http://payments-upstream:18103
+      REDIS_URL: ${SHOPLITE_ORDERS_REDIS_URL:-redis://shoplite-redis:6379/0}
+      SHOPLITE_ORDER_ID_SECRET: ${SHOPLITE_ORDER_ID_SECRET:-shoplite-dev-only}
+    ports: ["127.0.0.1:8102:8000"]
+    depends_on:
+      shoplite-postgres: {condition: service_healthy}
+      shoplite-redis: {condition: service_healthy}
+      toxiproxy: {condition: service_healthy}
+
+  payments:
+    <<: *shoplite-app
+    image: ${SHOPLITE_PAYMENTS_IMAGE:-shoplite-payments:baseline}
+    build:
+      context: ../demo/shoplite
+      dockerfile: ../../infra/shoplite.Dockerfile
+      args: {SERVICE: payments}
+    environment:
+      <<: [*shoplite-env, *shoplite-database-url]
+      OTEL_SERVICE_NAME: payments
+      OTEL_RESOURCE_ATTRIBUTES: service.version=${SHOPLITE_PAYMENTS_RELEASE_SHA:-baseline},deployment.environment=demo
+      SHOPLITE_RELEASE_SHA: ${SHOPLITE_PAYMENTS_RELEASE_SHA:-baseline}
+      INVENTORY_URL: http://inventory-upstream:18204
+    ports: ["127.0.0.1:8103:8000"]
+    depends_on:
+      shoplite-postgres: {condition: service_healthy}
+      toxiproxy: {condition: service_healthy}
+
+  inventory:
+    <<: *shoplite-app
+    image: ${SHOPLITE_INVENTORY_IMAGE:-shoplite-inventory:baseline}
+    build:
+      context: ../demo/shoplite
+      dockerfile: ../../infra/shoplite.Dockerfile
+      args: {SERVICE: inventory}
+    environment:
+      <<: [*shoplite-env, *shoplite-database-url]
+      OTEL_SERVICE_NAME: inventory
+      OTEL_RESOURCE_ATTRIBUTES: service.version=${SHOPLITE_INVENTORY_RELEASE_SHA:-baseline},deployment.environment=demo
+      SHOPLITE_RELEASE_SHA: ${SHOPLITE_INVENTORY_RELEASE_SHA:-baseline}
+      REDIS_URL: ${SHOPLITE_INVENTORY_REDIS_URL:-redis://redis-upstream:16379/0}
+    ports: ["127.0.0.1:8104:8000"]
+    depends_on:
+      shoplite-postgres: {condition: service_healthy}
+      shoplite-redis: {condition: service_healthy}
+      toxiproxy: {condition: service_healthy}
+
+  # ShopLite owns its database and cache, so a demo fault never degrades the copilot's own.
+  shoplite-postgres:
+    <<: *restart
+    image: postgres:17.12-alpine
+    profiles: [demo, lean-live]
+    mem_limit: 128m
+    command: ["postgres", "-c", "max_connections=50", "-c", "shared_buffers=32MB"]
+    environment:
+      POSTGRES_USER: ${SHOPLITE_PG_USER:-shoplite}
+      POSTGRES_PASSWORD: ${SHOPLITE_PG_PASSWORD:-shoplite}
+      POSTGRES_DB: shoplite
+    volumes: [shoplite-pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      # Over TCP: the temporary server that runs first-time init listens on the unix socket only.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  shoplite-redis:
+    <<: *restart
+    image: redis:7.4-alpine
+    profiles: [demo, lean-live]
+    mem_limit: 64m
+    command: ["redis-server", "--maxmemory", "32mb", "--save", ""]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  toxiproxy:
+    <<: *restart
+    image: ghcr.io/shopify/toxiproxy:2.13.0
+    profiles: [demo, lean-live]
+    mem_limit: 32m
+    command: ["-host=0.0.0.0", "-config=/config/proxies.json"]
+    environment:
+      # At the default level Toxiproxy logs every toxic, which would give an injected fault away.
+      LOG_LEVEL: warn
+    ports: ["127.0.0.1:8474:8474"]
+    volumes: ["./toxiproxy:/config:ro"]
+    networks:
+      default:
+        aliases: [orders-upstream, payments-upstream, inventory-upstream, redis-upstream]
+    healthcheck:
+      test: ["CMD", "/toxiproxy-cli", "list"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  locust:
+    <<: *restart
+    image: locustio/locust:2.48.0
+    profiles: [demo]
+    mem_limit: 96m
+    command: >-
+      -f /mnt/locust/locustfile.py --headless
+      -u ${LOCUST_USERS:-5} -r 1 --host http://gateway:8000
+    volumes: ["../demo/shoplite/load:/mnt/locust:ro"]
+    depends_on:
+      gateway: {condition: service_healthy}
+      orders: {condition: service_healthy}
+      payments: {condition: service_healthy}
+      inventory: {condition: service_healthy}
+
 volumes:
   pgdata:
+  shoplite-pgdata:

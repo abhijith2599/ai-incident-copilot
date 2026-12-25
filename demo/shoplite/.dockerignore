@@ -1,0 +1,7 @@
+# Allow-list: the image needs the lockfile and the package, nothing else.
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!src
+**/__pycache__

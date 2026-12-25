@@ -47,7 +47,20 @@ docker compose -f infra/compose.yaml --profile core up -d --wait
 ```
 All services should report healthy.
 
-## 6. Measure RAM (optional)
+## 6. Start the ShopLite demo (optional)
+```powershell
+docker compose -f infra/compose.yaml --profile demo up -d --build --wait
+curl.exe -s http://127.0.0.1:8101/products/SKU-001
+uv run --directory demo/shoplite pytest -m integration -q
+docker compose -f infra/compose.yaml --profile demo logs locust --tail 20
+docker compose -f infra/compose.yaml --profile demo stop locust
+```
+The gateway is on port 8101, orders 8102, payments 8103, inventory 8104 and the Toxiproxy API 8474. Use `127.0.0.1`,
+not `localhost`, which can stall for seconds on Windows. Locust sends load until you stop it; set `LOCUST_USERS`
+(default 5) for more. `core` and `demo` share one compose project, so name the services when you stop or remove them.
+Baseline figures: [docs/benchmarks/shoplite-baseline.md](benchmarks/shoplite-baseline.md).
+
+## 7. Measure RAM (optional)
 ```powershell
 .\scripts\measure_ram.ps1 -Profile core -Label 16gb
 ```

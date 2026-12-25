@@ -68,6 +68,7 @@ jobs:
       - run: uv run mypy
       - run: uv run python ../../backend/scripts/check_file_size.py src tests load
       - run: uv run pytest -q -m "not integration"
+      - run: docker compose -f ../../infra/compose.yaml --profile demo --profile lean-live config -q
 
   gitleaks:
     name: gitleaks
