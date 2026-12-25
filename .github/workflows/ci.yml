@@ -70,6 +70,26 @@ jobs:
       - run: uv run pytest -q -m "not integration"
       - run: docker compose -f ../../infra/compose.yaml --profile demo --profile lean-live config -q
 
+  fault-injector:
+    name: fault injector
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: demo/shoplite/fault_injector
+    steps:
+      - uses: actions/checkout@v6
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.12"
+          enable-cache: true
+          cache-dependency-glob: demo/shoplite/fault_injector/uv.lock
+      - run: uv sync --locked
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy
+      - run: uv run python ../../../backend/scripts/check_file_size.py src tests
+      - run: uv run pytest -q -m "not integration"
+
   infra-config:
     name: infra config
     runs-on: ubuntu-latest

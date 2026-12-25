@@ -43,7 +43,6 @@ packages = ["src/shoplite"]
 line-length = 110
 target-version = "py312"
 src = ["src", "."]
-extend-exclude = ["fault_injector"]
 
 [tool.ruff.lint]
 select = [
