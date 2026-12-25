@@ -4,7 +4,7 @@ import logging
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 
-from shoplite.common.logging import configure_logging, get_logger
+from shoplite.common.logging import TELEMETRY_LOG_WINDOW_S, configure_logging, get_logger
 
 
 def _lines(capsys: pytest.CaptureFixture[str]) -> list[dict[str, object]]:
@@ -47,3 +47,26 @@ def test_configure_logging_is_idempotent() -> None:
     configure_logging("orders")
     configure_logging("orders")
     assert len(logging.getLogger().handlers) == 1
+
+
+def test_repeated_export_failures_are_logged_once_per_window(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 1000.0
+    monkeypatch.setattr("shoplite.common.logging.time.monotonic", lambda: now)
+    configure_logging("orders")
+    exporter = logging.getLogger("opentelemetry.exporter.otlp.proto.grpc.exporter")
+    for delay in (0.9, 1.1, 2.3):
+        exporter.warning("Transient error, retrying in %.2fs", delay)
+    exporter.error("Failed to export %s", "traces")
+    assert [line["level"] for line in _lines(capsys)] == ["warning", "error"]
+    now += TELEMETRY_LOG_WINDOW_S
+    exporter.error("Failed to export %s", "traces")
+    assert [line["message"] for line in _lines(capsys)] == ["Failed to export traces"]
+
+
+def test_repeated_application_warnings_are_all_logged(capsys: pytest.CaptureFixture[str]) -> None:
+    configure_logging("orders")
+    for _ in range(3):
+        get_logger("shoplite.orders").warning("upstream_failed")
+    assert len(_lines(capsys)) == 3
