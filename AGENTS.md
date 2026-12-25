@@ -26,6 +26,8 @@ read the design and the current phase plan before coding.
 - **Run modes are exactly** `live`, `snapshot`, `replay`, `demo`. `demo` and `replay` never call live LLMs.
 - **`evals/ground_truth/` is never mounted into copilot containers** and never read by agent code paths. An eval the
   agent can pass by reading the answer is a failure.
+- **Snapshots carry no answers:** no fault, root cause or label in a snapshot, image or mount. CI enforces it
+  (`check_snapshot_leakage.py`, `check_no_ground_truth_mounts.py`, `check_image_contents.py`).
 - **Never import `mcp.server.fastmcp`.** MCP Python SDK v2.x renamed it; use `MCPServer` (spec 2026-07-28,
   stateless Streamable HTTP).
 - **No free-form execution:** the agent never runs LLM-generated shell, SQL or patches. Actions come from a typed

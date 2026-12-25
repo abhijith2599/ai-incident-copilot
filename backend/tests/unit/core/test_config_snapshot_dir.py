@@ -1,0 +1,29 @@
+from pathlib import Path
+
+import pytest
+from pydantic import ValidationError
+
+from copilot.core.config import BACKEND_ROOT, Settings
+
+REPO_ROOT = BACKEND_ROOT.parent
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        REPO_ROOT / "evals" / "ground_truth",
+        REPO_ROOT / "evals" / "ground_truth" / "x",
+        REPO_ROOT / "Evals" / "Ground_Truth",
+        REPO_ROOT / "evals",
+        REPO_ROOT,
+        BACKEND_ROOT / ".." / "evals",
+    ],
+)
+def test_snapshot_dir_touching_ground_truth_is_rejected(path: Path) -> None:
+    with pytest.raises(ValidationError, match="SNAPSHOT_DIR"):
+        Settings(snapshot_dir=path)
+
+
+@pytest.mark.parametrize("path", [BACKEND_ROOT / "snapshots", REPO_ROOT / "evals" / "cases"])
+def test_snapshot_dir_beside_ground_truth_is_allowed(path: Path) -> None:
+    assert Settings(snapshot_dir=path).snapshot_dir == path

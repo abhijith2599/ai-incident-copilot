@@ -2,7 +2,9 @@
 
 from pathlib import Path
 
-from scripts.check_no_ground_truth_mounts import find_ground_truth_mounts, main
+import pytest
+
+from scripts.check_no_ground_truth_mounts import REPO_ROOT, find_ground_truth_mounts, main
 
 
 def write(tmp_path: Path, body: str) -> Path:
@@ -39,3 +41,94 @@ def test_main_exit_codes(tmp_path: Path) -> None:
     clean.write_text("services:\n  w:\n    image: x\n", encoding="utf-8")
     assert main([str(bad)]) == 1
     assert main([str(clean)]) == 0
+
+
+def scan(tmp_path: Path, volume: str, service: str = "api", extra: str = "") -> list[str]:
+    """Check one volume entry in a compose file at <tmp>/infra, with <tmp> as the repo root."""
+    infra = tmp_path / "infra"
+    infra.mkdir(exist_ok=True)
+    body = f"services:\n  {service}:\n    volumes:\n      - {volume}\n{extra}"
+    return find_ground_truth_mounts(write(infra, body), tmp_path)
+
+
+@pytest.mark.parametrize(
+    "volume",
+    [
+        "'../evals:/evals'",
+        "'..:/repo'",
+        "'./..:/repo'",
+        "'../..:/up'",
+        "'../EVALS:/e'",
+        "'..\\evals:/e'",
+        "'../infra/../evals:/e'",
+        "'../evals/external:/e'",
+        "'../backend:/app'",
+        "'../backend/data:/data'",
+        "'../backend/data/rcaeval/case:/case'",
+        "'../data/shoplite-runtime/demo.env:/demo.env'",
+        "'../data:/data'",
+        "'${HOST_DIR:-..}:/repo'",
+        "'/:/host'",
+        "{type: bind, source: ../backend, target: /app}",
+        "{source: .., target: /repo}",
+    ],
+)
+def test_flags_mounts_that_reach_protected_paths(tmp_path: Path, volume: str) -> None:
+    assert len(scan(tmp_path, volume)) == 1
+
+
+def test_flags_absolute_host_path(tmp_path: Path) -> None:
+    assert len(scan(tmp_path, f"'{tmp_path.as_posix()}:/repo:ro'")) == 1
+
+
+def test_flags_unresolvable_variable(tmp_path: Path) -> None:
+    assert scan(tmp_path, "'${PWD}/infra:/x'") == ["api:${PWD}/infra:/x (cannot be verified)"]
+
+
+@pytest.mark.parametrize(
+    "volume",
+    [
+        "'./otel/config.yaml:/etc/otel/config.yaml:ro'",
+        "'../demo/shoplite/load/locustfile.py:/mnt/locustfile.py:ro'",
+        "'../backend/snapshots:/snapshots:ro'",
+        "'pgdata:/var/lib/postgresql/data'",
+        "'${VOLUME:-pgdata}:/data'",
+        "'/var/lib/postgresql/data'",
+        "'/var/run/docker.sock:/var/run/docker.sock:ro'",
+        "{type: volume, source: pgdata, target: /data}",
+        "{type: tmpfs, target: /tmp}",
+    ],
+)
+def test_allows_legitimate_mounts(tmp_path: Path, volume: str) -> None:
+    assert scan(tmp_path, volume) == []
+
+
+def test_fault_state_is_only_closed_to_copilot_services(tmp_path: Path) -> None:
+    volume = "'../data/shoplite-runtime:/runtime'"
+    assert scan(tmp_path, volume, service="toxiproxy") == []
+    assert len(scan(tmp_path, volume, service="worker")) == 1
+
+
+@pytest.mark.parametrize(
+    "marker", ["profiles: [core]", "build: {context: .., dockerfile: infra/api.Dockerfile}"]
+)
+def test_recognises_copilot_services_by_profile_and_image(tmp_path: Path, marker: str) -> None:
+    volume = f"'../data/shoplite-runtime:/runtime'\n    {marker}"
+    assert len(scan(tmp_path, volume, service="other")) == 1
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "volumes:\n  leak: {driver_opts: {type: none, o: bind, device: ../evals}}\n",
+        "configs:\n  leak: {file: ../evals/x.yaml}\n",
+        "secrets:\n  leak: {file: ../backend/data/x.txt}\n",
+    ],
+)
+def test_flags_protected_paths_outside_service_volumes(tmp_path: Path, extra: str) -> None:
+    assert len(scan(tmp_path, "'pgdata:/data'", extra=extra)) == 1
+
+
+def test_repository_compose_files_pass() -> None:
+    assert main([]) == 0
+    assert find_ground_truth_mounts(REPO_ROOT / "infra" / "compose.yaml") == []
