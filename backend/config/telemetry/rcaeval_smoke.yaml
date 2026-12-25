@@ -1,0 +1,6 @@
+# RCAEval RE3-OB cases for the smoke import, one each of fault types f1, f2 and f3.
+# The names encode the answer: they must never reach a snapshot or a prompt.
+cases:
+  - re3ob_cartservice_f1_1
+  - re3ob_emailservice_f2_1
+  - re3ob_adservice_f3_1
