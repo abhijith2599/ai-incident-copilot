@@ -1,0 +1,64 @@
+"""Prometheus range queries."""
+
+import math
+from typing import Final, Literal
+
+import httpx
+from pydantic import BaseModel, Field
+
+from copilot.engine.telemetry.limits import MIN_STEP_S
+from copilot.engine.telemetry.models import MetricPoint, TimeWindow
+from copilot.engine.telemetry.sources.errors import source_error
+from copilot.engine.telemetry.sources.http import HttpBackend, QueryParams
+from copilot.engine.telemetry.sources.timestamps import UnixSeconds, from_unix_seconds, to_rfc3339
+
+QUERY_RANGE_PATH: Final = "/api/v1/query_range"
+
+
+class _Series(BaseModel):
+    values: list[tuple[UnixSeconds, float]]
+
+
+class _Matrix(BaseModel):
+    result_type: Literal["matrix"] = Field(alias="resultType")
+    result: list[_Series]
+
+
+class _Response(BaseModel):
+    status: str
+    error_type: str | None = Field(default=None, alias="errorType")
+    data: _Matrix | None = None
+
+
+class PrometheusSource:
+    """Client for the Prometheus HTTP API."""
+
+    def __init__(self, client: httpx.AsyncClient, base_url: str) -> None:
+        """Use `client` for every request to `base_url`."""
+        self._backend = HttpBackend("prometheus", client, base_url)
+
+    async def range(self, promql: str, window: TimeWindow, step_s: int) -> list[MetricPoint]:
+        """Samples of a single-series query in `window` (end exclusive), at least `MIN_STEP_S` apart.
+
+        NaN and infinite samples are dropped: they mean "no value here" (for example 0/0 without traffic). The
+        window cap and the minimum step keep the result under `MAX_POINTS`, so it is never truncated.
+        """
+        params: QueryParams = {
+            "query": promql,
+            "start": to_rfc3339(window.start),
+            "end": to_rfc3339(window.end),
+            "step": max(step_s, MIN_STEP_S),
+        }
+        response = await self._backend.get(QUERY_RANGE_PATH, params, _Response)
+        if response.status != "success" or response.data is None:
+            raise source_error("prometheus", f"query failed ({response.error_type or 'no data'})")
+        series = response.data.result
+        if len(series) > 1:
+            raise source_error("prometheus", f"expected one series, got {len(series)}")
+        return _to_points(series[0], window) if series else []
+
+
+def _to_points(series: _Series, window: TimeWindow) -> list[MetricPoint]:
+    points = [MetricPoint(ts=from_unix_seconds(ts), value=v) for ts, v in series.values if math.isfinite(v)]
+    # Prometheus includes a sample at exactly `end`; every window here is half-open.
+    return [point for point in points if window.start <= point.ts < window.end]

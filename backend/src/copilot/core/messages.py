@@ -19,6 +19,12 @@ class CoreMessages:
     NOT_FOUND = Message(code="not_found", text="The requested resource was not found.")
 
 
+class TelemetryMessages:
+    """Errors of the live telemetry sources."""
+
+    SOURCE = Message(code="telemetry.source", text="A telemetry source could not be read.")
+
+
 class SnapshotMessages:
     """Errors of the telemetry snapshot format."""
 

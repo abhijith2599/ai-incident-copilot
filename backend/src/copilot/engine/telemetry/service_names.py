@@ -1,0 +1,15 @@
+"""Guard for service names that end up inside PromQL and LogQL."""
+
+import re
+
+from copilot.engine.telemetry.limits import SERVICE_NAME_PATTERN
+
+_SERVICE_NAME_RE = re.compile(SERVICE_NAME_PATTERN)
+
+
+def require_service_name(service: str) -> str:
+    """Return `service` unchanged, or raise `ValueError` if it could change the meaning of a query."""
+    # fullmatch, because "$" alone also accepts a trailing newline.
+    if not _SERVICE_NAME_RE.fullmatch(service):
+        raise ValueError(f"invalid service name {service!r}")
+    return service
