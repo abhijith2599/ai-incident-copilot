@@ -5,7 +5,9 @@ import time
 from uuid import uuid4
 
 from fastapi import FastAPI, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
 
 from copilot.core.constants import (
@@ -14,7 +16,14 @@ from copilot.core.constants import (
     REQUEST_ID_HEADER,
     REQUEST_ID_PATTERN,
 )
-from copilot.core.errors import AppError, ProblemDetail, problem_for, problem_for_unexpected
+from copilot.core.errors import (
+    AppError,
+    ProblemDetail,
+    RequestInvalidError,
+    problem_for,
+    problem_for_status,
+    problem_for_unexpected,
+)
 from copilot.core.logging import bind_log_context, clear_log_context, get_logger
 
 log = get_logger(__name__)
@@ -70,6 +79,23 @@ async def handle_app_error(request: Request, exc: Exception) -> JSONResponse:
     return _problem_response(problem_for(exc, request.url.path), request)
 
 
+async def handle_http_exception(request: Request, exc: Exception) -> JSONResponse:
+    """Render the framework's own errors (unknown route, wrong method) as problem+json."""
+    if not isinstance(exc, HTTPException):
+        raise exc
+    response = _problem_response(problem_for_status(exc.status_code, request.url.path), request)
+    response.headers.update(exc.headers or {})  # e.g. Allow on a 405
+    return response
+
+
+async def handle_validation_error(request: Request, exc: Exception) -> JSONResponse:
+    """Render a schema validation failure as problem+json, naming fields but never echoing values."""
+    if not isinstance(exc, RequestValidationError):
+        raise exc
+    problems = "; ".join(f"{'.'.join(map(str, e['loc']))}: {e['type']}" for e in exc.errors())
+    return _problem_response(problem_for(RequestInvalidError(problems), request.url.path), request)
+
+
 async def handle_unexpected_error(request: Request, exc: Exception) -> JSONResponse:
     """Log an unexpected exception and answer a generic 500 problem+json that leaks nothing."""
     log.error("unhandled_exception", path=request.url.path, error=exc, exc_info=exc)
@@ -80,4 +106,6 @@ def register_http_layer(app: FastAPI) -> None:
     """Install the middleware and error handlers on the app."""
     app.add_middleware(RequestContextMiddleware)
     app.add_exception_handler(AppError, handle_app_error)
+    app.add_exception_handler(HTTPException, handle_http_exception)
+    app.add_exception_handler(RequestValidationError, handle_validation_error)
     app.add_exception_handler(Exception, handle_unexpected_error)

@@ -37,6 +37,13 @@ class NotFoundError(AppError):
     message = CoreMessages.NOT_FOUND
 
 
+class RequestInvalidError(AppError):
+    """The request failed schema validation."""
+
+    status = HTTPStatus.UNPROCESSABLE_ENTITY
+    message = CoreMessages.VALIDATION_ERROR
+
+
 class ProblemDetail(BaseModel):
     """RFC 9457 problem details, plus the stable `code`."""
 
@@ -56,6 +63,24 @@ def problem_for(error: AppError, instance: str | None) -> ProblemDetail:
         status=error.status.value,
         code=error.code,
         detail=error.detail,
+        instance=instance,
+    )
+
+
+def problem_for_status(status: int, instance: str | None) -> ProblemDetail:
+    """Build the problem body for a bare HTTP status raised by the framework (unknown route, wrong method)."""
+    if status == HTTPStatus.NOT_FOUND:
+        return problem_for(NotFoundError(), instance)
+    if status >= HTTPStatus.INTERNAL_SERVER_ERROR:
+        message = CoreMessages.INTERNAL_ERROR
+    else:
+        message = CoreMessages.REQUEST_REJECTED
+    return ProblemDetail(
+        type=f"{PROBLEM_TYPE_PREFIX}{message.code}",
+        title=HTTPStatus(status).phrase,
+        status=status,
+        code=message.code,
+        detail=message.text,
         instance=instance,
     )
 
