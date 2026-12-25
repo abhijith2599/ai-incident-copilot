@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from fault_injector.constants import COMPOSE_FILE, COMPOSE_PROJECT, Service
+from fault_injector.constants import COMPOSE_FILE, COMPOSE_PROJECT, DOCKERFILE, REDIS_URL, Service
 from fault_injector.errors import InjectorError
 from fault_injector.interrupts import hold_interrupts
 from fault_injector.processes import run
@@ -17,7 +17,12 @@ from fault_injector.runtime_env import KEY, RuntimeEnv
 COMMAND_TIMEOUT_S = 120
 # Below COMMAND_TIMEOUT_S, so compose normally gives up by itself.
 WAIT_TIMEOUT_S = 90
+# A cold build downloads the base image and every dependency.
+BUILD_TIMEOUT_S = 900
 IMAGE = "image"
+DEPLOY_SETTINGS = frozenset({IMAGE, "SHOPLITE_RELEASE_SHA", "OTEL_RESOURCE_ATTRIBUTES"})
+# Everything the injector ever changes.
+MANAGED_SETTINGS = DEPLOY_SETTINGS | {REDIS_URL}
 LOAD_SERVICE = "locust"
 
 
@@ -35,9 +40,9 @@ def _child_env() -> dict[str, str]:
     return {k: v for k, v in os.environ.items() if not KEY.fullmatch(k) and not k.startswith("COMPOSE_")}
 
 
-def run_docker(args: Sequence[str]) -> str:
+def run_docker(args: Sequence[str], timeout_s: float = COMMAND_TIMEOUT_S) -> str:
     """Run one docker command to completion and return its output."""
-    return run(["docker", *args], _child_env(), COMMAND_TIMEOUT_S)
+    return run(["docker", *args], _child_env(), timeout_s)
 
 
 def container_ids(service: str, *options: str) -> list[str]:
@@ -112,6 +117,16 @@ class ComposeRunner:
             raise InjectorError(f"{service} has no single container after it was recreated")
         return container
 
+    def has_image(self, image: str) -> bool:
+        """True when the image exists locally."""
+        return bool(run_docker(["images", "-q", image]).strip())
+
+    def build_image(self, context: Path, service: Service, image: str) -> None:
+        """Build one service's image from an exported release."""
+        dockerfile = str(self._root / DOCKERFILE)
+        options = ["-f", dockerfile, "--build-arg", f"SERVICE={service}", "-t", image]
+        run_docker(["build", *options, str(context)], BUILD_TIMEOUT_S)
+
     def _require_same_settings(self, service: Service, changing: Collection[str]) -> None:
         current = self.container(service)
         if current is None:
@@ -122,5 +137,5 @@ class ComposeRunner:
         if other:
             raise InjectorError(
                 f"{service} runs with other settings than this checkout gives it ({', '.join(other)}); "
-                "pass the --env-file the stack was started with"
+                "pass the --env-file the stack was started with, or run `setup`"
             )

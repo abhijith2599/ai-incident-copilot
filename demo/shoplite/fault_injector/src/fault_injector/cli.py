@@ -1,4 +1,4 @@
-"""Command line: `python -m fault_injector inject|clear|status`."""
+"""Command line: `python -m fault_injector setup|inject|clear|release|status`."""
 
 import argparse
 import json
@@ -7,16 +7,18 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from fault_injector import injector
+from fault_injector import injector, releases
 from fault_injector.compose import ComposeRunner, load_container, run_docker
-from fault_injector.constants import RUNTIME_ENV_NAME, FaultId
+from fault_injector.constants import RUNTIME_ENV_NAME, FaultId, Service
+from fault_injector.deploy_repo import DeployRecord, DeployRepo
+from fault_injector.deployer import Deployer
 from fault_injector.errors import InjectorError, RefusedError
 from fault_injector.faults.base import FaultContext
 from fault_injector.faults.registry import get_fault
 from fault_injector.incident import format_utc
 from fault_injector.injector import Workspace
 from fault_injector.interrupts import interrupt_on_terminate
-from fault_injector.paths import find_repo_root, state_dir
+from fault_injector.paths import deploy_repo_dir, find_repo_root, state_dir
 from fault_injector.runtime_env import RuntimeEnv
 from fault_injector.shopper import Shopper
 from fault_injector.stack import Stack
@@ -28,15 +30,21 @@ EXIT_FAILED = 1
 EXIT_REFUSED = 2
 
 
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
 def build_context(workspace: Workspace, env_files: Sequence[Path]) -> FaultContext:
     """Connect to the local stack."""
     runtime_env = RuntimeEnv(workspace.state_dir / RUNTIME_ENV_NAME)
+    compose = ComposeRunner(workspace.root, runtime_env, env_files)
     return FaultContext(
-        compose=ComposeRunner(workspace.root, runtime_env, env_files),
+        compose=compose,
         toxiproxy=ToxiproxyClient(),
         runtime_env=runtime_env,
         stack=Stack(Shopper(load_container, run_docker)),
-        now=lambda: datetime.now(UTC),
+        deployer=Deployer(DeployRepo(deploy_repo_dir(workspace.root)), compose, runtime_env, _now),
+        now=_now,
     )
 
 
@@ -51,6 +59,9 @@ def _parser() -> argparse.ArgumentParser:
         help="env file the stack was started with, if any; repeatable",
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("setup", help="create or update the release history and deploy it; repeatable")
+    release = commands.add_parser("release", help="ship an ordinary, harmless change of one service")
+    release.add_argument("service", type=Service, choices=list(Service))
     inject = commands.add_parser("inject", help="inject one fault into a healthy stack")
     inject.add_argument("fault_id", type=FaultId, choices=list(FaultId))
     inject.add_argument("--variation", type=int, required=True)
@@ -94,10 +105,22 @@ def _status(workspace: Workspace, ctx: FaultContext) -> int:
     return EXIT_OK
 
 
+def _print_deploys(records: Sequence[DeployRecord]) -> int:
+    for record in records:
+        print(f"deployed {record.service} {record.image} at {format_utc(record.deployed_at)}")
+    if not records:
+        print("nothing to deploy")
+    return EXIT_OK
+
+
 def _run(args: argparse.Namespace) -> int:
     root = args.repo_root.resolve() if args.repo_root else find_repo_root(Path.cwd())
     workspace = Workspace(root, state_dir(root))
     ctx = build_context(workspace, [path.resolve() for path in args.env_file])
+    if args.command == "setup":
+        return _print_deploys(releases.set_up(workspace, ctx))
+    if args.command == "release":
+        return _print_deploys([releases.release(workspace, ctx, args.service)])
     if args.command == "inject":
         return _inject(args, workspace, ctx)
     return _clear(workspace, ctx) if args.command == "clear" else _status(workspace, ctx)

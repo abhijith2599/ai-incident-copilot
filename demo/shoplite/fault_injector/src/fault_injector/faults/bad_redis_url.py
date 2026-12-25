@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
+from fault_injector.compose import MANAGED_SETTINGS
 from fault_injector.constants import REDIS_CHECK, REDIS_URL, FaultId, Service
 from fault_injector.faults.base import FaultContext, InjectionResult
 
@@ -69,6 +70,6 @@ class BadRedisUrl:
         for service in SERVICES:
             ctx.runtime_env.unset(_compose_variable(service))
             if ctx.compose.is_outdated(service, {REDIS_URL}):
-                ctx.compose.recreate(service, changing={REDIS_URL})
+                ctx.compose.recreate(service, changing=MANAGED_SETTINGS)
                 was_active = True
         return was_active

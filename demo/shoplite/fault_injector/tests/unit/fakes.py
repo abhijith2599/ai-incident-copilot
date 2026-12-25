@@ -1,7 +1,8 @@
 """Stand-ins for Docker, Toxiproxy and the running services."""
 
 from collections.abc import Collection
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from fault_injector.compose import Container
 from fault_injector.constants import Service
@@ -21,24 +22,43 @@ class FakeCompose:
 
     def __init__(self, runtime_env: RuntimeEnv) -> None:
         self.runtime_env = runtime_env
-        self.live = {service: self.configured(service) for service in DEFAULT_URLS}
+        self.live = {service: self.configured(service) for service in Service}
         self.recreated: list[Service] = []
+        self.next_start = CONTAINER_START
+        self.built: list[str] = []
+        self.events: list[str] = []
         self.error: BaseException | None = None
 
     def configured(self, service: Service) -> dict[str, str]:
-        override = self.runtime_env.values().get(f"SHOPLITE_{service.upper()}_REDIS_URL")
-        return {"REDIS_URL": override or DEFAULT_URLS[service]}
+        values, prefix = self.runtime_env.values(), f"SHOPLITE_{service.upper()}"
+        return {
+            "REDIS_URL": values.get(f"{prefix}_REDIS_URL", DEFAULT_URLS.get(service, "")),
+            "image": values.get(f"{prefix}_IMAGE", f"shoplite-{service}:baseline"),
+            "SHOPLITE_RELEASE_SHA": values.get(f"{prefix}_RELEASE_SHA", "baseline"),
+        }
 
     def is_outdated(self, service: Service, keys: Collection[str]) -> bool:
-        return self.live[service] != self.configured(service)
+        configured = self.configured(service)
+        return any(self.live[service].get(key) != configured.get(key) for key in keys)
+
+    def has_image(self, image: str) -> bool:
+        return image in self.built
+
+    def build_image(self, context: Path, service: Service, image: str) -> None:
+        assert (context / "src/shoplite" / service).is_dir()
+        assert not (context / ".git").exists()
+        self.built.append(image)
+        self.events.append(f"build {service}")
 
     def recreate(self, service: Service, changing: Collection[str]) -> Container:
         self.recreated.append(service)
+        self.events.append(f"recreate {service}")
         self.live[service] = self.configured(service)
         if self.error is not None:
             error, self.error = self.error, None
             raise error
-        return Container(settings=self.live[service], is_running=True, started_at=CONTAINER_START)
+        started_at, self.next_start = self.next_start, self.next_start + timedelta(seconds=1)
+        return Container(settings=self.live[service], is_running=True, started_at=started_at)
 
 
 class FakeToxiproxy:
@@ -80,9 +100,7 @@ class FakeStack:
             return ["orders: postgres"]
         live = self.compose.live
         return [
-            f"{service}: redis"
-            for service, url in DEFAULT_URLS.items()
-            if live[service] != {"REDIS_URL": url}
+            f"{service}: redis" for service, url in DEFAULT_URLS.items() if live[service]["REDIS_URL"] != url
         ]
 
     def wait_until_ready(self, timeout_s: float) -> None:

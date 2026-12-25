@@ -22,7 +22,14 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from copilot.core.constants import DEFAULT_LOG_RETENTION_DAYS, DEFAULT_NOISY_LOGGERS, LogLevelName
-from copilot.core.paths import ANSWER_DIRS, FAULT_STATE_DIR, is_same_branch
+from copilot.core.paths import (
+    ANSWER_DIRS,
+    DEPLOY_REPO_DIR,
+    FAULT_STATE_DIR,
+    is_same_branch,
+    main_checkout,
+    protected_paths,
+)
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
 # 127.0.0.1, not localhost: Windows tries ::1 first, and Docker publishes on IPv4 only (5 s stall).
@@ -79,7 +86,8 @@ class Settings(BaseSettings):
     alertmanager_url: HttpUrl = HttpUrl("http://127.0.0.1:9093")
     telemetry_timeout_s: PositiveFloat = 10.0
     metric_queries_file: Path = BACKEND_ROOT / "config" / "telemetry" / "metrics.yaml"
-    deploy_repo: Path = BACKEND_ROOT.parent / "data" / "shoplite-deploy-repo"
+    # In a linked worktree this is the main checkout's copy, where the stack writes it.
+    deploy_repo: Path = Field(default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / DEPLOY_REPO_DIR)
 
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
@@ -100,8 +108,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _snapshots_stay_clear_of_answers(self) -> Self:
-        for protected in (*ANSWER_DIRS, FAULT_STATE_DIR):
-            if is_same_branch(self.snapshot_dir.resolve(), (BACKEND_ROOT.parent / protected).resolve()):
+        for protected, path in protected_paths(BACKEND_ROOT.parent, *ANSWER_DIRS, FAULT_STATE_DIR):
+            if is_same_branch(self.snapshot_dir.resolve(), path):
                 raise ValueError(SNAPSHOT_DIR_ERROR.format(protected=protected))
         return self
 

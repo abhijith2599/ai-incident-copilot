@@ -40,6 +40,9 @@ def test_clear_restores_default_url_and_recreates(world: World) -> None:
 
 
 def test_clear_finds_a_fault_injected_from_another_checkout(world: World) -> None:
-    world.compose.live[Service.ORDERS] = {"REDIS_URL": "redis://shoplite-redis-old:6379/0"}
+    world.compose.live[Service.ORDERS] = {
+        **world.compose.live[Service.ORDERS],
+        "REDIS_URL": "redis://shoplite-redis-old:6379/0",
+    }
     BadRedisUrl().clear(world.ctx)
     assert world.compose.recreated == [Service.ORDERS]

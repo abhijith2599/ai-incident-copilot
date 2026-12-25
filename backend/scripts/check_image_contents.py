@@ -22,7 +22,7 @@ from copilot.core.compose_files import (
     load_compose,
     resolve_source,
 )
-from copilot.core.paths import ANSWER_DIRS, FAULT_STATE_DIR, is_same_branch, path_parts
+from copilot.core.paths import ANSWER_DIRS, FAULT_STATE_DIR, is_same_branch, path_parts, protected_paths
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 PROTECTED = (*ANSWER_DIRS, FAULT_STATE_DIR)
@@ -68,7 +68,9 @@ def _additional_findings(options: dict[str, Any], base: Path, repo_root: Path) -
         if path is None:
             yield f"additional context {value} cannot be verified"
             continue
-        exposed = [name for name in PROTECTED if is_same_branch(path, (repo_root / name).resolve())]
+        exposed = [
+            name for name, full in protected_paths(repo_root, *PROTECTED) if is_same_branch(path, full)
+        ]
         if exposed:
             yield f"additional context {value} exposes {', '.join(exposed)}"
 
@@ -101,8 +103,8 @@ class Builds:
         if context is None:
             yield "build context cannot be verified"
             return
-        for protected in PROTECTED:
-            if _relative_parts(context, (self.repo_root / protected).resolve()) is not None:
+        for protected, path in protected_paths(self.repo_root, *PROTECTED):
+            if _relative_parts(context, path) is not None:
                 yield f"build context lies inside {protected}"
         if "dockerfile_inline" in options:
             yield "dockerfile_inline cannot be verified"

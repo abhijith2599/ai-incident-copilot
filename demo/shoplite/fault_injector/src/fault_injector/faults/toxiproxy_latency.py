@@ -1,4 +1,8 @@
-"""Slow answers on one network hop."""
+"""Slow answers on one network hop.
+
+The latency alert needs a route's median above 750 ms: variations 1 and 2 page, 3 (300 ms) and 4 (400 ms) do
+not page.
+"""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
