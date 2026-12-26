@@ -1,9 +1,11 @@
-"""Guard for service names that end up inside PromQL and LogQL."""
+"""Service names: which ones are databases, and a guard for those that end up in PromQL and LogQL."""
 
 import re
+from typing import Final
 
 from copilot.engine.telemetry.limits import SERVICE_NAME_PATTERN
 
+DATABASE_SERVICES: Final = frozenset({"shoplite-postgres", "shoplite-redis"})
 _SERVICE_NAME_RE = re.compile(SERVICE_NAME_PATTERN)
 
 

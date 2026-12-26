@@ -1,1 +1,1 @@
-"""Read-only MCP tools over metrics, logs and traces, with server-side policy."""
+"""Read-only telemetry tools for AI clients, served over MCP with server-side access control."""
