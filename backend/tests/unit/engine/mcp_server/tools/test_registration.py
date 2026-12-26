@@ -1,5 +1,6 @@
 """The tools on a real SDK server, with the access checks replaced by a fixed call."""
 
+import asyncio
 import json
 from dataclasses import dataclass, field
 from typing import Any
@@ -9,7 +10,7 @@ from mcp import Client
 from mcp.server.mcpserver import MCPServer
 
 from copilot.engine.mcp_server.contracts import CATALOGUE, Caller, Role, ToolArguments, ToolName
-from copilot.engine.mcp_server.tools import register_tools
+from copilot.engine.mcp_server.tools import MAX_CHARS, register_tools
 from copilot.engine.telemetry import TelemetryProvider
 from tests.unit.engine.mcp_server.tools.calling import CALLS, ask
 from tests.unit.engine.mcp_server.tools.stub_provider import SERVICES, StubProvider
@@ -44,14 +45,14 @@ def allowed(tool: ToolName, **arguments: Any) -> _Call:
     return _Call(tool, CATALOGUE[tool].model_validate({**CALLS[tool], **arguments}))
 
 
-def server_for(call: _Call | None, provider: TelemetryProvider) -> MCPServer[Any]:
+def server_for(call: _Call | None, provider: TelemetryProvider, timeout_s: float = 20) -> MCPServer[Any]:
     def call_of(_ctx: object) -> _Call:
         if call is None:
             raise RuntimeError("the request did not pass the access checks")
         return call
 
     server = MCPServer("test", log_level=None)
-    register_tools(server, call_of, _Resolver(provider))
+    register_tools(server, call_of, _Resolver(provider), timeout_s)
     return server
 
 
@@ -104,3 +105,22 @@ async def test_the_audit_log_learns_how_the_answer_ended() -> None:
     async with Client(server_for(call, StubProvider())) as client:
         await client.call_tool("error_rate", CALLS[ToolName.ERROR_RATE])
     assert call.report == _Report(unavailable=True)
+
+
+class _Hanging(StubProvider):
+    async def trace(self, trace_id: str) -> Any:
+        await asyncio.Event().wait()
+
+
+async def test_a_hanging_source_is_given_up() -> None:
+    call = allowed(ToolName.GET_TRACE)
+    async with Client(server_for(call, _Hanging(), timeout_s=0.05)) as client:
+        result = await client.call_tool("get_trace", CALLS[ToolName.GET_TRACE])
+    (block,) = result.content
+    assert block.type == "text"
+    assert json.loads(block.text)["reason"] == "source_unavailable"
+    assert call.report.unavailable
+
+
+def test_the_evidence_line_still_fits_into_the_limit() -> None:
+    assert MAX_CHARS + len("\nevidence_id: ev_" + "0" * 16) <= 6000

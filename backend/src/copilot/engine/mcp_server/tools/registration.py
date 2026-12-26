@@ -4,6 +4,7 @@ The access checks have already validated the arguments, so a tool runs on exactl
 on what the SDK parsed. The published parameters come from the same argument models.
 """
 
+import asyncio
 import inspect
 from collections.abc import Awaitable, Callable, Iterator
 from collections.abc import Set as AbstractSet
@@ -15,13 +16,19 @@ from mcp_types import ToolAnnotations
 from pydantic import Field
 from pydantic.fields import FieldInfo
 
+from copilot.core.logging import get_logger
 from copilot.engine.mcp_server.contracts import CATALOGUE, Caller, ProviderResolver, ToolArguments, ToolName
+from copilot.engine.mcp_server.tools.answer import Unavailable
 from copilot.engine.mcp_server.tools.catalogue import run_tool
 from copilot.engine.mcp_server.tools.descriptions import DESCRIPTIONS, PARAMETERS, UNAVAILABLE_NOTE
+from copilot.engine.telemetry.models import UnavailableReason
 
+# The server runs only a few calls at a time, so a data source that hangs must not keep its place.
+TIMEOUT_S: Final = 20.0
 _READ_ONLY: Final = ToolAnnotations(
     readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
 )
+log = get_logger(__name__)
 _RequestContext = ServerRequestContext[Any, Any]  # Any: the SDK's lifespan and request types
 
 
@@ -59,15 +66,22 @@ class AllowedCall(Protocol):
 CallSource = Callable[[_RequestContext], AllowedCall]
 
 
-def register_tools(server: MCPServer[Any], call_of: CallSource, resolver: ProviderResolver) -> None:
+def register_tools(
+    server: MCPServer[Any], call_of: CallSource, resolver: ProviderResolver, timeout_s: float = TIMEOUT_S
+) -> None:
     """Add every tool. `call_of` finds the checked call of a request and raises when there is none."""
 
     async def answer(ctx: _RequestContext, name: ToolName) -> str:
         call = call_of(ctx)
         if call.tool is not name:
             raise RuntimeError("the checked call is for another tool")
-        provider = await resolver.resolve(call.caller)
-        result = await run_tool(provider, name, call.arguments, call.services)
+        try:
+            async with asyncio.timeout(timeout_s):
+                provider = await resolver.resolve(call.caller)
+                result = await run_tool(provider, name, call.arguments, call.services)
+        except TimeoutError:
+            log.warning("tool_timed_out", tool=name.value)
+            result = Unavailable(reason=UnavailableReason.SOURCE_UNAVAILABLE)
         call.report.unavailable = result.status == "unavailable"
         call.report.truncated = result.truncated
         return result.to_json()
