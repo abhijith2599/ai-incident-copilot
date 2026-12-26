@@ -27,7 +27,10 @@ IncidentId = Annotated[str, StringConstraints(pattern=INCIDENT_ID_PATTERN)]
 
 
 def _to_utc(value: datetime) -> datetime:
-    return value.astimezone(UTC)
+    try:
+        return value.astimezone(UTC)
+    except OverflowError as exc:  # year 1 or 9999 with an offset; pydantic only reports ValueError
+        raise ValueError("date out of range") from exc
 
 
 def _truncate_message(value: str) -> str:
