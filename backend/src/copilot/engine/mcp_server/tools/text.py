@@ -19,14 +19,18 @@ _HIDDEN_CATEGORIES: Final = frozenset({"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"}
 # Invisible although Unicode files them under letters, marks or symbols.
 _BLANKS: Final = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0")
 _VARIATION_SELECTORS: Final = (range(0xFE00, 0xFE10), range(0xE0100, 0xE01F0), range(0x180B, 0x1810))
+# How much of a long text is looked at per character shown: enough even when most of it is invisible.
+_READ_PER_SHOWN: Final = 8
 _KEPT_IN_CODE: Final = frozenset("\n\t")
 
 
 def clean_line(text: str, limit: int = MAX_TEXT_CHARS) -> str:
     """`text` on one line, without invisible characters or secrets, cut to `limit` characters."""
-    spaced = _ANSI_RE.sub("", text).translate({ord("\n"): " ", ord("\r"): " ", ord("\t"): " "})
+    read = text[: limit * _READ_PER_SHOWN]
+    spaced = _ANSI_RE.sub("", read).translate({ord("\n"): " ", ord("\r"): " ", ord("\t"): " "})
     line = " ".join(scrub_text(_visible(spaced)).split())
-    return line if len(line) <= limit else line[: limit - len(TRUNCATION_MARK)] + TRUNCATION_MARK
+    is_whole = len(line) <= limit and len(read) == len(text)
+    return line if is_whole else line[: limit - len(TRUNCATION_MARK)] + TRUNCATION_MARK
 
 
 def clean_name(text: object) -> str:

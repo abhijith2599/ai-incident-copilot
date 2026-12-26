@@ -28,6 +28,7 @@ _ERROR: Final = "error"
 _DETAIL: Final = "detail"
 _UPSTREAM: Final = "upstream"
 _STATUS: Final = "status"
+_MAX_SHOWN: Final = 50  # more never fit, and preparing them takes time
 
 
 class LogLine(Part):
@@ -72,7 +73,7 @@ async def log_errors(
     total = len(found.items) if matched is None else matched
     visibility = Visibility.of(provider, services)
     ranked = _most_telling_first(found.items)
-    lines = [(record.ts, _line(record, visibility)) for record in ranked]
+    lines = [(record.ts, _line(record, visibility)) for record in ranked[:_MAX_SHOWN]]
 
     def build(shown: int) -> LogErrorsAnswer:
         return LogErrorsAnswer(
