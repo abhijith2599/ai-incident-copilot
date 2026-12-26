@@ -3,7 +3,15 @@ from datetime import UTC, datetime, timedelta, timezone
 import pytest
 from pydantic import ValidationError
 
-from copilot.engine.telemetry import LogQuery, LogRecord, MetricName, QueryResult, TimeWindow, TraceQuery
+from copilot.engine.telemetry import (
+    LogQuery,
+    LogRecord,
+    MetricName,
+    QueryResult,
+    TimeWindow,
+    TraceQuery,
+    UnavailableReason,
+)
 from copilot.engine.telemetry.limits import MAX_MESSAGE_CHARS
 
 T0 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
@@ -48,13 +56,13 @@ def test_trace_query_limit_capped() -> None:
 
 
 def test_unavailable_result_has_reason_and_no_items() -> None:
-    result = QueryResult[int].unavailable("no traces in source")
-    assert (result.status, result.items, result.reason) == ("unavailable", [], "no traces in source")
+    result = QueryResult[int].unavailable(UnavailableReason.NOT_FOUND)
+    assert (result.status, result.items, result.reason) == ("unavailable", [], "not_found")
 
 
 def test_ok_result_rejects_reason() -> None:
     with pytest.raises(ValidationError):
-        QueryResult[int](status="ok", reason="nope")
+        QueryResult[int](status="ok", reason=UnavailableReason.NOT_FOUND)
 
 
 def test_log_message_truncated_to_cap() -> None:

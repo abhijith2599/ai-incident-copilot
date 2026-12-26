@@ -25,7 +25,7 @@ import pyarrow.parquet as pq
 from copilot.engine.telemetry.limits import MAX_MESSAGE_CHARS, MAX_WINDOW
 from copilot.engine.telemetry.models import IncidentId, TimeWindow
 from copilot.engine.telemetry.snapshot.format import METRICS_SCHEMA, SnapshotHeader, SnapshotTables
-from copilot.engine.telemetry.snapshot.provider import DEFAULT_MEMORY_LIMIT
+from copilot.engine.telemetry.snapshot.store import DEFAULT_MEMORY_LIMIT
 
 TIME_COLUMN: Final = "time"
 _LABEL_KEY: Final = "rcaeval_metric"

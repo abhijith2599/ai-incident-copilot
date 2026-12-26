@@ -19,7 +19,7 @@ import yaml
 
 from copilot.core.config import BACKEND_ROOT, get_settings
 from copilot.engine.telemetry.external.rcaeval import convert_case
-from copilot.engine.telemetry.snapshot.provider import DEFAULT_MEMORY_LIMIT
+from copilot.engine.telemetry.snapshot.store import DEFAULT_MEMORY_LIMIT
 from copilot.engine.telemetry.snapshot.writer import write_snapshot
 
 DATASET: Final = "phamquiluan/RCAEval"

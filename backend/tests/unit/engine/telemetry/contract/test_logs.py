@@ -1,0 +1,118 @@
+import pytest
+
+from copilot.engine.telemetry import LogLevel, LogQuery, TelemetryProvider, UnavailableReason
+from tests.unit.engine.telemetry.contract.conftest import Serve
+from tests.unit.engine.telemetry.contract.scenario import FULL, HOSTILE, Scenario, at, log, window
+
+
+async def messages(provider: TelemetryProvider, service: str, query: LogQuery) -> list[str]:
+    result = await provider.search_logs(service, FULL, query)
+    assert result.status == "ok"
+    return [record.message for record in result.items]
+
+
+@pytest.mark.parametrize("text", HOSTILE)
+async def test_contains_is_literal(provider: TelemetryProvider, text: str) -> None:
+    assert text in await messages(provider, "orders", LogQuery(contains=text))
+    assert await messages(provider, "orders", LogQuery(contains=f"{text}~")) == []
+
+
+@pytest.mark.parametrize("text", [".*", ".", "|~", "(?i)", "[a-z]", "\\w", "$"])
+async def test_patterns_do_not_match_like_patterns(provider: TelemetryProvider, text: str) -> None:
+    found = await messages(provider, "orders", LogQuery(contains=text))
+    assert found == [message for message in HOSTILE if text in message]
+
+
+async def test_contains_ignores_case(provider: TelemetryProvider) -> None:
+    assert await messages(provider, "payments", LogQuery(contains="slow query")) == ["Slow QUERY"]
+    assert len(await messages(provider, "orders", LogQuery(contains="GRÖSSE"))) == 0
+    assert len(await messages(provider, "orders", LogQuery(contains="ünÏCODE"))) == 1
+
+
+async def test_contains_searches_the_exception_but_no_other_attribute(provider: TelemetryProvider) -> None:
+    assert len(await messages(provider, "payments", LogQuery(contains="ROUND_amount"))) == 2
+    assert await messages(provider, "payments", LogQuery(contains="orders")) == []
+
+
+async def test_level_and_contains_apply_together(provider: TelemetryProvider) -> None:
+    errors = LogQuery(min_level=LogLevel.ERROR, contains="asgi")
+    assert await messages(provider, "payments", errors) == ["ASGI\n"]
+
+
+@pytest.mark.parametrize(
+    ("minimum", "count"),
+    [(LogLevel.ERROR, 2), (LogLevel.WARN, 3), (LogLevel.INFO, 4), (LogLevel.DEBUG, 4)],
+)
+async def test_level_includes_everything_above_it(
+    provider: TelemetryProvider, minimum: LogLevel, count: int
+) -> None:
+    assert len(await messages(provider, "payments", LogQuery(min_level=minimum))) == count
+
+
+async def test_records_come_back_whole(provider: TelemetryProvider) -> None:
+    result = await provider.search_logs("payments", FULL, LogQuery(contains="unhandled"))
+    [record] = result.items
+    assert (record.ts, record.service, record.level) == (at(30), "payments", LogLevel.ERROR)
+    assert record.trace_id == "3" * 32
+    assert record.attributes["error"] == "KeyError"
+
+
+async def test_oldest_lines_come_first_and_the_cap_is_reported(provider: TelemetryProvider) -> None:
+    result = await provider.search_logs("gateway", FULL, LogQuery(limit=5))
+    assert ([r.message for r in result.items], result.truncated) == ([f"request {n}" for n in range(5)], True)
+    exact = await provider.search_logs("gateway", FULL, LogQuery(limit=12))
+    assert (len(exact.items), exact.truncated) == (12, False)
+
+
+async def test_window_is_half_open(provider: TelemetryProvider) -> None:
+    result = await provider.search_logs("gateway", window(10, 30), LogQuery())
+    assert [record.ts for record in result.items] == [at(10), at(20)]
+
+
+async def test_nothing_found_is_ok(provider: TelemetryProvider) -> None:
+    quiet = window(900, 1000)
+    result = await provider.search_logs("gateway", quiet, LogQuery())
+    assert (result.status, result.items, result.truncated, result.window) == ("ok", [], False, None)
+    [report] = (await provider.error_signatures("gateway", quiet)).items
+    assert (report.signatures, set(report.lines_by_level.values())) == ([], {0})
+
+
+async def test_service_whose_logs_nobody_collects_is_unavailable(provider: TelemetryProvider) -> None:
+    logs = await provider.search_logs("shoplite-redis", FULL, LogQuery())
+    signatures = await provider.error_signatures("shoplite-redis", FULL)
+    assert logs.reason is signatures.reason is UnavailableReason.NO_SUCH_SERIES
+
+
+async def test_lines_of_one_instant_have_a_fixed_order(serve: Serve) -> None:
+    provider = serve(Scenario(logs=[log(text, 1) for text in ("c", "a", "b")]))
+    assert await messages(provider, "gateway", LogQuery()) == ["a", "b", "c"]
+
+
+async def test_signatures_cover_every_line(provider: TelemetryProvider) -> None:
+    result = await provider.error_signatures("payments", FULL)
+    [report] = result.items
+    assert [(s.level, s.exception_type, s.occurrences, s.lines) for s in report.signatures] == [
+        (LogLevel.ERROR, "KeyError", 1, 2),
+        (LogLevel.WARN, None, 1, 1),
+    ]
+    assert report.signatures[1].upstream == "orders"
+    assert report.lines_by_level == {"DEBUG": 0, "INFO": 1, "WARN": 1, "ERROR": 2}
+    assert result.truncated is False
+
+
+async def test_signatures_are_not_limited_to_one_page_of_lines(serve: Serve) -> None:
+    logs = [log(f"failed {n}", n / 10, level=LogLevel.ERROR) for n in range(1200)]
+    result = await serve(Scenario(logs=logs)).error_signatures("gateway", FULL)
+    [signature] = result.items[0].signatures
+    assert (signature.occurrences, result.truncated) == (1200, False)
+
+
+async def test_process_starts(provider: TelemetryProvider) -> None:
+    assert (await provider.process_starts("payments", FULL)).items == [at(5)]
+    none = await provider.process_starts("gateway", FULL)
+    assert (none.status, none.items) == ("ok", [])
+
+
+async def test_process_starts_of_a_database_are_unknown(provider: TelemetryProvider) -> None:
+    result = await provider.process_starts("shoplite-redis", FULL)
+    assert result.reason is UnavailableReason.NO_SUCH_SERIES
