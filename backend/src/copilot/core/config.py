@@ -26,6 +26,7 @@ from copilot.core.paths import (
     ANSWER_DIRS,
     DEPLOY_REPO_DIR,
     FAULT_STATE_DIR,
+    MCP_KEY_DIR,
     is_same_branch,
     main_checkout,
     protected_paths,
@@ -88,6 +89,15 @@ class Settings(BaseSettings):
     metric_queries_file: Path = BACKEND_ROOT / "config" / "telemetry" / "metrics.yaml"
     # In a linked worktree this is the main checkout's copy, where the stack writes it.
     deploy_repo: Path = Field(default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / DEPLOY_REPO_DIR)
+
+    mcp_policy_file: Path = BACKEND_ROOT / "config" / "mcp" / "policy.yaml"
+    # The server reads the public key; only scripts/mint_token.py reads the private one.
+    mcp_public_key_file: Path = Field(
+        default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / MCP_KEY_DIR / "public.pem"
+    )
+    mcp_private_key_file: Path = Field(
+        default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / MCP_KEY_DIR / "private.pem"
+    )
 
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
