@@ -1,9 +1,10 @@
 """Fail when a snapshot reveals the injected fault or the ground truth.
 
 Usage: python scripts/check_snapshot_leakage.py [--ground-truth FILE] [PATH ...]
-A PATH is one snapshot or a directory of snapshots. With none it checks tests/fixtures/snapshots and the
-configured snapshot directory. `--ground-truth` also searches every file for that incident's hidden values;
-it is for the scorer's side only. Exit code 1 on findings or when nothing was checked.
+A PATH is one snapshot or a directory of snapshots. With none it checks tests/fixtures/snapshots, the recorded
+ones below it and the configured snapshot directory. `--ground-truth` also searches every file for that
+incident's hidden values; it is for the scorer's side only.
+Exit code 1 on findings or when nothing was checked.
 """
 
 import argparse
@@ -21,6 +22,7 @@ from copilot.engine.telemetry.snapshot.format import MANIFEST_NAME
 from copilot.engine.telemetry.snapshot.leakage import find_snapshot_leaks
 
 FIXTURES_DIR = BACKEND_ROOT / "tests" / "fixtures" / "snapshots"
+RECORDED_DIR = FIXTURES_DIR / "recorded"
 # Service names are observable in telemetry, so `root_cause_service` and action arguments are not searched.
 HIDDEN_FIELDS = ("fault_id", "root_cause", "expected_action")
 MIN_VALUE_CHARS = 4
@@ -86,13 +88,14 @@ def snapshot_dirs(root: Path) -> list[Path]:
     """Return `root` itself when it is a snapshot, else the snapshot directories inside it."""
     if (root / MANIFEST_NAME).is_file():
         return [root]
-    return sorted(child for child in root.iterdir() if child.is_dir() and child.name != "__pycache__")
+    children = (child for child in root.iterdir() if child.is_dir() and child.name != "__pycache__")
+    return sorted(child for child in children if child != RECORDED_DIR)
 
 
 def default_roots() -> list[Path]:
     """Return the committed fixtures and, when present, the configured snapshot directory."""
     configured = get_settings().snapshot_dir
-    return [FIXTURES_DIR, *([configured] if configured.is_dir() else [])]
+    return [FIXTURES_DIR, *(root for root in (RECORDED_DIR, configured) if root.is_dir())]
 
 
 def _parse(argv: list[str]) -> argparse.Namespace:

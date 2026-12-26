@@ -1,0 +1,160 @@
+from datetime import timedelta
+
+import pytest
+
+from fault_injector.constants import DecoyKind, Service
+from fault_injector.errors import InjectorError, RefusedError
+from fault_injector.ground_truth import read_ground_truth
+from fault_injector.recording.recorder import foreign_markers
+from fault_injector.recording.schedule import Case, plan_case
+from tests.unit.fakes import NOW
+from tests.unit.recording.conftest import Studio
+
+DEPLOY, REDIS, LATENCY = (
+    Case.parse(f"{fault}:1:3") for fault in ("bad_deploy", "bad_redis_url", "toxiproxy_latency")
+)
+
+
+@pytest.mark.parametrize("case", [DEPLOY, REDIS, LATENCY])
+def test_a_recording_places_the_planned_events(studio: Studio, case: Case) -> None:
+    assert studio.recorder.record(case, attempts=1)
+    (path,) = studio.world.records()
+    truth = read_ground_truth(path)
+    planned = plan_case(case)
+    assert [(d.kind, d.service) for d in truth.decoys] == [(d.kind, d.service) for d in planned]
+    offsets = [(decoy.at - truth.started_at).total_seconds() for decoy in truth.decoys]
+    assert all(abs(at - plan.offset_s) <= 5 for at, plan in zip(offsets, planned, strict=True))
+    assert [decoy.sha is not None for decoy in truth.decoys] == [d.kind is DecoyKind.RELEASE for d in planned]
+    assert truth.seed == case.seed
+    assert truth.cleared_at is not None
+    assert studio.exporter.exported == [path.stem]
+    assert studio.exporter.path(path.stem).is_dir()
+    studio.assert_clean()
+
+
+def test_a_finished_case_is_not_repeated(studio: Studio) -> None:
+    assert studio.recorder.record(LATENCY, attempts=1)
+    now = studio.now
+    assert studio.recorder.record(LATENCY, attempts=1)
+    assert studio.now == now
+    assert "already recorded" in studio.reports[-1]
+
+
+def test_waits_until_the_window_is_free_of_the_last_recovery(studio: Studio) -> None:
+    assert studio.recorder.record(LATENCY, attempts=1)
+    cleared_at = studio.now
+    assert studio.recorder.record(REDIS, attempts=1)
+    first = min(
+        d.at for path in studio.world.records() for d in read_ground_truth(path).decoys if d.at > cleared_at
+    )
+    # Records keep milliseconds.
+    assert first - cleared_at >= timedelta(minutes=20) - timedelta(milliseconds=1)
+    assert any("too recent" in report for report in studio.reports)
+
+
+@pytest.mark.parametrize("problem", ["silence", "load", "alert"])
+def test_does_not_start_while_the_shop_is_not_quiet(studio: Studio, problem: str) -> None:
+    if problem == "silence":
+        studio.telemetry.silence_s = 90
+    if problem == "alert":
+        studio.telemetry.noise = ["GatewayHighLatency"]
+    studio.has_load = problem != "load"
+    assert not studio.recorder.record(LATENCY, attempts=1)
+    assert "did not become quiet" in studio.reports[-1]
+    assert studio.world.compose.recreated == []
+    assert studio.now - NOW <= timedelta(minutes=91)
+
+
+def test_refuses_local_changes(studio: Studio) -> None:
+    studio.exporter.dirty = "the checkout has local changes"
+    with pytest.raises(RefusedError):
+        studio.recorder.record(LATENCY, attempts=3)
+    assert studio.world.compose.recreated == []
+
+
+def test_refuses_an_incident_it_did_not_open(studio: Studio) -> None:
+    studio.world.workspace.open_incidents.add("inc-20261225T160000Z-0a1b2c", studio.world.root / "x.json")
+    with pytest.raises(RefusedError):
+        studio.recorder.record(LATENCY, attempts=1)
+    assert studio.world.workspace.open_incidents.records()
+
+
+def test_an_alert_before_the_fault_ends_the_attempt(studio: Studio) -> None:
+    offset = -plan_case(LATENCY)[0].offset_s
+    original = studio.recorder.sleep
+
+    def sleep(seconds: float) -> None:
+        original(seconds)
+        if studio.now >= NOW + timedelta(seconds=offset):
+            studio.telemetry.noise = ["GatewayHighLatency"]
+
+    object.__setattr__(studio.recorder, "sleep", sleep)
+    assert not studio.recorder.record(LATENCY, attempts=1)
+    assert "active before the fault" in studio.reports[-1]
+    assert studio.unusable() == []
+    studio.assert_clean()
+
+
+def test_no_alert_discards_the_attempt(studio: Studio) -> None:
+    studio.telemetry.is_mute = True
+    assert not studio.recorder.record(DEPLOY, attempts=1)
+    assert "no alert fired" in studio.reports[-1]
+    assert studio.unusable() == []
+    studio.assert_clean()
+
+
+def test_a_failed_gate_discards_the_snapshot_and_tries_again(studio: Studio) -> None:
+    studio.exporter.errors = [InjectorError("no gateway request for 70 s")]
+    assert studio.recorder.record(REDIS, attempts=2)
+    first, second = studio.exporter.exported
+    assert not studio.exporter.path(first).exists()
+    assert [path.stem for path in studio.world.records()] == [second]
+
+
+@pytest.mark.parametrize("sleeps", range(1, 9))
+def test_an_interrupt_leaves_nothing_behind(studio: Studio, sleeps: int) -> None:
+    studio.interrupt_after = sleeps
+    try:
+        studio.recorder.record(DEPLOY, attempts=1)
+    except KeyboardInterrupt:
+        assert studio.unusable() == []
+    studio.assert_clean()
+
+
+def test_the_next_run_cleans_up_after_a_killed_one(studio: Studio, monkeypatch: pytest.MonkeyPatch) -> None:
+    studio.telemetry.is_mute = True
+    monkeypatch.setattr(type(studio.recorder), "recover", lambda self: None)
+    assert not studio.recorder.record(DEPLOY, attempts=1)
+    assert studio.world.workspace.open_incidents.records()
+    monkeypatch.undo()
+    monkeypatch.chdir(studio.world.root)
+    (killed,) = studio.world.records()
+    studio.telemetry.is_mute = False
+    assert studio.recorder.record(DEPLOY, attempts=1)
+    assert killed not in studio.world.records()
+    assert len(studio.world.records()) == 1
+    studio.assert_clean()
+
+
+def test_cleaning_up_is_repeated_on_a_busy_laptop(studio: Studio) -> None:
+    studio.telemetry.is_mute = True
+    original, failures = studio.world.stack.wait_until_healthy, [InjectorError("slow"), InjectorError("slow")]
+
+    def slow(timeout_s: float) -> None:
+        if studio.world.workspace.open_incidents.records() and failures:
+            raise failures.pop()
+        original(timeout_s)
+
+    studio.world.stack.wait_until_healthy = slow  # type: ignore[method-assign]
+    assert not studio.recorder.record(LATENCY, attempts=1)
+    assert failures == []
+    assert studio.unusable() == []
+    studio.assert_clean()
+
+
+def test_foreign_markers_leave_out_the_fault_itself() -> None:
+    assert "HALF_CENT" not in foreign_markers(DEPLOY)
+    assert "redis-upstream:16380" in foreign_markers(DEPLOY)
+    # Variations 2 and 3 share the wrong host.
+    assert "shoplite-redis-old" not in foreign_markers(Case.parse("bad_redis_url:2:1"))
+    assert Service.PAYMENTS not in foreign_markers(LATENCY)

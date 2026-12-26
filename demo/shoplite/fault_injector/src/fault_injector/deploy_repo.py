@@ -1,6 +1,7 @@
 """The release history of ShopLite: what the agent's git tools read, so it says nothing about faults."""
 
 import tarfile
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,6 +60,10 @@ class DeployRepo(GitRepo):
         lines = self.git("log", "--format=%H%x00%s", "main").splitlines()
         return [Commit(*line.split("\0", 1)) for line in lines]
 
+    def head(self) -> str:
+        """Return the newest commit id of `main`."""
+        return self.git("rev-parse", "main").strip()
+
     def last_release(self) -> Commit:
         """Return the newest commit that took over the ShopLite source."""
         return next(commit for commit in self.commits() if commit.subject.startswith(RELEASE_PREFIX))
@@ -88,11 +93,11 @@ class DeployRepo(GitRepo):
             self.git("--work-tree", str(staging), "add", "-A", "-f", str(staging), extra_env=env)
             return self.git("write-tree", extra_env=env).strip()
 
-    def commit_patch(self, patch: Path, message: str, at: datetime) -> str:
-        """Apply a patch to `main` and commit it; return the new commit id."""
+    def commit_patch(self, patch: Path, message: str, at: datetime, announce: Callable[[str], None]) -> str:
+        """Apply a patch to `main` and commit it; `announce` gets the id before `main` contains it."""
         self.git("reset", "-q", "--hard")
         self.git("apply", "--index", str(patch.resolve()))
-        return self._commit(message, at)
+        return self._commit(message, at, announce)
 
     def commit_file(self, name: str, content: str, message: str, at: datetime) -> str:
         """Replace one file on `main` and commit it; return the new commit id."""
@@ -101,26 +106,19 @@ class DeployRepo(GitRepo):
         self.git("add", "--", name)
         return self._commit(message, at)
 
-    def revert(self, sha: str, at: datetime) -> None:
-        """Commit the reverse of an earlier commit."""
+    def undo(self, sha: str, message: str, at: datetime, announce: Callable[[str], None]) -> str:
+        """Commit the reverse of an earlier commit, without git's own message, which would name it."""
         self.git("reset", "-q", "--hard")
-        self.git("revert", "--no-edit", sha, at=at)
+        self.git("revert", "--no-commit", sha)
+        return self._commit(message, at, announce)
 
-    def _commit(self, message: str, at: datetime) -> str:
-        self.git("commit", "-q", "-m", message, at=at)
-        return self.git("rev-parse", "main").strip()
-
-    def unreverted(self, messages: frozenset[str]) -> list[str]:
-        """Return the commits with one of these messages that `main` still contains, newest first."""
-        decided: set[str] = set()
-        found = []
-        for commit in self.commits():
-            original = commit.subject.removeprefix('Revert "').removesuffix('"')
-            if original in messages and original not in decided:
-                decided.add(original)
-                if commit.subject == original:
-                    found.append(commit.sha)
-        return found
+    def _commit(self, message: str, at: datetime, announce: Callable[[str], None] = lambda _sha: None) -> str:
+        tree = self.git("write-tree").strip()
+        sha = self.git("commit-tree", tree, "-p", "main", "-m", message, at=at).strip()
+        announce(sha)
+        self.git("update-ref", "refs/heads/main", sha)
+        self.git("reset", "-q", "--hard")
+        return sha
 
     def is_included(self, sha: str, later: str) -> bool:
         """True when the history of `later` contains `sha`."""

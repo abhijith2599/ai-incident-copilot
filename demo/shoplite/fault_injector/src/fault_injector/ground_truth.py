@@ -1,12 +1,13 @@
 """The answer to an incident. It exists in `evals/ground_truth/` only and is never mounted or exported."""
 
+from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerializer, ValidationError
 
-from fault_injector.constants import FaultId, Service
+from fault_injector.constants import DecoyKind, FaultId, Service
 from fault_injector.errors import InjectorError
 from fault_injector.incident import INCIDENT_ID_PATTERN, format_utc
 from fault_injector.paths import record_path
@@ -14,8 +15,19 @@ from fault_injector.paths import record_path
 UtcTime = Annotated[AwareDatetime, PlainSerializer(format_utc, return_type=str)]
 
 
+class Decoy(BaseModel):
+    """A harmless event that was placed around the fault on purpose."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    kind: DecoyKind
+    service: Service
+    at: UtcTime
+    sha: str | None = None
+
+
 class GroundTruth(BaseModel):
-    """Schema version 1."""
+    """Schema version 1. Records written before recordings existed lack the last three fields."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -30,6 +42,10 @@ class GroundTruth(BaseModel):
     params: dict[str, str | int]
     started_at: UtcTime
     cleared_at: UtcTime | None = None
+    seed: int | None = None
+    decoys: tuple[Decoy, ...] = ()
+    # False for a recording whose answer is public, such as the one CI uses.
+    counts_in_scores: bool = True
 
 
 def _dump(truth: GroundTruth) -> str:
@@ -56,13 +72,22 @@ def read_ground_truth(path: Path) -> GroundTruth:
         raise InjectorError(f"{path} is not a readable ground-truth record ({type(exc).__name__})") from exc
 
 
+def _replace(path: Path, truth: GroundTruth) -> None:
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(_dump(truth), encoding="utf-8", newline="\n")
+    temporary.replace(path)
+
+
+def add_decoys(path: Path, seed: int, decoys: Sequence[Decoy]) -> None:
+    """Record the harmless events of a recording and the seed that chose them."""
+    _replace(path, read_ground_truth(path).model_copy(update={"seed": seed, "decoys": tuple(decoys)}))
+
+
 def close(path: Path, cleared_at: datetime) -> GroundTruth:
     """Record when the recovery was confirmed; a record that is already closed keeps its time."""
     truth = read_ground_truth(path)
     if truth.cleared_at is not None:
         return truth
     closed = truth.model_copy(update={"cleared_at": cleared_at})
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(_dump(closed), encoding="utf-8", newline="\n")
-    temporary.replace(path)
+    _replace(path, closed)
     return closed

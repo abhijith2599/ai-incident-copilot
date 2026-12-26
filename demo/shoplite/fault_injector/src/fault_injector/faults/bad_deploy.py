@@ -1,12 +1,13 @@
 """A release that breaks a service."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Final
 
-from fault_injector.constants import FaultId, Service
-from fault_injector.deploy_repo import DeployRepo
+from fault_injector.constants import DecoyKind, FaultId, Service
+from fault_injector.deployer import Deployer
 from fault_injector.faults.base import FaultContext, InjectionResult
 
 PATCHES: Final = Path(__file__).parent / "patches"
@@ -14,13 +15,11 @@ PATCHES: Final = Path(__file__).parent / "patches"
 
 @dataclass(frozen=True)
 class DeployVariation:
-    """The change, and the ordinary releases of other services around it."""
+    """The service, what the patch breaks, and text that only the patch contains."""
 
     service: Service
-    message: str
     defect: str
-    shipped_before: Service | None = None
-    shipped_after: Service | None = None
+    markers: tuple[str, ...]
 
 
 # The error alert pages when more than 20 % of one route's requests fail. Under the baseline load:
@@ -29,38 +28,31 @@ class DeployVariation:
 # 2 does not page: checkout fails only for the three products that cost 100 or more with tax.
 VARIATIONS: Final[Mapping[int, DeployVariation]] = {
     1: DeployVariation(
-        Service.PAYMENTS,
-        "refactor rounding helper",
-        "round_amount has no case for a fraction below half a cent",
+        Service.PAYMENTS, "round_amount has no case for a fraction below half a cent", ("HALF_CENT",)
     ),
     2: DeployVariation(
         Service.PAYMENTS,
-        "share one decimal context for amounts",
         "round_amount allows four significant digits, so amounts of 100 or more fail",
-        shipped_before=Service.GATEWAY,
+        ("MONEY_CONTEXT",),
     ),
     3: DeployVariation(
         Service.ORDERS,
-        "simplify total calculation",
         "orders reads a field that the payments response does not have",
-        shipped_after=Service.INVENTORY,
+        ('payment["total"]',),
     ),
     4: DeployVariation(
         Service.INVENTORY,
-        "tidy stock parsing",
         "get_stock cannot parse the JSON text it reads from the cache",
-        shipped_after=Service.GATEWAY,
+        ("model_validate(cached)",),
     ),
 }
-MESSAGES: Final = frozenset(variation.message for variation in VARIATIONS.values())
 
 
-def active_changes(repo: DeployRepo) -> list[str]:
-    """Return the breaking commits that have not been reverted.
-
-    The commit subject identifies them, so the repo itself holds no hint about which change is the bad one.
-    """
-    return repo.unreverted(MESSAGES) if repo.exists() else []
+def commit_breaking_change(deployer: Deployer, variation: int, announce: Callable[[str], None]) -> str:
+    """Commit the patch of a variation; `announce` gets the commit id before the history contains it."""
+    patch = PATCHES / f"bad_deploy_v{variation}.patch"
+    message = deployer.next_message(VARIATIONS[variation].service)
+    return deployer.repo.commit_patch(patch, message, deployer.now(), announce)
 
 
 class BadDeploy:
@@ -68,18 +60,14 @@ class BadDeploy:
 
     fault_id = FaultId.BAD_DEPLOY
     variations = VARIATIONS
+    looks_like: DecoyKind | None = DecoyKind.RELEASE
 
     def inject(self, ctx: FaultContext, variation: int) -> InjectionResult:
         """Deploy the change. It takes effect when Docker starts the replacement container."""
         chosen = VARIATIONS[variation]
         previous = ctx.deployer.current(chosen.service)
-        if chosen.shipped_before is not None:
-            ctx.deployer.ship_change(chosen.shipped_before)
-        patch = PATCHES / f"bad_deploy_v{variation}.patch"
-        sha = ctx.deployer.repo.commit_patch(patch, chosen.message, ctx.now())
+        sha = commit_breaking_change(ctx.deployer, variation, announce=ctx.breaking.add)
         deployed = ctx.deployer.deploy(chosen.service, sha)
-        if chosen.shipped_after is not None:
-            ctx.deployer.ship_change(chosen.shipped_after)
         return InjectionResult(
             root_cause_service=chosen.service,
             root_cause=f"The latest release of {chosen.service} is broken: {chosen.defect}.",
@@ -93,22 +81,38 @@ class BadDeploy:
         )
 
     def clear(self, ctx: FaultContext) -> bool:
-        """Roll the broken service back, restore the others to their last deploy, then revert the commit.
+        """Undo the breaking commits with ordinary releases and restore every other service.
 
-        The revert comes last: until then the commit still marks the fault as active for a repeated `clear`.
+        A commit stays marked as breaking until the end, so `clear` can be repeated.
         """
         repo = ctx.deployer.repo
         if not repo.exists():
             return False
-        active = active_changes(repo)
+        active = ctx.breaking.active()
+        for sha, undone_by in active.items():
+            # A run killed before the commit was published left only the mark.
+            if repo.is_included(sha, repo.head()):
+                self._undo(ctx, sha, undone_by)
         for service in Service:
-            last = repo.last_deploy(service)
-            if last is None:
-                continue
-            if last.sha in active and last.previous_sha is not None:
-                ctx.deployer.deploy(service, last.previous_sha)
-            else:
+            if repo.last_deploy(service) is not None:
                 ctx.deployer.restore(service)
         for sha in active:
-            repo.revert(sha, ctx.now())
+            ctx.breaking.remove(sha)
         return bool(active)
+
+    def _undo(self, ctx: FaultContext, sha: str, undone_by: str | None) -> None:
+        """Reverse the commit and redeploy every service whose release contains it, the broken one first.
+
+        The other services never ran the broken code, but the diff of their next release would show it.
+        """
+        repo, message = ctx.deployer.repo, ctx.deployer.next_message(self._changed_service(ctx, sha))
+        if undone_by is None or not repo.is_included(undone_by, repo.head()):
+            undone_by = repo.undo(sha, message, ctx.now(), announce=partial(ctx.breaking.mark_undone, sha))
+        deploys = [last for service in Service if (last := repo.last_deploy(service)) is not None]
+        for last in sorted(deploys, key=lambda deploy: deploy.sha != sha):
+            if repo.is_included(sha, last.sha) and not repo.is_included(undone_by, last.sha):
+                ctx.deployer.deploy(last.service, repo.head())
+
+    def _changed_service(self, ctx: FaultContext, sha: str) -> Service:
+        (path,) = ctx.deployer.repo.git("diff", "--name-only", f"{sha}~1", sha).split()
+        return Service(Path(path).parent.name)

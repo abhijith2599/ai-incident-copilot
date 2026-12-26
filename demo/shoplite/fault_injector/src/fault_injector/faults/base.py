@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 
+from fault_injector.breaking import BreakingChanges
 from fault_injector.compose import ComposeRunner
-from fault_injector.constants import FaultId
+from fault_injector.constants import DecoyKind, FaultId
 from fault_injector.deployer import Deployer
 from fault_injector.runtime_env import RuntimeEnv
 from fault_injector.stack import Stack
@@ -22,6 +23,7 @@ class FaultContext:
     runtime_env: RuntimeEnv
     stack: Stack
     deployer: Deployer
+    breaking: BreakingChanges
     now: Callable[[], datetime]
 
 
@@ -36,6 +38,15 @@ class InjectionResult:
     started_at: datetime
 
 
+class Variation(Protocol):
+    """One way to cause a fault."""
+
+    @property
+    def markers(self) -> tuple[str, ...]:
+        """Texts that only this fault leaves in telemetry or diffs; they reveal leftovers."""
+        ...
+
+
 class Fault(Protocol):
     """A fault with numbered variations."""
 
@@ -45,8 +56,13 @@ class Fault(Protocol):
         ...
 
     @property
-    def variations(self) -> Mapping[int, object]:
+    def variations(self) -> Mapping[int, Variation]:
         """The variations by number."""
+        ...
+
+    @property
+    def looks_like(self) -> DecoyKind | None:
+        """The harmless event with the same outward signs, if the fault shows any."""
         ...
 
     def inject(self, ctx: FaultContext, variation: int) -> InjectionResult:

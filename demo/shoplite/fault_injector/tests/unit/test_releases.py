@@ -76,7 +76,14 @@ def test_release_of_the_faulty_service_is_refused(shop: World) -> None:
     assert main(["release", "orders"]) == 0
 
 
-@pytest.mark.parametrize("command", [["setup"], ["release", "orders"]])
+def test_restart_replaces_the_container_and_changes_nothing_else(shop: World) -> None:
+    before = (_state(shop), dict(shop.compose.live))
+    assert main(["restart", "orders"]) == 0
+    assert shop.compose.recreated == [Service.ORDERS]
+    assert (_state(shop), shop.compose.live) == before
+
+
+@pytest.mark.parametrize("command", [["setup"], ["release", "orders"], ["restart", "orders"]])
 def test_refused_while_another_run_holds_the_lock(shop: World, command: list[str]) -> None:
     with exclusive_lock(shop.workspace.lock):
         assert main(command) == 2
@@ -98,6 +105,7 @@ def test_release_history_never_hints_at_staged_failures(shop: World) -> None:
     texts = [path.read_text("utf-8", errors="replace") for path in files]
     hits = [found[0] for text in (log, tags, *names, *texts) for found in FORBIDDEN.finditer(text)]
     assert hits == []
+    assert not re.search(r"^\s+(Revert|release: (?!baseline))", log, re.MULTILINE)
     signed = [line for line in log.splitlines() if line.startswith(("Author:", "Commit:"))]
     people = {line.split(maxsplit=1)[1] for line in signed}
     assert people == {"shoplite-dev <dev@shoplite.example>"}

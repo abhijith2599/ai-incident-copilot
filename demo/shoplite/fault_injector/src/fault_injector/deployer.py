@@ -1,12 +1,13 @@
 """Building and rolling out ShopLite releases, the way a small team's pipeline would."""
 
+import random
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from fault_injector.changes import CHANGES
+from fault_injector.changes import CHANGES, MESSAGES
 from fault_injector.compose import DEPLOY_SETTINGS, MANAGED_SETTINGS, ComposeRunner
 from fault_injector.constants import Service
 from fault_injector.deploy_repo import DeployRecord, DeployRepo
@@ -25,6 +26,7 @@ class Deployer:
     compose: ComposeRunner
     runtime_env: RuntimeEnv
     now: Callable[[], datetime]
+    rng: random.Random = field(default_factory=random.Random)
 
     def current(self, service: Service) -> DeployRecord:
         """Return the last deploy of a service."""
@@ -59,15 +61,23 @@ class Deployer:
     def ship_change(self, service: Service) -> DeployRecord:
         """Commit and deploy the next ordinary change of a service."""
         self.current(service)
-        change = CHANGES[service]
+        return self.deploy(service, self.commit_change(service))
+
+    def commit_change(self, service: Service) -> str:
+        """Commit the next ordinary change of a service; return the commit id."""
+        change = self.rng.choice(CHANGES[service])
         text = (self.repo.path / change.file).read_text(encoding="utf-8")
-        sha = self.repo.commit_file(change.file, change.next_version(text), change.message, self.now())
-        return self.deploy(service, sha)
+        message = self.next_message(service)
+        return self.repo.commit_file(change.file, change.next_version(text), message, self.now())
+
+    def next_message(self, service: Service) -> str:
+        """Pick the message of the next commit, whatever the commit does."""
+        return self.rng.choice(MESSAGES).format(service=service)
 
     def set_up(self, source: Path) -> list[DeployRecord]:
         """Take over the ShopLite source and deploy it where it isn't running yet."""
         self.repo.sync(source, self.now())
-        release, head = self.repo.last_release().sha, self.repo.commits()[0].sha
+        release, head = self.repo.last_release().sha, self.repo.head()
         deployed = []
         # Dependencies first, so a caller is never newer than what it calls.
         for service in reversed(Service):
@@ -78,14 +88,18 @@ class Deployer:
                 self.restore(service)
         return deployed
 
+    def build(self, service: Service, sha: str, image: str) -> None:
+        """Build the image of one service from the files of a commit."""
+        with TemporaryDirectory() as folder:
+            context = Path(folder) / "context"
+            self.repo.export(sha, context)
+            self.compose.build_image(context, service, image)
+
     def _point_to(self, service: Service, sha: str) -> str:
         """Make sure the image exists, then select it for the next recreate."""
         image = f"shoplite-{service}:{sha[:SHORT_SHA]}"
         if not self.compose.has_image(image):
-            with TemporaryDirectory() as folder:
-                context = Path(folder) / "context"
-                self.repo.export(sha, context)
-                self.compose.build_image(context, service, image)
+            self.build(service, sha, image)
         self.runtime_env.set(f"SHOPLITE_{service.upper()}_IMAGE", image)
         self.runtime_env.set(f"SHOPLITE_{service.upper()}_RELEASE_SHA", sha)
         return image

@@ -12,6 +12,13 @@ class FaultId(StrEnum):
     BAD_DEPLOY = "bad_deploy"
 
 
+class DecoyKind(StrEnum):
+    """The harmless events placed around a fault. Written to ground truth only."""
+
+    RESTART = "restart"
+    RELEASE = "release"
+
+
 class Service(StrEnum):
     """The ShopLite services."""
 
@@ -29,6 +36,9 @@ SERVICE_URLS: Final = {
     Service.PAYMENTS: "http://127.0.0.1:8103",
     Service.INVENTORY: "http://127.0.0.1:8104",
 }
+PROMETHEUS_URL: Final = "http://127.0.0.1:9090"
+LOKI_URL: Final = "http://127.0.0.1:3100"
+ALERTMANAGER_URL: Final = "http://127.0.0.1:9093"
 
 COMPOSE_PROJECT: Final = "copilot"
 COMPOSE_FILE: Final = "infra/compose.yaml"
@@ -40,6 +50,10 @@ DEPLOY_REPO_DIR: Final = "data/shoplite-deploy-repo"
 RUNTIME_ENV_NAME: Final = "demo.env"
 LOCK_NAME: Final = "lock"
 OPEN_INCIDENTS_NAME: Final = "open"
+BREAKING_CHANGES_NAME: Final = "changes"
+RECOVERED_AT_NAME: Final = "recovered_at"
+RECORDINGS_NAME: Final = "recordings"
+SNAPSHOT_DIR: Final = "backend/snapshots"
 GROUND_TRUTH_DIR: Final = "evals/ground_truth"
 
 REDIS_URL: Final = "REDIS_URL"
