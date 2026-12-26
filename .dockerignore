@@ -6,6 +6,7 @@ backend/data/
 backend/snapshots/
 .git/
 **/.env
+**/*.pem
 **/.env.*
 !**/.env.example
 **/.venv/

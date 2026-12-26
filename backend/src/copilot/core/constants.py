@@ -39,6 +39,7 @@ SECRET_VALUE_PATTERN = re.compile(
     rf"|{_NOT_AFTER_WORD}gsk_[0-9A-Za-z]{{20,}}"
     rf"|{_NOT_AFTER_WORD}nvapi-[0-9A-Za-z_\-]{{20,}}"
     rf"|{_NOT_AFTER_WORD}sk-or-v1-[0-9a-f]{{64}}"
+    rf"|{_NOT_AFTER_WORD}eyJ[0-9A-Za-z_\-]{{10,}}\.[0-9A-Za-z_\-]+\.[0-9A-Za-z_\-]*"
     r"|(?i:bearer)\s+[A-Za-z0-9._~+/=\-]{16,}"
     r"|(?<=://)[^/\s:@]+:[^@\s/]+(?=@)"
 )

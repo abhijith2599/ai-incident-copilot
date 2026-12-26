@@ -20,6 +20,7 @@ from copilot.core.logging import (
 FAKE_GEMINI_KEY = "AIza" + "x" * 35
 FAKE_GOOGLE_AQ_KEY = "AQ." + "z" * 45
 FAKE_OPENROUTER_KEY = "sk-or-v1-" + "a" * 64
+FAKE_JWT = "eyJ" + "a" * 20 + ".eyJ" + "b" * 20 + "." + "c" * 20
 
 
 class Credentials(BaseModel):
@@ -81,7 +82,7 @@ def test_redact_keeps_ordinary_field_names(key: str) -> None:
     assert redact({key: 5}) == {key: 5}
 
 
-@pytest.mark.parametrize("secret", [FAKE_GEMINI_KEY, FAKE_GOOGLE_AQ_KEY, FAKE_OPENROUTER_KEY])
+@pytest.mark.parametrize("secret", [FAKE_GEMINI_KEY, FAKE_GOOGLE_AQ_KEY, FAKE_OPENROUTER_KEY, FAKE_JWT])
 def test_redact_masks_provider_keys_inside_text(secret: str) -> None:
     assert redact({"error": f"bad key {secret} sent"}) == {"error": f"bad key {REDACTED} sent"}
 
