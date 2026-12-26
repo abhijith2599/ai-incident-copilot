@@ -41,6 +41,15 @@ async def test_latency_is_shown_in_milliseconds() -> None:
     assert provider.asked["metric_range"][1] is MetricName.LATENCY_P95
 
 
+async def test_readings_carry_the_time_of_their_sample_not_of_a_bucket() -> None:
+    samples = [MetricPoint(ts=at(second), value=second) for second in (7, 22, 37)]
+    provider = StubProvider(metric_range=QueryResult.ok(samples))
+    shown = (await ask(provider, ToolName.ERROR_RATE))["series"]
+    assert provider.asked["metric_range"][3] is None
+    assert shown["max"] == {"value": 37, "at": "2026-12-01T10:00:37Z"}
+    assert shown["points"] == [["10:00:00", 22]]
+
+
 async def test_no_sample_in_the_window_is_unavailable() -> None:
     answer = await ask(StubProvider(metric_range=series([])), ToolName.ERROR_RATE)
     assert answer == {
