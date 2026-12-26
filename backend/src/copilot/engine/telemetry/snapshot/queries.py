@@ -71,12 +71,24 @@ WHERE touches AND started >= ? AND started < ?
 ORDER BY duration DESC, started, trace_id LIMIT ?
 """)
 
-# params: spans, trace ids
+# params: spans, trace ids, max spans per trace. Ordered like `analysis.traces.summarise`, so the bound
+# cuts the same spans.
 SPANS_OF_TRACES: Final = _over_spans("""
 SELECT trace_id, span_id, parent_span_id, service, operation, start, duration_ms, error, attributes
 FROM spans
 WHERE list_contains(?, trace_id)
+QUALIFY row_number() OVER (
+    PARTITION BY trace_id ORDER BY parent_span_id IS NOT NULL, start, span_id
+) <= ?
 ORDER BY trace_id
+""")
+
+# params: spans, trace ids
+SPAN_COUNTS: Final = _over_spans("""
+SELECT trace_id, service, count(DISTINCT span_id), bool_or(error)
+FROM spans
+WHERE list_contains(?, trace_id)
+GROUP BY trace_id, service
 """)
 
 # params: spans, start, end. The spans of every trace that started in the window, trace by trace. Only calls

@@ -1,5 +1,7 @@
 from collections.abc import Set as AbstractSet
 
+import pytest
+
 from copilot.engine.telemetry import ServiceEdge, Span
 from copilot.engine.telemetry.analysis.graph import ServiceGraph
 from tests.unit.engine.telemetry.analysis.builders import at, http_to, postgres_at, redis_at, span
@@ -82,6 +84,16 @@ def test_fault_proxy_never_shows() -> None:
         span("4", "3", "orders"),
     ]
     assert edges(trace, allowed=SERVICES | {"toxiproxy"}) == []
+
+
+@pytest.mark.parametrize("residents", [("orders", "payments"), ("orders", "shoplite-redis")])
+def test_lost_call_to_an_address_with_a_hidden_resident_is_hidden(residents: tuple[str, str]) -> None:
+    traces = [
+        [span("1"), span("2", "1", attributes=http_to("lb:80")), span("3", "2", name)] for name in residents
+    ]
+    lost = [span("1"), span("2", "1", attributes=http_to("lb:80"), error=True)]
+    found = edges(*traces, lost, allowed=frozenset({"gateway", "shoplite-redis"}))
+    assert [edge.callee for edge in found] == [name for name in residents if name == "shoplite-redis"]
 
 
 def test_lost_call_stays_unresolved_when_several_services_share_the_address() -> None:

@@ -29,6 +29,7 @@ from copilot.engine.telemetry.analysis.starts import find_process_starts
 from copilot.engine.telemetry.analysis.traces import NOISE_OPERATION_SUFFIXES, NOISE_STATEMENT, is_trimmed
 from copilot.engine.telemetry.evidence import CommitDiff, ErrorReport, ServiceEdge
 from copilot.engine.telemetry.limits import (
+    MAX_ANALYSED_SPANS,
     MAX_LOGS,
     MAX_POINTS,
     MAX_TRACES,
@@ -220,13 +221,12 @@ class SnapshotProvider:
         return QueryResult.ok([split_diff(diff, service, self._services)], diff.endswith(TRUNCATION_MARK))
 
     async def _summaries(self, trace_ids: list[str]) -> list[TraceSummary]:
-        return await self._store.read(
-            partial(rows.to_trace_summaries, trace_ids),
-            queries.SPANS_OF_TRACES,
-            self._file("spans"),
-            *_NOISE,
-            trace_ids,
-        )
+        """The traces that exist, in the order of `trace_ids`."""
+        scope = (self._file("spans"), *_NOISE, trace_ids)
+        totals = rows.to_trace_totals(await self._store.fetch(queries.SPAN_COUNTS, *scope))
+        reader = partial(rows.to_trace_summaries, totals)
+        found = await self._store.read(reader, queries.SPANS_OF_TRACES, *scope, MAX_ANALYSED_SPANS)
+        return [found[trace_id] for trace_id in trace_ids if trace_id in found]
 
     async def _require_lines(self, service: str) -> None:
         """Tell a silent service from one whose logs are not collected at all."""

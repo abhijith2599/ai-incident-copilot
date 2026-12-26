@@ -3,10 +3,11 @@
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
 from typing import Final
 
 from copilot.engine.telemetry.analysis.calls import calls_of, distinct, names_proxy, target_of
-from copilot.engine.telemetry.limits import MAX_SPANS_PER_TRACE
+from copilot.engine.telemetry.limits import MAX_ANALYSED_SPANS, MAX_SPANS_PER_TRACE
 from copilot.engine.telemetry.models import CallGap, FailingSpan, Span, TraceQuery, TraceSummary
 
 # Spans of the ASGI server's own messages and of the connection pool's cleanup: nothing happens in them.
@@ -21,29 +22,39 @@ def is_noise(span: Span) -> bool:
     return span.operation.endswith(NOISE_OPERATION_SUFFIXES) or statement.startswith(NOISE_STATEMENT)
 
 
-def summarise(spans: Iterable[Span]) -> TraceSummary | None:
+@dataclass(frozen=True, slots=True)
+class TraceTotals:
+    """What is true of a whole trace, noise left out, however many of its spans were read."""
+
+    spans_by_service: Mapping[str, int]
+    error: bool
+
+
+def summarise(spans: Iterable[Span], totals: TraceTotals | None = None) -> TraceSummary | None:
     """Summary of one trace; None when only noise is left.
 
     The earliest root span names the trace and gives its duration, or the earliest span when no root arrived.
-    Only the list of spans is capped: everything else describes the whole trace.
+    The first `MAX_ANALYSED_SPANS` spans are examined and fewer are returned. `totals` is needed when the
+    caller did not read them all.
     """
-    unique = list(distinct(span for span in spans if not is_noise(span)).values())
+    unique = sorted(distinct(span for span in spans if not is_noise(span)).values(), key=_root_first)
     if not unique:
         return None
-    kept = sorted(unique, key=_root_first)[:MAX_SPANS_PER_TRACE]
-    main = kept[0]
+    totals = totals or TraceTotals(Counter(s.service for s in unique), any(s.error for s in unique))
+    main = unique[0]
+    examined = _oldest_first(unique[:MAX_ANALYSED_SPANS])
     return TraceSummary(
         trace_id=main.trace_id,
         root_service=main.service,
         root_operation=main.operation,
-        start=unique[0].start,
+        start=examined[0].start,
         duration_ms=main.duration_ms,
-        error=any(span.error for span in unique),
-        span_count=len(unique),
-        spans_by_service=dict(sorted(Counter(span.service for span in unique).items())),
-        spans=sorted(kept, key=lambda span: (span.start, span.span_id)),
-        widest_gap=_widest_gap(unique),
-        error_origin=_error_origin(unique),
+        error=totals.error,
+        span_count=sum(totals.spans_by_service.values()),
+        spans_by_service=dict(sorted(totals.spans_by_service.items())),
+        spans=_oldest_first(unique[:MAX_SPANS_PER_TRACE]),
+        widest_gap=_widest_gap(examined),
+        error_origin=_error_origin(examined),
     )
 
 
@@ -73,6 +84,10 @@ def limit_to_services(trace: TraceSummary, allowed: AbstractSet[str]) -> TraceSu
     return limited.model_copy(update={"spans_by_service": counts, "span_count": sum(counts.values())})
 
 
+def _oldest_first(spans: Iterable[Span]) -> list[Span]:
+    return sorted(spans, key=lambda span: (span.start, span.span_id))
+
+
 def _root_first(span: Span) -> tuple[bool, object, str]:
     return span.parent_span_id is not None, span.start, span.span_id
 
@@ -91,15 +106,23 @@ def _error_origin(spans: Sequence[Span]) -> FailingSpan | None:
     failing = [span for span in spans if span.error and not names_proxy(span.service)]
     if not failing:
         return None
-    by_id = {span.span_id: span for span in spans}
-    deepest = max(failing, key=lambda span: _depth(span, by_id))
+    depths = _depths(spans)
+    deepest = max(failing, key=lambda span: depths[span.span_id])
     return FailingSpan(service=deepest.service, operation=deepest.operation, target=target_of(deepest))
 
 
-def _depth(span: Span, by_id: Mapping[str, Span]) -> int:
-    seen: set[str] = set()  # broken instrumentation can produce a parent cycle
-    current: Span | None = span
-    while current is not None and current.span_id not in seen:
-        seen.add(current.span_id)
-        current = by_id.get(current.parent_span_id or "")
-    return len(seen)
+def _depths(spans: Iterable[Span]) -> dict[str, int]:
+    """How many known ancestors each span has. Every span is visited once, even in a chain of all of them."""
+    parents = {span.span_id: span.parent_span_id for span in spans}
+    depths: dict[str, int] = {}
+    for start in parents:
+        path: dict[str, None] = {}  # ordered; broken instrumentation can close it into a circle
+        current: str | None = start
+        while current in parents and current not in depths and current not in path:
+            path[current] = None
+            current = parents[current]
+        depth = depths.get(current or "", 0)
+        for span_id in reversed(path):
+            depth += 1
+            depths[span_id] = depth
+    return depths

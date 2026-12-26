@@ -1,6 +1,9 @@
+import time
+
 import pytest
 
 from copilot.engine.telemetry import TelemetryProvider, TraceQuery, UnavailableReason
+from copilot.engine.telemetry.limits import MAX_SPANS_PER_TRACE
 from tests.unit.engine.telemetry.contract.conftest import Serve
 from tests.unit.engine.telemetry.contract.scenario import (
     FULL,
@@ -11,6 +14,8 @@ from tests.unit.engine.telemetry.contract.scenario import (
     trace,
     window,
 )
+
+HUGE = 50_000
 
 
 async def found(provider: TelemetryProvider, query: TraceQuery, service: str = "gateway") -> list[str]:
@@ -94,3 +99,26 @@ async def test_graph_is_limited_to_the_given_services(serve: Serve) -> None:
     assert (await provider.service_graph(FULL, frozenset({"gateway"}))).items == []
     only_orders = await provider.service_graph(FULL, frozenset({"orders"}))
     assert [edge.target for edge in only_orders.items] == ["redis-upstream:16379"]
+
+
+@pytest.mark.parametrize("is_chain", [True, False])
+async def test_huge_trace_is_answered_with_true_counts(serve: Serve, is_chain: bool) -> None:
+    root = trace("1", 0, 100)[0]
+    spans = [
+        root.model_copy(
+            update={
+                "span_id": f"{n:016x}",
+                "parent_span_id": f"{n - 1 if is_chain else 0:016x}" if n else None,
+                "start": at(n / 1000),
+                "error": n == HUGE - 1,
+            }
+        )
+        for n in range(HUGE)
+    ]
+    provider = serve(Scenario(spans=spans))
+    started = time.perf_counter()
+    result = await provider.trace("1" * 32)
+    assert time.perf_counter() - started < 20
+    [summary] = result.items
+    assert (summary.span_count, len(summary.spans), summary.error) == (HUGE, MAX_SPANS_PER_TRACE, True)
+    assert (summary.spans_by_service, result.truncated) == ({"gateway": HUGE}, True)

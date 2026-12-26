@@ -1,14 +1,14 @@
 """Turn DuckDB result rows into telemetry models."""
 
 import json
-from collections import Counter
-from collections.abc import Iterable, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from itertools import groupby
 from operator import itemgetter
 from typing import Any
 
-from copilot.engine.telemetry.analysis.traces import summarise
+from copilot.engine.telemetry.analysis.traces import TraceTotals, summarise
 from copilot.engine.telemetry.levels import LEVEL_ALIASES, levels_from, to_level
 from copilot.engine.telemetry.models import LogLevel, LogRecord, MetricPoint, Span, TraceSummary
 
@@ -70,9 +70,23 @@ def to_span(row: Row) -> Span:
     )
 
 
-def to_trace_summaries(trace_ids: Sequence[str], span_rows: Iterable[Row]) -> list[TraceSummary]:
-    """Group span rows, sorted by trace, into summaries in `trace_ids` order."""
-    found: dict[str, TraceSummary | None] = {}
-    for trace_id, group in groupby(span_rows, key=itemgetter(0)):
-        found[trace_id] = summarise(map(to_span, group))
-    return [trace for trace_id in trace_ids if (trace := found.get(trace_id))]
+def to_trace_totals(found: Iterable[Row]) -> dict[str, TraceTotals]:
+    """Collect `(trace id, service, spans, has errors)` rows by trace."""
+    by_trace: dict[str, list[Row]] = defaultdict(list)
+    for row in found:
+        by_trace[row[0]].append(row)
+    return {
+        trace_id: TraceTotals({row[1]: row[2] for row in group}, any(row[3] for row in group))
+        for trace_id, group in by_trace.items()
+    }
+
+
+def to_trace_summaries(
+    totals: Mapping[str, TraceTotals], span_rows: Iterable[Row]
+) -> dict[str, TraceSummary]:
+    """Group span rows, sorted by trace, into summaries by trace id."""
+    found = {
+        trace_id: summarise(map(to_span, group), totals[trace_id])
+        for trace_id, group in groupby(span_rows, key=itemgetter(0))
+    }
+    return {trace_id: trace for trace_id, trace in found.items() if trace is not None}

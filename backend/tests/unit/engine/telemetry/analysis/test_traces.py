@@ -1,3 +1,4 @@
+import time
 from typing import Any
 
 import pytest
@@ -98,3 +99,25 @@ def test_capped_trace_does_not_leak_the_number_of_hidden_spans(monkeypatch: pyte
 def test_spans_that_share_an_id_give_the_same_summary_in_any_order() -> None:
     spans = [span("1", ms=5), span("1", ms=9), span("2", "1", "orders", ms=3)]
     assert summary(*spans) == summary(*spans[::-1])
+
+
+HUGE = 50_000
+
+
+@pytest.mark.parametrize("is_chain", [True, False])
+def test_huge_trace_is_summarised_in_linear_time(is_chain: bool) -> None:
+    spans = [span("0", ms=9)]
+    spans += [span(f"{n}", f"{n - 1 if is_chain else 0}", start=at(n), error=True) for n in range(1, HUGE)]
+    started = time.perf_counter()
+    trace = summary(*spans)
+    assert time.perf_counter() - started < 5
+    assert (trace.span_count, trace.duration_ms, trace.error) == (HUGE, 9, True)
+    assert is_trimmed(trace)
+
+
+def test_depth_of_a_long_chain_is_found_without_quadratic_work() -> None:
+    chain = [span(f"{n}", f"{n - 1}") for n in range(HUGE)]
+    started = time.perf_counter()
+    depths = traces._depths(chain)
+    assert time.perf_counter() - started < 1
+    assert depths[f"{HUGE - 1}"] == HUGE

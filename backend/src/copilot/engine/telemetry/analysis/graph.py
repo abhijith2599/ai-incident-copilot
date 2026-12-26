@@ -43,7 +43,9 @@ class ServiceGraph:
             # A call that died on the way has no callee span; other calls to the address tell who lives there.
             residents = callees[call.target]
             callee = call.callee or (min(residents) if len(residents) == 1 else None)
-            if call.caller in allowed and _is_visible(callee, call.target, allowed, hidden):
+            # A lost call to a shared address may have been meant for a hidden service.
+            is_safe = callee is not None or residents <= allowed
+            if call.caller in allowed and is_safe and _is_visible(callee, call.target, allowed, hidden):
                 groups[call.caller, callee, call.target].append(call)
         return [
             _edge(key, groups[key]) for key in sorted(groups, key=lambda key: [part or "" for part in key])
