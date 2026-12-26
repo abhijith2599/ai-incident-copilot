@@ -19,6 +19,13 @@ class DecoyKind(StrEnum):
     RELEASE = "release"
 
 
+class Symptom(StrEnum):
+    """What the gateway alerts are about; the `symptom` label of infra/prometheus/rules."""
+
+    LATENCY = "latency"
+    ERROR_RATE = "error_rate"
+
+
 class Service(StrEnum):
     """The ShopLite services."""
 

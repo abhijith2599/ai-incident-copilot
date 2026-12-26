@@ -1,10 +1,12 @@
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from fault_injector.recording import exporter
 from fault_injector.recording.exporter import Exporter
+from fault_injector.recording.journal import Recording
 from tests.unit.fakes import NOW
 
 
@@ -21,7 +23,7 @@ def test_scripts_get_the_agreed_options(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr("shutil.which", lambda name: name)
     subject = Exporter(tmp_path)
     subject.export("inc-1", NOW)
-    subject.check("inc-1", tmp_path / "answer.json", ["HALF_CENT"])
+    subject.check(Recording(incident_id="inc-1", root=tmp_path), "latency", ["HALF_CENT"])
     export, leaks, gates = (" ".join(call) for call in calls)
     for option in (
         "--window-minutes 15",
@@ -31,10 +33,16 @@ def test_scripts_get_the_agreed_options(tmp_path: Path, monkeypatch: pytest.Monk
     ):
         assert option in export
     assert "check_snapshot_leakage.py --ground-truth" in leaks
-    assert "check_recording.py --foreign HALF_CENT --ground-truth" in gates
+    assert "check_recording.py --symptom latency --foreign HALF_CENT --ground-truth" in gates
 
 
-@pytest.mark.parametrize(("answer", "is_dirty"), [("aac67e9\n", False), ("aac67e9-dirty\n", True)])
+@pytest.mark.parametrize(("answer", "is_dirty"), [("", False), (" M README.md\n?? new.py\n", True)])
 def test_dirty_checkout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, answer: str, is_dirty: bool) -> None:
     monkeypatch.setattr(exporter, "run", lambda *_args: answer)
-    assert (Exporter(tmp_path).dirty_reason() is not None) == is_dirty
+    assert (Exporter(tmp_path).refusal() is not None) == is_dirty
+
+
+def test_a_full_disk_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(exporter, "run", lambda *_args: "")
+    monkeypatch.setattr("shutil.disk_usage", lambda _path: SimpleNamespace(free=4 * 1024**3))
+    assert "4.0 GB" in str(Exporter(tmp_path).refusal())

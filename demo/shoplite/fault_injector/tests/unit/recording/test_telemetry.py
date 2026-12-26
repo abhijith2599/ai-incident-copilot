@@ -38,9 +38,14 @@ def test_longest_silence(seconds: range, expected: float) -> None:
 @respx.mock
 def test_first_alert_that_started_after_the_fault() -> None:
     starts = ["2026-12-26T17:59:00Z", "2026-12-26T18:03:00.040Z", "2026-12-26T18:02:00.040Z"]
-    respx.get(ALERTS).mock(return_value=httpx.Response(200, json=[{"startsAt": start} for start in starts]))
+    symptoms = ["latency", "error_rate", "latency"]
+    alerts = [
+        {"startsAt": start, "labels": {"symptom": symptom}}
+        for start, symptom in zip(starts, symptoms, strict=True)
+    ]
+    respx.get(ALERTS).mock(return_value=httpx.Response(200, json=alerts))
     found = Telemetry().alert_firing_since(START)
-    assert found == START + timedelta(minutes=2, microseconds=40_000)
+    assert found == (START + timedelta(minutes=2, microseconds=40_000), "latency")
     assert Telemetry().alert_firing_since(END) is None
 
 

@@ -193,9 +193,10 @@ def clear(workspace: Workspace, ctx: FaultContext) -> ClearResult:
     Raises:
         InjectorError: a fault could not be undone, or the stack did not recover; every incident stays open.
     """
+    was_open = bool(workspace.open_incidents.records())
     active = _clear_faults(ctx)
     _verify_recovery(ctx)
-    if active:
+    if active or was_open:
         workspace.recovered_at.write_text(format_utc(ctx.now()), encoding="utf-8")
     return _close_incidents(workspace, ctx, active)
 

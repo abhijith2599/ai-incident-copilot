@@ -6,7 +6,7 @@ from functools import partial
 from pathlib import Path
 from typing import Final
 
-from fault_injector.constants import DecoyKind, FaultId, Service
+from fault_injector.constants import DecoyKind, FaultId, Service, Symptom
 from fault_injector.deployer import Deployer
 from fault_injector.faults.base import FaultContext, InjectionResult
 
@@ -20,6 +20,8 @@ class DeployVariation:
     service: Service
     defect: str
     markers: tuple[str, ...]
+    pages: bool = True
+    symptom: Symptom = Symptom.ERROR_RATE
 
 
 # The error alert pages when more than 20 % of one route's requests fail. Under the baseline load:
@@ -34,6 +36,7 @@ VARIATIONS: Final[Mapping[int, DeployVariation]] = {
         Service.PAYMENTS,
         "round_amount allows four significant digits, so amounts of 100 or more fail",
         ("MONEY_CONTEXT",),
+        pages=False,
     ),
     3: DeployVariation(
         Service.ORDERS,

@@ -1,7 +1,7 @@
 """The release history of ShopLite: what the agent's git tools read, so it says nothing about faults."""
 
 import tarfile
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -99,11 +99,12 @@ class DeployRepo(GitRepo):
         self.git("apply", "--index", str(patch.resolve()))
         return self._commit(message, at, announce)
 
-    def commit_file(self, name: str, content: str, message: str, at: datetime) -> str:
-        """Replace one file on `main` and commit it; return the new commit id."""
+    def commit_files(self, contents: Mapping[str, str], message: str, at: datetime) -> str:
+        """Replace some files on `main` and commit them; return the new commit id."""
         self.git("reset", "-q", "--hard")
-        (self.path / name).write_text(content, encoding="utf-8", newline="\n")
-        self.git("add", "--", name)
+        for name, content in contents.items():
+            (self.path / name).write_text(content, encoding="utf-8", newline="\n")
+        self.git("add", "--", *contents)
         return self._commit(message, at)
 
     def undo(self, sha: str, message: str, at: datetime, announce: Callable[[str], None]) -> str:

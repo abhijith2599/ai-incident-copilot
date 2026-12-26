@@ -132,6 +132,13 @@ def test_clear_closes_the_incident_and_can_be_repeated(world: World) -> None:
     assert world.stack.readiness_problems() == []
 
 
+def test_clear_notes_the_recovery_even_when_the_fault_was_already_gone(world: World) -> None:
+    assert main(LATENCY) == 0
+    world.toxiproxy.toxics.clear()
+    assert main(["clear"]) == 0
+    assert world.workspace.recovered_at.read_text("utf-8") == "2026-12-25T16:42:07.123Z"
+
+
 def test_clear_without_open_incident_is_noop_exit_0(world: World) -> None:
     assert main(["clear"]) == 0
     assert world.compose.recreated == []

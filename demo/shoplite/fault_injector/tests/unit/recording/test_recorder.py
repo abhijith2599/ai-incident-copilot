@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -5,6 +6,7 @@ import pytest
 from fault_injector.constants import DecoyKind, Service
 from fault_injector.errors import InjectorError, RefusedError
 from fault_injector.ground_truth import read_ground_truth
+from fault_injector.recording.journal import Journal
 from fault_injector.recording.recorder import foreign_markers
 from fault_injector.recording.schedule import Case, plan_case
 from tests.unit.fakes import NOW
@@ -84,19 +86,65 @@ def test_refuses_an_incident_it_did_not_open(studio: Studio) -> None:
 
 
 def test_an_alert_before_the_fault_ends_the_attempt(studio: Studio) -> None:
-    offset = -plan_case(LATENCY)[0].offset_s
-    original = studio.recorder.host.sleep
-
-    def sleep(seconds: float) -> None:
-        original(seconds)
-        if studio.now >= NOW + timedelta(seconds=offset):
-            studio.telemetry.noise = ["GatewayHighLatency"]
-
-    studio.recorder.host.sleep = sleep  # type: ignore[method-assign]
+    studio.telemetry.pending = ["GatewayHighLatency"]
     assert not studio.recorder.record(LATENCY, attempts=1)
     assert "active before the fault" in studio.reports[-1]
+    assert studio.world.toxiproxy.resets <= 1
     assert studio.unusable() == []
     studio.assert_clean()
+
+
+def test_an_alert_about_something_else_discards_the_attempt(studio: Studio) -> None:
+    studio.telemetry.symptom = "latency"
+    assert not studio.recorder.record(REDIS, attempts=1)
+    assert "reports latency" in studio.reports[-1]
+    assert studio.unusable() == []
+    studio.assert_clean()
+
+
+@pytest.mark.parametrize("error", [PermissionError("file is locked"), ValueError("surprise")])
+def test_any_error_is_a_failed_attempt_and_the_run_goes_on(studio: Studio, error: Exception) -> None:
+    studio.exporter.export_errors = [error]
+    assert not studio.recorder.record(LATENCY, attempts=1)
+    assert type(error).__name__ in studio.reports[-1]
+    assert studio.unusable() == []
+    studio.assert_clean()
+    assert studio.recorder.record(REDIS, attempts=1)
+
+
+def test_an_interrupt_after_the_last_step_keeps_the_recording(
+    studio: Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def interrupted(_journal: Journal) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(Journal, "stop", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        studio.recorder.record(LATENCY, attempts=1)
+    monkeypatch.undo()
+    assert studio.recorder.record(LATENCY, attempts=1)
+    assert "already recorded" in studio.reports[-1]
+    studio.recorder.recover()
+    (path,) = studio.world.records()
+    assert studio.exporter.path(path.stem).is_dir()
+
+
+@pytest.mark.parametrize("missing", ["snapshot", "answer"])
+def test_a_finished_case_without_its_files_is_recorded_again(studio: Studio, missing: str) -> None:
+    assert studio.recorder.record(LATENCY, attempts=1)
+    (path,) = studio.world.records()
+    if missing == "answer":
+        path.unlink()
+    else:
+        studio.exporter.path(path.stem).rmdir()
+    assert studio.recorder.record(LATENCY, attempts=1)
+    assert len(studio.exporter.exported) == 2
+
+
+def test_a_public_recording_never_counts_in_scores(studio: Studio) -> None:
+    assert replace(studio.recorder, is_public=True).record(LATENCY, attempts=1)
+    (path,) = studio.world.records()
+    assert not read_ground_truth(path).counts_in_scores
 
 
 def test_a_busy_host_discards_the_attempt(studio: Studio) -> None:
@@ -124,7 +172,7 @@ def test_a_failed_gate_discards_the_snapshot_and_tries_again(studio: Studio) -> 
     assert [path.stem for path in studio.world.records()] == [second]
 
 
-@pytest.mark.parametrize("sleeps", [1, 20, 33, 40, 60, 71])
+@pytest.mark.parametrize("sleeps", [1, 2, 4, 6, 8, 12, 20, 40])
 def test_an_interrupt_leaves_nothing_behind(studio: Studio, sleeps: int) -> None:
     studio.interrupt_after = sleeps
     try:
@@ -136,7 +184,7 @@ def test_an_interrupt_leaves_nothing_behind(studio: Studio, sleeps: int) -> None
 
 def test_the_next_run_cleans_up_after_a_killed_one(studio: Studio, monkeypatch: pytest.MonkeyPatch) -> None:
     studio.telemetry.is_mute = True
-    monkeypatch.setattr(type(studio.recorder), "recover", lambda self: None)
+    monkeypatch.setattr(type(studio.recorder), "recover", lambda _recorder: None)
     assert not studio.recorder.record(DEPLOY, attempts=1)
     assert studio.world.workspace.open_incidents.records()
     monkeypatch.undo()

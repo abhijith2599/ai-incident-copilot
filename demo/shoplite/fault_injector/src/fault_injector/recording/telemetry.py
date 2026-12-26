@@ -58,12 +58,15 @@ class Telemetry:
         result = self._get(f"{PROMETHEUS_URL}/api/v1/query", params)["data"]["result"]
         return sorted(series["metric"]["alertname"] for series in result)
 
-    def alert_firing_since(self, moment: datetime) -> datetime | None:
-        """Return the start of the first gateway alert that began at or after `moment` and still fires."""
+    def alert_firing_since(self, moment: datetime) -> tuple[datetime, str] | None:
+        """Return start and symptom of the first active gateway alert that began at `moment` or later."""
         params = {"active": "true", "filter": 'service="gateway"'}
         alerts = self._get(f"{ALERTMANAGER_URL}/api/v2/alerts", params)
-        starts = [datetime.fromisoformat(alert["startsAt"]).astimezone(UTC) for alert in alerts]
-        return min((start for start in starts if start >= moment), default=None)
+        found = [
+            (datetime.fromisoformat(alert["startsAt"]).astimezone(UTC), str(alert["labels"]["symptom"]))
+            for alert in alerts
+        ]
+        return min((alert for alert in found if alert[0] >= moment), default=None)
 
     def _get(self, url: str, params: Mapping[str, str]) -> Any:  # untyped JSON
         try:

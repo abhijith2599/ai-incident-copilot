@@ -49,28 +49,36 @@ word about faults. The same ShopLite source gives the same baseline commit on ev
 - Each release builds an image tagged with its commit. Delete old ones with `docker image rm`.
 
 ## Recording snapshots
-`record` takes any number of cases and runs unattended:
+`record` takes any number of cases and runs unattended. It holds a keep-awake request, so the laptop does not sleep.
 
-1. It checks that the checkout is clean, no incident is open and Locust runs.
-2. It waits for 20 quiet minutes: steady traffic, no alert, no start of a service, no recovery, and
-   a checkout p95 of at most 144 ms, twice that of an idle laptop.
+1. It checks that the checkout is clean, 5 GB of disk are free and no incident is open. A variation that does not page is
+   refused.
+2. It waits for 20 quiet minutes: steady traffic, no alert, no start of a service, no recovery, and a checkout p95 of at
+   most 144 ms, twice that of an idle laptop.
 3. It runs the harmless events and the fault, waits for the alert, exports 15 minutes before to 5 after it, and clears.
-   A mean host CPU above 50 % ends the attempt. The answer file keeps the load and the p95.
+   The wrong alert or a busy host ends the attempt: more than 50 % CPU on average, 75 % over any 90 s, or 60 % from the
+   fault to the alert. The answer file keeps the load and the p95.
 4. It checks the snapshot (`backend/scripts/check_recording.py`): all sources complete, no pause in the traffic above 60 s,
-   every harmless event inside the window and nothing else, no trace of another fault. A snapshot that fails is deleted
-   and recorded again (`--attempts`, default 2).
+   the expected alert, every harmless event inside the window and nothing else, no trace of another fault.
+
+An attempt that fails in any way is cleared, deleted and repeated (`--attempts`, default 2). `--public` marks recordings
+whose answers anybody can read, so that they never count in scores.
 
 **Harmless events.** Every snapshot shows two releases and two restarts without a release, whatever the fault is. A bad
-deploy is one of the two releases, a bad Redis URL one of the two restarts, and slowness neither. The seed decides
-services, order and times (10 min before to 4.5 min after the fault, at least 60 s apart, on both sides of it). After a
-bad deploy, the broken service gets no harmless release: it would contain the defect too. The answer file lists the events
-and the seed.
+deploy is one of the two releases, a bad Redis URL one of the two restarts, and slowness starts together with a harmless
+one. The four events are 20 to 25 s apart and the fault is equally often the first, second, third or last. The seed
+decides the order, the gaps and the services; the answer file lists the events and the seed.
+
+`tests/unit/recording/test_guessing.py` plays simple rules against 1,500 seeds per fault. Rules about order, spacing, kinds
+and services name the guilty event in 24-28 % of the cases, and chance is 25 %. Rules that also know how long the alert
+usually takes (86-127 s) reach 36-67 %: that is real evidence, and it is no use against slowness, where it always names a
+harmless event.
+
+**Limits.** The gateway is never at fault, only next to it. After a bad deploy, the broken service gets no harmless
+release: it would contain the defect too.
 
 **Interrupting.** Ctrl+C undoes the fault and deletes the unfinished recording. After a crash, the next `record` does the
 same. Repeat the same command to go on: finished cases are skipped (`data/shoplite-runtime/recordings/`).
-
-A case takes about 40 minutes. Keep the laptop awake and otherwise idle: a busy host raises alerts of its own, which
-end the attempt.
 
 ## Times
 - **`started_at`** is when the fault took effect. For latency, that is the moment Toxiproxy accepted the change, on the

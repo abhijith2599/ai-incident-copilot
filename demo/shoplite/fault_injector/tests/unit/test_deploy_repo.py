@@ -62,7 +62,7 @@ def test_the_users_git_config_has_no_influence(tmp_path: Path, monkeypatch: pyte
 
 
 def test_sync_commits_only_when_the_source_changed(repo: DeployRepo, tmp_path: Path) -> None:
-    repo.commit_file("uv.lock", "three\n", "ordinary change", AT)
+    repo.commit_files({"uv.lock": "three\n"}, "ordinary change", AT)
     repo.sync(tmp_path / "source", AT)
     assert [commit.subject for commit in repo.commits()] == ["ordinary change", "release: baseline"]
     (tmp_path / "source/src/shoplite/__init__.py").write_text('"""New."""\n', encoding="utf-8")
@@ -96,8 +96,8 @@ def test_deploys_are_per_service_newest_first(repo: DeployRepo) -> None:
 
 
 def test_undo_reverses_a_commit_under_the_given_message(repo: DeployRepo) -> None:
-    first = repo.commit_file("uv.lock", "a\n", "tidy lock", AT)
-    repo.commit_file(".python-version", "b\n", "ordinary change", AT)
+    first = repo.commit_files({"uv.lock": "a\n"}, "tidy lock", AT)
+    repo.commit_files({".python-version": "b\n"}, "ordinary change", AT)
     announced: list[str] = []
 
     def announce(sha: str) -> None:

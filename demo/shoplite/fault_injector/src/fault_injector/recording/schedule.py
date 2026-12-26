@@ -1,27 +1,27 @@
 """When which harmless events happen around a fault.
 
 A snapshot always shows two releases and two restarts without a release, the fault included: a bad release
-takes the place of a harmless one, a bad restart that of a harmless one, and slowness shows neither. So
-neither the number of events nor the presence of a kind says anything about the fault.
+takes the place of a harmless one, a bad restart that of a harmless one, and slowness begins together with a
+harmless one. The four events follow each other closely, and the fault is equally often the first, second,
+third or last of them. tests/unit/recording/test_guessing.py measures how little their pattern gives away.
 """
 
 import random
+from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import pairwise
+from itertools import accumulate
 from typing import Final
 
 from fault_injector.constants import DecoyKind, FaultId, Service
 from fault_injector.faults.bad_deploy import DeployVariation
-from fault_injector.faults.base import Fault
+from fault_injector.faults.base import Fault, Variation
 from fault_injector.faults.registry import get_fault
 
 EVENTS_PER_KIND: Final = 2
-# Seconds from the fault. The snapshot starts 15 min before the alert, which follows the fault by 1 to 4 min,
-# and ends 5 min after it.
-BEFORE: Final = range(-600, -59)
-AFTER: Final = range(60, 271)
-# Far enough apart that the dip of one restart is over before the next event.
-MIN_GAP_S: Final = 60
+# The alert follows the fault by 86 to 127 s. Events this close are hard to tell apart by
+# that; still closer ones would overlap, because replacing a container takes about ten seconds.
+GAP_S: Final = range(20, 26)
+SHARED_SERVICE_CHANCE: Final = 0.5
 
 
 @dataclass(frozen=True)
@@ -37,18 +37,25 @@ class Case:
         """Read `fault:variation:seed`.
 
         Raises:
-            ValueError: it is malformed, or there is no such variation.
+            ValueError: it is malformed, or there is no such variation, or no alert would fire.
         """
         fault_id, variation, seed = text.split(":")
         case = cls(FaultId(fault_id), int(variation), int(seed))
         if case.variation not in case.fault.variations:
             raise ValueError(f"{fault_id} has no variation {variation}")
+        if not case.chosen.pages:
+            raise ValueError(f"{fault_id} variation {variation} is too weak to raise an alert")
         return case
 
     @property
     def fault(self) -> Fault:
         """The fault to inject."""
         return get_fault(self.fault_id)
+
+    @property
+    def chosen(self) -> Variation:
+        """The variation to inject."""
+        return self.fault.variations[self.variation]
 
     @property
     def name(self) -> str:
@@ -69,38 +76,55 @@ class PlannedDecoy:
     service: Service
 
 
-def plan_decoys(
-    rng: random.Random, looks_like: DecoyKind | None, broken: Service | None
-) -> list[PlannedDecoy]:
-    """Choose the harmless events of one recording, in order of time; at least one on each side of the fault.
-
-    Args:
-        rng: decides everything.
-        looks_like: the kind of event the fault itself shows.
-        broken: the service that runs a broken release after the fault. It gets no release then: that would
-            contain the defect too, so it would not be harmless, and the right rollback would be unclear.
-    """
-    kinds = [kind for kind in DecoyKind for _ in range(EVENTS_PER_KIND - (kind is looks_like))]
-    rng.shuffle(kinds)
-    planned = []
-    for offset, kind in zip(_offsets(rng, len(kinds)), kinds, strict=True):
-        is_barred = kind is DecoyKind.RELEASE and offset > 0
-        services = [service for service in Service if not (is_barred and service is broken)]
-        planned.append(PlannedDecoy(offset, kind, rng.choice(services)))
-    return planned
-
-
 def plan_case(case: Case) -> list[PlannedDecoy]:
-    """Return the harmless events of a case."""
-    chosen = case.fault.variations[case.variation]
-    broken = chosen.service if isinstance(chosen, DeployVariation) else None
-    return plan_decoys(case.rng(), case.fault.looks_like, broken)
+    """Return the harmless events of a case in order of time.
+
+    A decoy at offset 0 starts right after a fault that shows no event of its own.
+    """
+    rng, looks_like = case.rng(), case.fault.looks_like
+    slot = rng.randrange(EVENTS_PER_KIND * len(DecoyKind))
+    kinds = _kinds(rng, slot, looks_like)
+    starts = list(accumulate(rng.choices(GAP_S, k=len(kinds) - 1), initial=0))
+    services = _services(rng, case, slot, kinds)
+    planned = [
+        PlannedDecoy(start - starts[slot], kind, service)
+        for start, kind, service in zip(starts, kinds, services, strict=True)
+    ]
+    return [decoy for decoy in planned if decoy.offset_s != 0 or looks_like is None]
 
 
-def _offsets(rng: random.Random, count: int) -> list[int]:
+def _kinds(rng: random.Random, slot: int, looks_like: DecoyKind | None) -> list[DecoyKind]:
+    """Shuffle the kinds of all four events; the one at the fault's place looks like the fault."""
+    kinds = [kind for kind in DecoyKind for _ in range(EVENTS_PER_KIND)]
     while True:
-        before = rng.randint(1, count - 1)
-        offsets = sorted(rng.sample(BEFORE, before) + rng.sample(AFTER, count - before))
-        moments = sorted([0, *offsets])
-        if all(later - earlier >= MIN_GAP_S for earlier, later in pairwise(moments)):
-            return offsets
+        rng.shuffle(kinds)
+        if looks_like in {None, kinds[slot]}:
+            return kinds
+
+
+def _services(rng: random.Random, case: Case, slot: int, kinds: Sequence[DecoyKind]) -> list[Service]:
+    """Give every event its own service, or let two of them share one, the fault's as often as any other."""
+    while True:
+        services = rng.sample(list(Service), k=len(kinds))
+        if rng.random() < SHARED_SERVICE_CHANCE:
+            source, copy = rng.sample(range(len(services)), k=2)
+            services[copy] = services[source]
+        if case.fault.looks_like is not None and services[slot] != case.chosen.service:
+            continue
+        if _is_fair(case, slot, kinds, services):
+            return services
+
+
+def _is_fair(case: Case, slot: int, kinds: Sequence[DecoyKind], services: Sequence[Service]) -> bool:
+    """Whoever suspects the right moment must still choose between services, and a decoy must be harmless.
+
+    A service with a broken release gets no harmless one afterwards: that would contain the defect too, and
+    the right rollback would be unclear.
+    """
+    neighbours = [services[place] for place in (slot - 1, slot + 1) if 0 <= place < len(services)]
+    if all(service == case.chosen.service for service in neighbours):
+        return False
+    if not isinstance(case.chosen, DeployVariation):
+        return True
+    later = zip(kinds[slot + 1 :], services[slot + 1 :], strict=True)
+    return all(kind is not DecoyKind.RELEASE or service != case.chosen.service for kind, service in later)

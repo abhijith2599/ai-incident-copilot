@@ -7,7 +7,7 @@ from typing import Protocol
 
 from fault_injector.breaking import BreakingChanges
 from fault_injector.compose import ComposeRunner
-from fault_injector.constants import DecoyKind, FaultId
+from fault_injector.constants import DecoyKind, FaultId, Symptom
 from fault_injector.deployer import Deployer
 from fault_injector.runtime_env import RuntimeEnv
 from fault_injector.stack import Stack
@@ -40,6 +40,21 @@ class InjectionResult:
 
 class Variation(Protocol):
     """One way to cause a fault."""
+
+    @property
+    def service(self) -> str:
+        """The service at the root of the problem."""
+        ...
+
+    @property
+    def symptom(self) -> Symptom:
+        """What the alert reports."""
+        ...
+
+    @property
+    def pages(self) -> bool:
+        """False when the fault is too weak to raise an alert under the baseline load."""
+        ...
 
     @property
     def markers(self) -> tuple[str, ...]:

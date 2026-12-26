@@ -1,5 +1,7 @@
 import ast
+import random
 import re
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -9,7 +11,7 @@ from fault_injector.constants import Service
 from fault_injector.deploy_repo import RELEASE_PREFIX, DeployRepo
 from fault_injector.errors import InjectorError
 from fault_injector.faults.bad_deploy import PATCHES, VARIATIONS
-from tests.unit.conftest import SHOPLITE
+from tests.unit.conftest import SHOPLITE, World
 from tests.unit.fakes import NOW
 
 EVERY = [change for changes in CHANGES.values() for change in changes]
@@ -41,7 +43,7 @@ def test_breaking_patches_apply_after_every_ordinary_change(tmp_path: Path, vari
     repo.sync(SHOPLITE, NOW)
     for change in EVERY:
         text = (repo.path / change.file).read_text("utf-8")
-        repo.commit_file(change.file, change.next_version(text), "change", NOW)
+        repo.commit_files({change.file: change.next_version(text)}, "change", NOW)
     tree = repo.git("rev-parse", "main^{tree}")
     sha = repo.commit_patch(PATCHES / f"bad_deploy_v{variation}.patch", "change", NOW, announce=print)
     repo.undo(sha, "change", NOW, announce=print)
@@ -58,3 +60,12 @@ def test_messages_are_neutral_and_never_look_like_a_source_update() -> None:
 def test_ordinary_releases_often_touch_the_logic(service: Service) -> None:
     files = [change.file for change in CHANGES[service]]
     assert files.count(f"src/shoplite/{service}/service.py") >= 2
+
+
+def test_ordinary_releases_change_one_or_several_places(shop: World) -> None:
+    repo, places = shop.ctx.deployer.repo, set()
+    deployer = replace(shop.ctx.deployer, rng=random.Random(3))  # noqa: S311 - reproducible, not security
+    for _ in range(8):
+        sha = deployer.commit_change(Service.PAYMENTS)
+        places.add(repo.git("show", "--format=", sha).count("\n@@ "))
+    assert places == {1, 2}

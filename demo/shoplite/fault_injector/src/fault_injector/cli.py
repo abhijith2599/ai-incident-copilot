@@ -4,6 +4,7 @@ import argparse
 import json
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -21,6 +22,7 @@ from fault_injector.injector import Workspace
 from fault_injector.interrupts import interrupt_on_terminate
 from fault_injector.locking import exclusive_lock
 from fault_injector.paths import deploy_repo_dir, find_repo_root, state_dir
+from fault_injector.recording.awake import stay_awake
 from fault_injector.recording.exporter import Exporter
 from fault_injector.recording.host import HostMonitor
 from fault_injector.recording.journal import Journal
@@ -77,7 +79,7 @@ def _case(text: str) -> Case:
     try:
         return Case.parse(text)
     except (ValueError, KeyError) as exc:
-        raise argparse.ArgumentTypeError(f"{text!r} is not an existing fault:variation:seed") from exc
+        raise argparse.ArgumentTypeError(f"{text!r} is not a usable fault:variation:seed ({exc})") from exc
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -99,6 +101,7 @@ def _parser() -> argparse.ArgumentParser:
     record = commands.add_parser("record", help="record faults as snapshots, unattended; repeat it to resume")
     record.add_argument("cases", type=_case, nargs="+", metavar="fault:variation:seed")
     record.add_argument("--attempts", type=int, default=2, help="per case (default %(default)s)")
+    record.add_argument("--public", action="store_true", help="the answers will be public: never score them")
     inject = commands.add_parser("inject", help="inject one fault into a healthy stack")
     inject.add_argument("fault_id", type=FaultId, choices=list(FaultId))
     inject.add_argument("--variation", type=int, required=True)
@@ -151,8 +154,9 @@ def _print_deploys(records: Sequence[DeployRecord]) -> int:
 
 
 def _record(args: argparse.Namespace, workspace: Workspace, ctx: FaultContext) -> int:
-    recorder = build_recorder(workspace, ctx)
-    missing = [case.name for case in args.cases if not recorder.record(case, args.attempts)]
+    recorder = replace(build_recorder(workspace, ctx), is_public=args.public)
+    with stay_awake():
+        missing = [case.name for case in args.cases if not recorder.record(case, args.attempts)]
     if missing:
         raise InjectorError(f"not recorded: {', '.join(missing)}")
     return EXIT_OK

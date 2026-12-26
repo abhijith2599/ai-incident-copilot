@@ -1,6 +1,5 @@
 """The answer to an incident. It exists in `evals/ground_truth/` only and is never mounted or exported."""
 
-from collections.abc import Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Literal
@@ -32,7 +31,8 @@ class HostLoad(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     cpu_mean_percent: float
-    cpu_max_percent: float
+    cpu_rolling_max_percent: float
+    cpu_fault_to_alert_percent: float
     # Checkout at the gateway in the quiet minutes before the first event.
     baseline_p95_ms: float
 
@@ -90,10 +90,20 @@ def _replace(path: Path, truth: GroundTruth) -> None:
     temporary.replace(path)
 
 
-def add_circumstances(path: Path, seed: int, decoys: Sequence[Decoy], host: HostLoad) -> None:
-    """Record the harmless events of a recording, the seed that chose them and the load of the host."""
-    update = {"seed": seed, "decoys": tuple(decoys), "host": host}
-    _replace(path, read_ground_truth(path).model_copy(update=update))
+class Circumstances(BaseModel):
+    """What a recording adds to the answer: the seed, the harmless events it chose and the host's load."""
+
+    model_config = ConfigDict(frozen=True)
+
+    seed: int
+    decoys: tuple[Decoy, ...]
+    host: HostLoad
+    counts_in_scores: bool = True
+
+
+def add_circumstances(path: Path, circumstances: Circumstances) -> None:
+    """Complete the record of a recording."""
+    _replace(path, read_ground_truth(path).model_copy(update=dict(circumstances)))
 
 
 def close(path: Path, cleared_at: datetime) -> GroundTruth:

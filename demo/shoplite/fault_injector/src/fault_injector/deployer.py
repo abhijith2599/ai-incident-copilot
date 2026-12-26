@@ -15,6 +15,8 @@ from fault_injector.errors import InjectorError
 from fault_injector.runtime_env import RuntimeEnv
 
 SHORT_SHA = 12
+# Breaking changes touch one to three places of a file, so some ordinary ones touch several too.
+MAX_CHANGES = 2
 NOT_SET_UP = "ShopLite has no release history yet; run `setup` first"
 
 
@@ -64,11 +66,12 @@ class Deployer:
         return self.deploy(service, self.commit_change(service))
 
     def commit_change(self, service: Service) -> str:
-        """Commit the next ordinary change of a service; return the commit id."""
-        change = self.rng.choice(CHANGES[service])
-        text = (self.repo.path / change.file).read_text(encoding="utf-8")
-        message = self.next_message(service)
-        return self.repo.commit_file(change.file, change.next_version(text), message, self.now())
+        """Commit one or two ordinary changes of a service; return the commit id."""
+        contents: dict[str, str] = {}
+        for change in self.rng.sample(CHANGES[service], k=self.rng.randint(1, MAX_CHANGES)):
+            text = contents.get(change.file) or (self.repo.path / change.file).read_text(encoding="utf-8")
+            contents[change.file] = change.next_version(text)
+        return self.repo.commit_files(contents, self.next_message(service), self.now())
 
     def next_message(self, service: Service) -> str:
         """Pick the message of the next commit, whatever the commit does."""

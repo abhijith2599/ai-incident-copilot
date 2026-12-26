@@ -43,7 +43,7 @@ def _recording() -> dict[str, Any]:
     ]
     decoys = [
         ("release", -8, SHA_BEFORE),
-        ("restart", -5, None),
+        ("restart", -0.5, None),
         ("release", 2, SHA_AFTER),
         ("restart", 4, None),
     ]
@@ -62,10 +62,11 @@ def _recording() -> dict[str, Any]:
             "sources": dict.fromkeys(("metrics", "logs", "spans", "alerts", "deploys"), "ok"),
             "files": {},
         },
-        "alerts": [{"name": "GatewayHighLatency"}],
+        "alerts": [{"starts_at": ALERT.isoformat(), "labels": {"symptom": "latency"}}],
         "deploys": [{"commit_sha": sha, "diff": "+x = 1"} for sha in (SHA_BEFORE, SHA_AFTER)],
         "truth": {
             "started_at": FAULT.isoformat(),
+            "root_cause_service": "inventory",
             "decoys": [
                 {"kind": kind, "service": "orders", "at": _at(minute), "sha": sha}
                 for kind, minute, sha in decoys
@@ -92,7 +93,7 @@ def _check(folder: Path, recording: dict[str, Any], *foreign: str) -> int:
     truth = folder / "truth.json"
     truth.write_text(json.dumps(recording["truth"]), encoding="utf-8")
     options = [option for text in foreign for option in ("--foreign", text)]
-    return main(["--ground-truth", str(truth), *options, str(snapshot)])
+    return main(["--ground-truth", str(truth), "--symptom", "latency", *options, str(snapshot)])
 
 
 def test_a_clean_recording_passes(tmp_path: Path) -> None:
@@ -114,10 +115,12 @@ PROBLEMS: list[tuple[str, Change]] = [
     ("metrics is unavailable", lambda r: r["manifest"]["sources"].update(metrics="unavailable")),
     ("not from a clean commit", lambda r: r["manifest"].update(exporter_commit="c" * 40 + "-dirty")),
     ("not from a clean commit", lambda r: r["manifest"].update(exporter_commit=None)),
-    ("no alert", lambda r: r["alerts"].clear()),
+    ("no alert at", lambda r: r["alerts"].clear()),
     ("older than the fault", lambda r: r["truth"].update(started_at=_at(3))),
     ("outside the window", lambda r: r["truth"]["decoys"][0].update(at=_at(-14))),
-    ("on both sides", lambda r: [decoy.update(at=_at(1)) for decoy in r["truth"]["decoys"]]),
+    ("no other service has a harmless event", lambda r: r["truth"].update(root_cause_service="orders")),
+    ("the alert reports error_rate", lambda r: r["alerts"][0]["labels"].update(symptom="error_rate")),
+    ("no alert at the centre", lambda r: r["alerts"][0].update(starts_at=_at(1))),
     (f"release {SHA_AFTER} is missing", lambda r: r["deploys"][1].update(commit_sha="d" * 40)),
     ("3 releases", lambda r: r["deploys"].append({"commit_sha": "d" * 40, "diff": ""})),
     ("3 process starts", lambda r: r["logs"].pop()),

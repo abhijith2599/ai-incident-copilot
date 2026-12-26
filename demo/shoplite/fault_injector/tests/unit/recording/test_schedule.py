@@ -6,7 +6,7 @@ import pytest
 from fault_injector.constants import DecoyKind, FaultId, Service
 from fault_injector.faults.bad_deploy import DeployVariation
 from fault_injector.faults.registry import FAULTS
-from fault_injector.recording.schedule import AFTER, BEFORE, Case, plan_case
+from fault_injector.recording.schedule import Case, plan_case
 
 CASES = [
     Case(fault_id, variation, seed)
@@ -25,12 +25,21 @@ def test_every_snapshot_shows_the_same_events_whatever_the_fault() -> None:
         assert shown == {DecoyKind.RESTART: 2, DecoyKind.RELEASE: 2}
 
 
-def test_events_are_apart_in_range_and_on_both_sides() -> None:
+def test_events_are_close_together_and_the_fault_has_every_place() -> None:
+    places: Counter[int] = Counter()
     for case in CASES:
         offsets = [decoy.offset_s for decoy in plan_case(case)]
-        assert all(later - earlier >= 60 for earlier, later in pairwise(sorted([0, *offsets])))
-        assert all(offset in BEFORE or offset in AFTER for offset in offsets)
-        assert offsets[0] < 0 < offsets[-1]
+        moments = offsets if case.fault.looks_like is None else sorted([0, *offsets])
+        assert all(20 <= later - earlier <= 25 for earlier, later in pairwise(moments))
+        places[moments.index(0)] += 1
+    assert set(places) == {0, 1, 2, 3}
+    assert max(places.values()) - min(places.values()) < len(CASES) / 10
+
+
+def test_another_service_has_an_event_next_to_the_fault() -> None:
+    for case in CASES:
+        near = {decoy.service for decoy in plan_case(case) if 0 < abs(decoy.offset_s) <= 25}
+        assert near - {case.chosen.service}
 
 
 def test_a_broken_service_gets_no_harmless_release_afterwards() -> None:
@@ -59,7 +68,9 @@ def test_the_seed_decides() -> None:
     assert plan_case(case) != plan_case(Case.parse("bad_deploy:1:8"))
 
 
-@pytest.mark.parametrize("text", ["bad_deploy:1", "bad_deploy:9:1", "nothing:1:1", "bad_deploy:x:1"])
+@pytest.mark.parametrize(
+    "text", ["bad_deploy:1", "bad_deploy:9:1", "nothing:1:1", "bad_deploy:x:1", "bad_deploy:2:1"]
+)
 def test_malformed_case(text: str) -> None:
     with pytest.raises(ValueError, match=r".+"):
         Case.parse(text)

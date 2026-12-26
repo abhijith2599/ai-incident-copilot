@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from fault_injector.compose import MANAGED_SETTINGS
-from fault_injector.constants import REDIS_CHECK, REDIS_URL, DecoyKind, FaultId, Service
+from fault_injector.constants import REDIS_CHECK, REDIS_URL, DecoyKind, FaultId, Service, Symptom
 from fault_injector.faults.base import FaultContext, InjectionResult
 
 EFFECT_TIMEOUT_S = 60
@@ -19,6 +19,8 @@ class RedisUrlVariation:
     url: str
     defect: str
     markers: tuple[str, ...]
+    pages: bool = True
+    symptom: Symptom = Symptom.ERROR_RATE
 
 
 WRONG_PORT: Final = ("redis-upstream:16380", '"server.port": 16380')
