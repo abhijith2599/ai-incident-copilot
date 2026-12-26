@@ -16,6 +16,21 @@ jobs:
   backend:
     name: backend (tier a)
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        # Same image and tag as infra/compose.yaml; the port matches the default DATABASE_URL.
+        image: paradedb/paradedb:0.28.3-pg17
+        env:
+          POSTGRES_USER: copilot
+          POSTGRES_PASSWORD: copilot
+          POSTGRES_DB: copilot
+        ports: ["127.0.0.1:5433:5432"]
+        # -h: over TCP, so the temporary server of the first start does not count as ready.
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U copilot -d copilot"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
     defaults:
       run:
         working-directory: backend
@@ -35,6 +50,7 @@ jobs:
       - run: uv run lint-imports
       - run: uv run python scripts/check_file_size.py
       - run: uv run pytest -q -m "not integration"
+      - run: uv run pytest -q -m integration tests/integration/postgres
       - run: uv run python scripts/check_no_ground_truth_mounts.py
       - run: uv run python scripts/check_image_contents.py
       - run: uv run python scripts/check_snapshot_leakage.py

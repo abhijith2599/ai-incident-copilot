@@ -10,9 +10,10 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from copilot.core.config import get_settings
+from copilot.core.db import Base
+from copilot.engine.mcp_server.audit import models as audit_models  # noqa: F401  registers the table
 
-# No ORM models exist yet; later phases point this at their metadata for autogenerate.
-target_metadata = None
+target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
