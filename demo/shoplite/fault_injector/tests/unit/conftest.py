@@ -9,8 +9,10 @@ from typing import cast
 import pytest
 
 from fault_injector import cli
+from fault_injector.breaking import BreakingChanges
 from fault_injector.compose import ComposeRunner
 from fault_injector.constants import (
+    BREAKING_CHANGES_NAME,
     COMPOSE_FILE,
     DEPLOY_REPO_DIR,
     RUNTIME_ENV_NAME,
@@ -74,6 +76,7 @@ def make_world(root: Path) -> World:
         runtime_env=runtime_env,
         stack=cast(Stack, stack),
         deployer=Deployer(DeployRepo(root / DEPLOY_REPO_DIR), real_compose, runtime_env, lambda: NOW),
+        breaking=BreakingChanges(workspace.state_dir / BREAKING_CHANGES_NAME),
         now=lambda: NOW,
     )
     return World(workspace, compose, toxiproxy, stack, ctx)

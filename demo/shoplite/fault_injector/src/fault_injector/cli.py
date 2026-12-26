@@ -1,4 +1,4 @@
-"""Command line: `python -m fault_injector setup|inject|clear|release|status`."""
+"""Command line: `python -m fault_injector setup|inject|clear|release|restart|record|status`."""
 
 import argparse
 import json
@@ -8,8 +8,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fault_injector import injector, releases
+from fault_injector.breaking import BreakingChanges
 from fault_injector.compose import ComposeRunner, load_container, run_docker
-from fault_injector.constants import RUNTIME_ENV_NAME, FaultId, Service
+from fault_injector.constants import BREAKING_CHANGES_NAME, RUNTIME_ENV_NAME, FaultId, Service
 from fault_injector.deploy_repo import DeployRecord, DeployRepo
 from fault_injector.deployer import Deployer
 from fault_injector.errors import InjectorError, RefusedError
@@ -18,7 +19,14 @@ from fault_injector.faults.registry import get_fault
 from fault_injector.incident import format_utc
 from fault_injector.injector import Workspace
 from fault_injector.interrupts import interrupt_on_terminate
+from fault_injector.locking import exclusive_lock
 from fault_injector.paths import deploy_repo_dir, find_repo_root, state_dir
+from fault_injector.recording.exporter import Exporter
+from fault_injector.recording.journal import Journal
+from fault_injector.recording.quiet import QuietCheck
+from fault_injector.recording.recorder import Recorder, journal_dir
+from fault_injector.recording.schedule import Case
+from fault_injector.recording.telemetry import Telemetry
 from fault_injector.runtime_env import RuntimeEnv
 from fault_injector.shopper import Shopper
 from fault_injector.stack import Stack
@@ -44,8 +52,30 @@ def build_context(workspace: Workspace, env_files: Sequence[Path]) -> FaultConte
         runtime_env=runtime_env,
         stack=Stack(Shopper(load_container, run_docker)),
         deployer=Deployer(DeployRepo(deploy_repo_dir(workspace.root)), compose, runtime_env, _now),
+        breaking=BreakingChanges(workspace.state_dir / BREAKING_CHANGES_NAME),
         now=_now,
     )
+
+
+def build_recorder(workspace: Workspace, ctx: FaultContext) -> Recorder:
+    """Connect to the telemetry backends as well."""
+    telemetry = Telemetry()
+    return Recorder(
+        workspace=workspace,
+        ctx=ctx,
+        telemetry=telemetry,
+        exporter=Exporter(workspace.root),
+        quiet=QuietCheck(workspace, ctx, telemetry, load_container),
+        journal=Journal(journal_dir(workspace)),
+        report=lambda text: print(f"{format_utc(_now())} {text}", flush=True),
+    )
+
+
+def _case(text: str) -> Case:
+    try:
+        return Case.parse(text)
+    except (ValueError, KeyError) as exc:
+        raise argparse.ArgumentTypeError(f"{text!r} is not an existing fault:variation:seed") from exc
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -62,6 +92,11 @@ def _parser() -> argparse.ArgumentParser:
     commands.add_parser("setup", help="create or update the release history and deploy it; repeatable")
     release = commands.add_parser("release", help="ship an ordinary, harmless change of one service")
     release.add_argument("service", type=Service, choices=list(Service))
+    restart = commands.add_parser("restart", help="start one service again with the settings it has")
+    restart.add_argument("service", type=Service, choices=list(Service))
+    record = commands.add_parser("record", help="record faults as snapshots, unattended; repeat it to resume")
+    record.add_argument("cases", type=_case, nargs="+", metavar="fault:variation:seed")
+    record.add_argument("--attempts", type=int, default=2, help="per case (default %(default)s)")
     inject = commands.add_parser("inject", help="inject one fault into a healthy stack")
     inject.add_argument("fault_id", type=FaultId, choices=list(FaultId))
     inject.add_argument("--variation", type=int, required=True)
@@ -113,17 +148,35 @@ def _print_deploys(records: Sequence[DeployRecord]) -> int:
     return EXIT_OK
 
 
+def _record(args: argparse.Namespace, workspace: Workspace, ctx: FaultContext) -> int:
+    recorder = build_recorder(workspace, ctx)
+    missing = [case.name for case in args.cases if not recorder.record(case, args.attempts)]
+    if missing:
+        raise InjectorError(f"not recorded: {', '.join(missing)}")
+    return EXIT_OK
+
+
+def _change(args: argparse.Namespace, workspace: Workspace, ctx: FaultContext) -> int:
+    if args.command == "setup":
+        return _print_deploys(releases.set_up(workspace, ctx))
+    if args.command == "release":
+        return _print_deploys([releases.release(ctx, args.service)])
+    if args.command == "restart":
+        print(f"restarted {args.service} at {format_utc(releases.restart(ctx, args.service))}")
+        return EXIT_OK
+    if args.command == "record":
+        return _record(args, workspace, ctx)
+    return _inject(args, workspace, ctx) if args.command == "inject" else _clear(workspace, ctx)
+
+
 def _run(args: argparse.Namespace) -> int:
     root = args.repo_root.resolve() if args.repo_root else find_repo_root(Path.cwd())
     workspace = Workspace(root, state_dir(root))
     ctx = build_context(workspace, [path.resolve() for path in args.env_file])
-    if args.command == "setup":
-        return _print_deploys(releases.set_up(workspace, ctx))
-    if args.command == "release":
-        return _print_deploys([releases.release(workspace, ctx, args.service)])
-    if args.command == "inject":
-        return _inject(args, workspace, ctx)
-    return _clear(workspace, ctx) if args.command == "clear" else _status(workspace, ctx)
+    if args.command == "status":
+        return _status(workspace, ctx)
+    with exclusive_lock(workspace.lock):
+        return _change(args, workspace, ctx)
 
 
 def main(argv: Sequence[str] | None = None) -> int:

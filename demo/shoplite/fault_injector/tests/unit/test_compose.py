@@ -65,6 +65,14 @@ def test_recreate_touches_only_the_named_service(
     assert container.started_at.isoformat() == "2026-12-25T17:00:54.079474+00:00"
 
 
+def test_a_forced_recreate_replaces_an_unchanged_container(docker: FakeDocker, runner: ComposeRunner) -> None:
+    docker.configured["REDIS_URL"] = GOOD
+    runner.recreate(Service.INVENTORY, changing=(), force=True)
+    (up,) = [call for call in docker.calls if "up" in call]
+    assert "--force-recreate" in up
+    assert up[-1] == "inventory"
+
+
 def test_recreate_refuses_a_stack_started_with_other_settings(
     docker: FakeDocker, runner: ComposeRunner
 ) -> None:

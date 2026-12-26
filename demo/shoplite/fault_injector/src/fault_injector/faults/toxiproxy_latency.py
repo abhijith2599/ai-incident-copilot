@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from fault_injector.constants import FaultId
+from fault_injector.constants import DecoyKind, FaultId
 from fault_injector.errors import InjectorError
 from fault_injector.faults.base import FaultContext, InjectionResult
 
@@ -21,6 +21,7 @@ class LatencyVariation:
     latency_ms: int
     jitter_ms: int
     target: str
+    markers: tuple[str, ...] = ()  # slowness leaves no text behind
 
 
 VARIATIONS: Final[Mapping[int, LatencyVariation]] = {
@@ -36,6 +37,7 @@ class ToxiproxyLatency:
 
     fault_id = FaultId.TOXIPROXY_LATENCY
     variations = VARIATIONS
+    looks_like: DecoyKind | None = None
 
     def inject(self, ctx: FaultContext, variation: int) -> InjectionResult:
         """Add the toxic. It applies to open connections too, so it is in effect when the API answers."""

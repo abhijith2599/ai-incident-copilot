@@ -7,6 +7,8 @@ compose `demo` profile ([docs/setup-windows.md](../../../docs/setup-windows.md))
 uv run python -m fault_injector setup                                    # once per machine, and after ShopLite changes
 uv run python -m fault_injector inject toxiproxy_latency --variation 1   # incident_id=... started_at=...
 uv run python -m fault_injector release orders                           # a harmless deploy
+uv run python -m fault_injector restart payments                         # a harmless restart
+uv run python -m fault_injector record bad_deploy:1:42                   # fault:variation:seed, unattended
 uv run python -m fault_injector status
 uv run python -m fault_injector clear
 ```
@@ -36,13 +38,37 @@ the images are built. Commits on `main` are releases; an annotated tag `deploy/<
 copilot reads it as evidence, so it holds only the files in the allow-list of `deploy_repo.py`, an invented author, and no
 word about faults. The same ShopLite source gives the same baseline commit on every machine.
 
-- `bad_deploy` commits a change with an ordinary message and deploys it. Variation 2 ships a harmless release of another
-  service first, 3 and 4 ship one afterwards, so the latest deploy is not always the culprit.
-- `release <service>` ships a harmless change by hand. Use it around the other faults too, or a deploy in a snapshot
-  would always mean `bad_deploy`.
-- `clear` deploys the previous release again, which adds a deploy tag as a real rollback does, and reverts the commit.
-  Export the snapshot before `clear`, or the rollback in it gives the answer away.
+- `bad_deploy` commits a change and deploys it. Which commits break something is known only in the private state
+  (`data/shoplite-runtime/changes/`).
+- `release <service>` ships a harmless change: a reworded docstring, a constant or a small refactoring, often in the same
+  file that a bad deploy changes.
+- Every commit takes its message at random from one pool, breaking and clean-up commits included, so a message says
+  nothing.
+- `clear` ships a new release without the breaking change. Every service whose release contained the change is deployed
+  again, or its next diff would show an earlier fault. Export the snapshot before `clear`.
 - Each release builds an image tagged with its commit. Delete old ones with `docker image rm`.
+
+## Recording snapshots
+`record` takes any number of cases and runs unattended:
+
+1. It checks that the checkout is clean, no incident is open and Locust runs.
+2. It waits for 20 quiet minutes: steady traffic, no alert, no start of a service, no recovery.
+3. It runs the harmless events and the fault, waits for the alert, exports 15 minutes before to 5 after it, and clears.
+4. It checks the snapshot (`backend/scripts/check_recording.py`): all sources complete, no pause in the traffic above 60 s,
+   every harmless event inside the window and nothing else, no trace of another fault. A snapshot that fails is deleted
+   and recorded again (`--attempts`, default 2).
+
+**Harmless events.** Every snapshot shows two releases and two restarts without a release, whatever the fault is. A bad
+deploy is one of the two releases, a bad Redis URL one of the two restarts, and slowness neither. The seed decides
+services, order and times (10 min before to 4.5 min after the fault, at least 60 s apart, on both sides of it). After a
+bad deploy, the broken service gets no harmless release: it would contain the defect too. The answer file lists the events
+and the seed.
+
+**Interrupting.** Ctrl+C undoes the fault and deletes the unfinished recording. After a crash, the next `record` does the
+same. Repeat the same command to go on: finished cases are skipped (`data/shoplite-runtime/recordings/`).
+
+A case takes about 40 minutes. Keep the laptop awake and otherwise idle: a busy host raises alerts of its own, which
+end the attempt.
 
 ## Times
 - **`started_at`** is when the fault took effect. For latency, that is the moment Toxiproxy accepted the change, on the
@@ -56,7 +82,7 @@ word about faults. The same ShopLite source gives the same baseline commit on ev
 ## What it writes
 - `evals/ground_truth/<incident_id>.json`: the answer. Never mounted into a container, never exported.
 - `data/shoplite-runtime/` in the main checkout, shared by every worktree because there is one stack per machine: a
-  lock, the open incidents and `demo.env`, the settings that differ from the compose defaults. That file also names the
+  lock, the open incidents, the breaking commits, the progress of recordings and `demo.env`, the settings that differ from the compose defaults. That file also names the
   deployed images, so pass it with `--env-file` whenever you run `docker compose up` by hand. If you forgot, `setup`
   puts the deployed releases back.
 
@@ -66,7 +92,7 @@ word about faults. The same ShopLite source gives the same baseline commit on ev
   do that: run `clear`.
 - `clear` tries to undo every fault even when one of them fails, and restores the stack before it looks at any record.
   It can be repeated, from any checkout. The incident stays open until recovery is confirmed.
-- One `inject` or `clear` runs at a time on a machine.
+- One command that changes something runs at a time on a machine; a `record` counts as one until its last case ends.
 - The injector leaves no mark on the telemetry. Readiness checks record nothing, so no request appears at the injection
   time. The visits that confirm a recovery look like Locust's, and its container sends them while it runs. Without
   Locust they come from the host, so their spans have a different client address: keep the load running for snapshots.

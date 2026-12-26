@@ -101,8 +101,10 @@ class ComposeRunner:
         configured = self.configured(service)
         return any(container.settings.get(key) != configured.get(key) for key in keys)
 
-    def recreate(self, service: Service, changing: Collection[str]) -> Container:
+    def recreate(self, service: Service, changing: Collection[str], force: bool = False) -> Container:
         """Replace the container and wait until it is healthy; only `changing` settings may differ.
+
+        Without `force`, compose keeps a container whose settings are already right.
 
         Raises:
             InjectorError: compose failed, or the stack was started with other settings, which this
@@ -110,8 +112,10 @@ class ComposeRunner:
         """
         with hold_interrupts():
             self._require_same_settings(service, changing)
-            wait = ("--wait", "--wait-timeout", str(WAIT_TIMEOUT_S))
-            self._compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", *wait, service)
+            options = ["--wait", "--wait-timeout", str(WAIT_TIMEOUT_S)]
+            if force:
+                options.append("--force-recreate")
+            self._compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", *options, service)
             container = self.container(service)
         if container is None:
             raise InjectorError(f"{service} has no single container after it was recreated")

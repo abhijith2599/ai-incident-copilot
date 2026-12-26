@@ -18,6 +18,8 @@ repos:
       - id: check-merge-conflict
       - id: check-added-large-files
         args: [--maxkb=500]
+        # One real recording for CI, about 2 MB. Everything else in the repository stays small.
+        exclude: ^backend/tests/fixtures/snapshots/recorded/[^/]+/(logs|spans)\.parquet$
       - id: detect-private-key
 
   # Ruff runs from backend/uv.lock so the hook and the locked version can never drift apart; it reads the

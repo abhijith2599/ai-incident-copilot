@@ -95,16 +95,22 @@ def test_deploys_are_per_service_newest_first(repo: DeployRepo) -> None:
     assert repo.last_deploy(Service.GATEWAY) is None
 
 
-def test_unreverted_follows_repeated_changes(repo: DeployRepo) -> None:
-    messages = frozenset({"tidy lock"})
+def test_undo_reverses_a_commit_under_the_given_message(repo: DeployRepo) -> None:
     first = repo.commit_file("uv.lock", "a\n", "tidy lock", AT)
     repo.commit_file(".python-version", "b\n", "ordinary change", AT)
-    assert repo.unreverted(messages) == [first]
-    repo.revert(first, AT)
-    assert repo.unreverted(messages) == []
+    announced: list[str] = []
+
+    def announce(sha: str) -> None:
+        assert repo.head() != sha
+        announced.append(sha)
+
+    undone_by = repo.undo(first, "tidy again", AT, announce)
+    assert announced == [undone_by] == [repo.head()]
+    assert repo.commits()[0].subject == "tidy again"
     assert (repo.path / "uv.lock").read_text("utf-8") == "one\ntwo\n"
-    second = repo.commit_file("uv.lock", "a\n", "tidy lock", AT)
-    assert repo.unreverted(messages) == [second]
+    assert (repo.path / ".python-version").read_text("utf-8") == "b\n"
+    assert first not in repo.git("log", "-1", "--format=%B")
+    assert repo.git("status", "--porcelain") == ""
 
 
 def test_shoplite_source_is_complete() -> None:

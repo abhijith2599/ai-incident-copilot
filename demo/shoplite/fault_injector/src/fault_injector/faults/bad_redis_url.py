@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from fault_injector.compose import MANAGED_SETTINGS
-from fault_injector.constants import REDIS_CHECK, REDIS_URL, FaultId, Service
+from fault_injector.constants import REDIS_CHECK, REDIS_URL, DecoyKind, FaultId, Service
 from fault_injector.faults.base import FaultContext, InjectionResult
 
 EFFECT_TIMEOUT_S = 60
@@ -18,13 +18,19 @@ class RedisUrlVariation:
     service: Service
     url: str
     defect: str
+    markers: tuple[str, ...]
 
 
+WRONG_PORT: Final = ("redis-upstream:16380", '"server.port": 16380')
+WRONG_HOST: Final = ("shoplite-redis-old",)
+WRONG_DATABASE: Final = ("DB index is out of range", '"db.redis.database_index": 99')
 VARIATIONS: Final[Mapping[int, RedisUrlVariation]] = {
-    1: RedisUrlVariation(Service.INVENTORY, "redis://redis-upstream:16380/0", "wrong port"),
-    2: RedisUrlVariation(Service.ORDERS, "redis://shoplite-redis-old:6379/0", "wrong host"),
-    3: RedisUrlVariation(Service.INVENTORY, "redis://shoplite-redis-old:6379/0", "wrong host"),
-    4: RedisUrlVariation(Service.ORDERS, "redis://shoplite-redis:6379/99", "database index out of range"),
+    1: RedisUrlVariation(Service.INVENTORY, "redis://redis-upstream:16380/0", "wrong port", WRONG_PORT),
+    2: RedisUrlVariation(Service.ORDERS, "redis://shoplite-redis-old:6379/0", "wrong host", WRONG_HOST),
+    3: RedisUrlVariation(Service.INVENTORY, "redis://shoplite-redis-old:6379/0", "wrong host", WRONG_HOST),
+    4: RedisUrlVariation(
+        Service.ORDERS, "redis://shoplite-redis:6379/99", "database index out of range", WRONG_DATABASE
+    ),
 }
 SERVICES: Final = tuple(dict.fromkeys(variation.service for variation in VARIATIONS.values()))
 
@@ -38,6 +44,7 @@ class BadRedisUrl:
 
     fault_id = FaultId.BAD_REDIS_URL
     variations = VARIATIONS
+    looks_like: DecoyKind | None = DecoyKind.RESTART
 
     def inject(self, ctx: FaultContext, variation: int) -> InjectionResult:
         """Recreate the service with the bad URL and wait until it reports Redis as down.

@@ -1,17 +1,18 @@
-"""The use cases: inject one fault, clear everything, report the state."""
+"""The use cases: inject one fault, clear everything, report the state.
+
+The caller holds the workspace lock while it changes something.
+"""
 
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fault_injector.constants import LOCK_NAME, OPEN_INCIDENTS_NAME, FaultId
+from fault_injector.constants import LOCK_NAME, OPEN_INCIDENTS_NAME, RECOVERED_AT_NAME, FaultId
 from fault_injector.errors import InjectorError, OpenIncidentError
-from fault_injector.faults.bad_deploy import active_changes
 from fault_injector.faults.base import Fault, FaultContext, InjectionResult
 from fault_injector.faults.registry import FAULTS
 from fault_injector.ground_truth import GroundTruth, close, write_ground_truth
-from fault_injector.incident import new_incident_id
+from fault_injector.incident import format_utc, new_incident_id
 from fault_injector.interrupts import hold_interrupts
-from fault_injector.locking import exclusive_lock
 from fault_injector.open_incidents import OpenIncidents
 from fault_injector.paths import record_path
 
@@ -36,6 +37,11 @@ class Workspace:
         """The incidents nobody has cleared yet."""
         return OpenIncidents(self.state_dir / OPEN_INCIDENTS_NAME)
 
+    @property
+    def recovered_at(self) -> Path:
+        """The file with the time of the last confirmed recovery."""
+        return self.state_dir / RECOVERED_AT_NAME
+
 
 @dataclass(frozen=True)
 class Status:
@@ -56,14 +62,19 @@ class ClearResult:
 
 def _altered(ctx: FaultContext) -> list[str]:
     proxies = [f"proxy {name} is altered" for name in ctx.toxiproxy.altered_proxies()]
-    return proxies + [f"release {sha[:12]} is not undone" for sha in active_changes(ctx.deployer.repo)]
+    return proxies + [f"release {sha[:12]} is not undone" for sha in ctx.breaking.active()]
 
 
-def require_clean(workspace: Workspace, ctx: FaultContext) -> None:
-    """Refuse to go on while an incident is open or a fault is active, wherever it was injected from."""
+def require_no_incident(workspace: Workspace) -> None:
+    """Refuse to go on while an incident is open, wherever it was injected from."""
     open_ids = list(workspace.open_incidents.records())
     if open_ids:
         raise OpenIncidentError(f"{open_ids[0]} is still open; run `clear` first")
+
+
+def require_clean(workspace: Workspace, ctx: FaultContext) -> None:
+    """Refuse to go on while an incident is open or a fault is active, or while the shop is unhealthy."""
+    require_no_incident(workspace)
     altered = _altered(ctx)
     if altered:
         raise InjectorError(f"{', '.join(altered)}; run `clear` first")
@@ -127,20 +138,19 @@ def inject(workspace: Workspace, ctx: FaultContext, fault: Fault, variation: int
     """Inject a fault into a healthy stack and write its ground truth; on any failure undo it.
 
     Raises:
-        RefusedError: an earlier incident is still open, or another run is in progress.
+        RefusedError: an earlier incident is still open.
         InjectorError: the stack was not healthy, or the fault did not take effect.
     """
-    with exclusive_lock(workspace.lock):
-        require_clean(workspace, ctx)
-        truth: GroundTruth | None = None
-        try:
-            truth = _record(workspace.root, fault, variation, fault.inject(ctx, variation))
-            with hold_interrupts():
-                _open(workspace, truth)
-        except BaseException as exc:  # Ctrl+C included: a fault without ground truth must not stay active
-            _roll_back(workspace, ctx, fault, truth, exc)
-            raise
-        return truth
+    require_clean(workspace, ctx)
+    truth: GroundTruth | None = None
+    try:
+        truth = _record(workspace.root, fault, variation, fault.inject(ctx, variation))
+        with hold_interrupts():
+            _open(workspace, truth)
+    except BaseException as exc:  # Ctrl+C included: a fault without ground truth must not stay active
+        _roll_back(workspace, ctx, fault, truth, exc)
+        raise
+    return truth
 
 
 def _clear_faults(ctx: FaultContext) -> set[FaultId]:
@@ -181,13 +191,13 @@ def clear(workspace: Workspace, ctx: FaultContext) -> ClearResult:
     """Undo every fault, confirm the recovery, and only then look at the records.
 
     Raises:
-        RefusedError: another run is in progress.
         InjectorError: a fault could not be undone, or the stack did not recover; every incident stays open.
     """
-    with exclusive_lock(workspace.lock):
-        active = _clear_faults(ctx)
-        _verify_recovery(ctx)
-        return _close_incidents(workspace, ctx, active)
+    active = _clear_faults(ctx)
+    _verify_recovery(ctx)
+    if active:
+        workspace.recovered_at.write_text(format_utc(ctx.now()), encoding="utf-8")
+    return _close_incidents(workspace, ctx, active)
 
 
 def status(workspace: Workspace, ctx: FaultContext) -> Status:

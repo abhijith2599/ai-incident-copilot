@@ -4,9 +4,16 @@ from pathlib import Path
 
 import pytest
 
-from fault_injector.constants import FaultId
+from fault_injector.constants import DecoyKind, FaultId, Service
 from fault_injector.errors import InjectorError
-from fault_injector.ground_truth import GroundTruth, close, read_ground_truth, write_ground_truth
+from fault_injector.ground_truth import (
+    Decoy,
+    GroundTruth,
+    add_decoys,
+    close,
+    read_ground_truth,
+    write_ground_truth,
+)
 
 INCIDENT = "inc-20261225T160000Z-0a1b2c"
 STARTED = datetime(2026, 12, 25, 16, 42, 7, 123456, tzinfo=UTC)
@@ -37,6 +44,20 @@ def test_started_at_is_utc_with_z(tmp_path: Path) -> None:
     assert record["cleared_at"] is None
     assert record["schema_version"] == 1
     assert record["symptom_service"] == "gateway"
+
+
+def test_decoys_are_added_and_old_records_still_load(tmp_path: Path) -> None:
+    path = write_ground_truth(tmp_path, _truth())
+    old = json.loads(path.read_text("utf-8"))
+    for name in ("seed", "decoys", "counts_in_scores"):
+        del old[name]
+    path.write_text(json.dumps(old), "utf-8")
+    assert read_ground_truth(path).counts_in_scores
+    decoy = Decoy(kind=DecoyKind.RELEASE, service=Service.ORDERS, at=STARTED, sha="ab12")
+    add_decoys(path, 7, [decoy])
+    truth = read_ground_truth(path)
+    assert (truth.seed, truth.started_at) == (7, _truth().started_at.replace(microsecond=123000))
+    assert [(d.kind, d.service, d.sha) for d in truth.decoys] == [("release", "orders", "ab12")]
 
 
 def test_refuses_overwrite(tmp_path: Path) -> None:
