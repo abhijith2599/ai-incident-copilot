@@ -112,7 +112,7 @@ async def test_converted_logs_and_spans_read_back(case_dir: Path, tmp_path: Path
     logs = await provider.search_logs("cartservice", window, LogQuery())
     traces = await provider.traces("frontend", window, TraceQuery(errors_only=True))
 
-    frontend = await provider.search_logs("frontend", window, LogQuery(level=LogLevel.ERROR))
+    frontend = await provider.search_logs("frontend", window, LogQuery(min_level=LogLevel.ERROR))
     email = await provider.search_logs("emailservice", window, LogQuery())
     metric = await provider.metric_range("frontend", MetricName.LATENCY_P95, window)
 
