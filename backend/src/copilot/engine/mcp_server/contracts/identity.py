@@ -3,7 +3,8 @@
 import re
 from datetime import timedelta
 from enum import StrEnum
-from typing import Annotated, Final, Self
+from typing import Annotated, Any, Final, Self
+from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, StringConstraints
 
@@ -47,12 +48,29 @@ class Caller(BaseModel):
     role: Role
     scope: Scope
     jti: Subject
-    run_id: Subject | None = None
+    run_id: UUID | None = None
 
     @property
     def snapshot_id(self) -> str | None:
         """The incident whose snapshot this caller reads, or None for live data."""
         return None if self.scope == LIVE_SCOPE else self.scope.removeprefix(SNAPSHOT_PREFIX)
+
+    @classmethod
+    def from_claims(cls, claims: dict[str, Any]) -> Self:  # verified JWT payload
+        """Build the caller from a verified token; raise `ValidationError` for a missing or malformed claim.
+
+        The token verifier puts the payload in the SDK's `AccessToken.claims`, and the middleware calls this
+        for every request. Keep the `AccessToken` itself out of logs: its repr contains the token.
+        """
+        return cls.model_validate(
+            {
+                "subject": claims.get("sub"),
+                "role": claims.get("role"),
+                "scope": claims.get("scope"),
+                "jti": claims.get("jti"),
+                "run_id": claims.get("run_id"),
+            }
+        )
 
     @classmethod
     def for_snapshot(cls, incident_id: str, *, subject: str, role: Role, jti: str) -> Self:

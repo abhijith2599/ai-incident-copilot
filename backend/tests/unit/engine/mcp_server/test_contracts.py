@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -9,43 +10,64 @@ from pydantic import ValidationError
 
 from copilot.engine.mcp_server.contracts import (
     CATALOGUE,
+    MAX_TOOL_CHARS,
     Caller,
-    Decision,
+    CheckedCall,
     DecisionCode,
+    DiffArgs,
     LogErrorsArgs,
     Policy,
     Role,
     ToolCallRecord,
     ToolName,
-    ToolResult,
+    TraceArgs,
+    evidence_id,
 )
-from copilot.engine.telemetry.models import MetricPoint, QueryResult
 
 POLICY_FILE = Path(__file__).parents[4] / "config" / "mcp" / "policy.yaml"
 INCIDENT = "inc-20261225T190000Z-313dd0"
 START = datetime(2026, 12, 25, 19, tzinfo=UTC)
+CLAIMS = {"sub": "triage-agent", "role": "agent", "scope": "live", "jti": "t1"}
 
 
-def caller(scope: str = "live") -> Caller:
-    return Caller(subject="triage-agent", role=Role.AGENT, scope=scope, jti="t1")
+def caller(**claims: Any) -> Caller:  # raw JWT claims, valid unless changed
+    return Caller.from_claims({**CLAIMS, **claims})
 
 
 def arguments(**changes: Any) -> dict[str, Any]:  # raw tool arguments, valid unless changed
     return {"service": "gateway", "start": START, "end": START + timedelta(minutes=30), **changes}
 
 
+def refused(tool: str, raw: object) -> ToolCallRecord:
+    return ToolCallRecord.of(caller(), tool, raw, CheckedCall(code=DecisionCode.TOOL_NOT_AVAILABLE))
+
+
 def test_scope_names_live_or_one_snapshot() -> None:
     assert caller().snapshot_id is None
-    assert caller(f"snapshot:{INCIDENT}").snapshot_id == INCIDENT
+    assert caller(scope=f"snapshot:{INCIDENT}").snapshot_id == INCIDENT
 
 
 @pytest.mark.parametrize(
     "scope",
-    ["", "all", "snapshot:", "snapshot:../../evals", f"snapshot:{INCIDENT}/..", f"snapshot:{INCIDENT}\n"],
+    [
+        "",
+        "all",
+        None,
+        "snapshot:",
+        "snapshot:../../evals",
+        f"snapshot:{INCIDENT}/..",
+        f"snapshot:{INCIDENT}\n",
+    ],
 )
-def test_other_scopes_are_refused(scope: str) -> None:
+def test_other_scopes_are_refused(scope: str | None) -> None:
     with pytest.raises(ValidationError):
-        caller(scope)
+        caller(scope=scope)
+
+
+@pytest.mark.parametrize("change", [{"role": "admin"}, {"sub": None}, {"jti": ""}, {"run_id": "run 7"}])
+def test_malformed_claims_are_refused(change: dict[str, Any]) -> None:
+    with pytest.raises(ValidationError):
+        caller(**change)
 
 
 def test_every_tool_is_in_the_catalogue() -> None:
@@ -62,6 +84,9 @@ def test_every_tool_is_in_the_catalogue() -> None:
         {"end": START + timedelta(hours=3)},
         {"contains": ""},
         {"contains": "x" * 201},
+        {"contains": "a\x00b"},
+        {"contains": "a\nb"},
+        {"level": "INFO"},
         {"scope": "live"},
         {"query": "{service_name=~'.+'}"},
     ],
@@ -71,22 +96,29 @@ def test_unsafe_arguments_are_refused(changes: dict[str, Any]) -> None:
         LogErrorsArgs.model_validate(arguments(**changes))
 
 
+@pytest.mark.parametrize("commit", ["HEAD", "--output=x", "a1b8b4", "a1b8b41\n", "A1B8B41"])
+def test_only_a_commit_sha_names_a_commit(commit: str) -> None:
+    DiffArgs(service="payments", commit="a1b8b41")
+    with pytest.raises(ValidationError):
+        DiffArgs(service="payments", commit=commit)
+
+
+def test_trace_id_is_exact() -> None:
+    TraceArgs(trace_id="0" * 32)
+    with pytest.raises(ValidationError):
+        TraceArgs(trace_id="0" * 31)
+
+
 def test_valid_arguments_give_a_window() -> None:
     args = LogErrorsArgs.model_validate(arguments(contains='"} |= "'))
     assert args.window.end - args.window.start == timedelta(minutes=30)
-
-
-def test_result_keeps_unavailable_apart_from_empty() -> None:
-    unavailable = ToolResult[MetricPoint].from_query(QueryResult[MetricPoint].unavailable("no metrics"))
-    empty = ToolResult[MetricPoint].from_query(QueryResult[MetricPoint].ok([]))
-    assert (unavailable.status, unavailable.reason) == ("unavailable", "no metrics")
-    assert (empty.status, empty.reason) == ("ok", None)
+    assert args.level == "ERROR"
 
 
 def test_shipped_policy_gives_external_clients_no_source_code() -> None:
     policy = Policy.model_validate(yaml.safe_load(POLICY_FILE.read_text(encoding="utf-8")))
     assert policy.roles[Role.AGENT].tools == set(ToolName)
-    assert set(ToolName) - policy.roles[Role.EXTERNAL].tools == {ToolName.RECENT_COMMITS, ToolName.DIFF}
+    assert set(ToolName) - policy.roles[Role.EXTERNAL].tools == {ToolName.RECENT_DEPLOYS, ToolName.DIFF}
 
 
 @pytest.mark.parametrize(
@@ -100,13 +132,45 @@ def test_policy_mistakes_fail_loudly(change: dict[str, Any]) -> None:
         Policy.model_validate({"roles": {"agent": role | change}})
 
 
-def test_only_the_allowed_code_allows() -> None:
-    assert [code for code in DecisionCode if Decision(code=code).allowed] == [DecisionCode.ALLOWED]
-
-
-def test_audit_record_needs_an_absolute_time() -> None:
-    fields: dict[str, Any] = {"id": uuid4(), "caller": caller(), "server": "git", "tool": "no_such_tool"}
-    fields |= {"arguments": {}, "decision": Decision(code=DecisionCode.TOOL_NOT_ALLOWED)}
-    assert ToolCallRecord(called_at=START, **fields).tool == "no_such_tool"
+def test_allowed_call_always_says_which_services() -> None:
+    args = DiffArgs(service="payments", commit="a1b8b41")
     with pytest.raises(ValidationError):
-        ToolCallRecord(called_at=START.replace(tzinfo=None), **fields)
+        CheckedCall(code=DecisionCode.ALLOWED, tool=ToolName.DIFF, arguments=args)
+    with pytest.raises(ValidationError):
+        CheckedCall(code=DecisionCode.RATE_LIMITED, services=frozenset({"payments"}))
+
+
+def test_audit_keeps_the_normalised_arguments_without_secrets() -> None:
+    args = LogErrorsArgs.model_validate(arguments(contains="Bearer " + "x" * 40))
+    checked = CheckedCall(
+        code=DecisionCode.ALLOWED, tool=ToolName.LOG_ERRORS, arguments=args, services=frozenset({"gateway"})
+    )
+    record = ToolCallRecord.of(caller(run_id=str(uuid4())), "log_errors", {}, checked)
+    assert record.arguments is not None
+    assert record.arguments["service"] == "gateway"
+    assert "x" * 40 not in record.arguments["contains"]
+    assert record.rejected is None
+
+
+@pytest.mark.parametrize(
+    "tool", ["no_such_tool", "x" * 3_000_000, "a\x00b", "\ud800", "\u202egnp.exe", "\x1b[2J", ""]
+)
+def test_hostile_calls_always_leave_a_small_storable_record(tool: str) -> None:
+    record = refused(tool, {"contains": "\x00\ud800" * 100_000})
+    stored = record.model_dump_json()
+    assert len(record.tool) <= MAX_TOOL_CHARS
+    assert record.tool.isascii()
+    assert record.tool.isprintable()
+    assert record.arguments is None
+    assert record.rejected is not None
+    assert record.rejected.size > 100_000
+    assert len(stored) < 1_000
+    assert "\\u0000" not in json.dumps(json.loads(stored))
+
+
+def test_evidence_id_is_stable_and_depends_on_the_answer() -> None:
+    call = {"service": "gateway", "start": "2026-12-25T19:00:00Z"}
+    first = evidence_id("error_rate", call, "{}")
+    assert first == evidence_id("error_rate", dict(reversed(call.items())), "{}")
+    assert first != evidence_id("error_rate", call, '{"items":[]}')
+    assert first != evidence_id("latency_p95", call, "{}")
