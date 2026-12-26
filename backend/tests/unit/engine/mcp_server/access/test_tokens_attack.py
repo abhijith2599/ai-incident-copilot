@@ -105,6 +105,19 @@ async def test_2_and_3_wrong_claims_are_refused(changes: dict[str, Any]) -> None
     await assert_unauthorised(signed(**changes))
 
 
+async def test_clock_drift_is_forgiven_but_not_a_longer_life() -> None:
+    now = int(datetime.now(UTC).timestamp())
+    verifier = JwtVerifier(KEY.public_key())
+    for claims, accepted in (
+        ({"iat": now + 6, "nbf": now + 6, "exp": now + 3606}, True),
+        ({"iat": now + 6, "exp": now + 3607}, False),
+        ({"iat": now + 30, "exp": now + 600}, False),
+        ({"nbf": now + 30}, False),
+        ({"iat": now - 600, "exp": now - 2}, False),
+    ):
+        assert (await verifier.verify_token(signed(**claims)) is not None) is accepted, claims
+
+
 async def test_valid_token_is_accepted_and_not_kept() -> None:
     token = signed(scope=f"snapshot:{INCIDENT}")
     verified = await JwtVerifier(KEY.public_key()).verify_token(token)

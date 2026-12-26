@@ -1,5 +1,6 @@
 """Checks bearer tokens. Whatever is wrong, the client gets the same 401 and the log gets no token."""
 
+import time
 from typing import Any, Final
 
 import jwt
@@ -17,6 +18,8 @@ from copilot.engine.mcp_server.contracts import (
 )
 
 MAX_TOKEN_CHARS: Final = 2048  # ours have about 400; parsing starts before the signature check
+# Docker's clock drifts from the one that issued the token after the laptop slept.
+CLOCK_DRIFT_S: Final = 10
 _REQUIRED_CLAIMS: Final = ["iss", "aud", "iat", "exp", "sub", "role", "scope", "jti"]
 log = get_logger(__name__)
 
@@ -60,11 +63,14 @@ class JwtVerifier:
             algorithms=[JWT_ALGORITHM],
             audience=JWT_AUDIENCE,
             issuer=JWT_ISSUER,
+            leeway=CLOCK_DRIFT_S,
             options={"require": _REQUIRED_CLAIMS, "strict_aud": True},
         )
         issued_at, expires_at = claims["iat"], claims["exp"]
         if type(issued_at) is not int or type(expires_at) is not int:
             raise _LifetimeError
+        if expires_at <= time.time():  # the leeway is for a token that seems too new, not for an old one
+            raise jwt.ExpiredSignatureError
         if expires_at - issued_at > MAX_JWT_LIFETIME.total_seconds():
             raise _LifetimeError
         return claims

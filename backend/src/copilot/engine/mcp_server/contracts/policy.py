@@ -116,3 +116,7 @@ class RateLimiter(Protocol):
     def count(self, caller: Caller, limit: RateLimit) -> RateVerdict:
         """Count this call and judge it."""
         ...
+
+    def refuse(self, caller: Caller, limit: RateLimit) -> RateVerdict:
+        """Judge a call that is refused for load, not for its number: `FIRST_REFUSAL` or `REFUSED`."""
+        ...

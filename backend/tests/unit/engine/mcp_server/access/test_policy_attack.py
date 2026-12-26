@@ -8,6 +8,7 @@ import anyio
 import pytest
 from mcp.shared.exceptions import MCPError
 
+from copilot.engine.mcp_server.admission import MAX_CALLS
 from copilot.engine.mcp_server.contracts import Policy, Role, ToolCallRecord
 from copilot.engine.mcp_server.errors import PolicyFileError
 from copilot.engine.mcp_server.policy import load_policy
@@ -167,6 +168,8 @@ async def test_14_concurrent_callers_see_only_their_own_data() -> None:
         running -= 1
         return f"data of {call.caller.scope} for {call.caller.subject}"
 
+    # More calls at once than the server takes on, so the clients share out their turns.
+    turns = anyio.Semaphore(MAX_CALLS)
     async with serve(limited_policy(1000), body=body) as bench:
 
         async def ask(number: int) -> None:
@@ -177,7 +180,8 @@ async def test_14_concurrent_callers_see_only_their_own_data() -> None:
             body, headers = (
                 modern("tools/call", params) if number % 5 else (legacy("tools/call", params), None)
             )
-            result = answer(await bench.post(body, headers, bearer=bearer))["result"]
+            async with turns:
+                result = answer(await bench.post(body, headers, bearer=bearer))["result"]
             assert result["content"][0]["text"] == f"data of {scope} for s{number}"
 
         async with anyio.create_task_group() as group:

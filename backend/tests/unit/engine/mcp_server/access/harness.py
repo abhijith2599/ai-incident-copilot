@@ -74,6 +74,7 @@ class Bench:
     app: Starlette
     audit: MemoryAudit
     ran: list[tuple[ToolCall, Json]] = field(default_factory=list)
+    params: list[set[str]] = field(default_factory=list)  # what the tool could read besides its arguments
 
     async def post(
         self, body: Json | bytes, headers: Mapping[str, str] | None = None, *, bearer: str | None = None
@@ -142,10 +143,11 @@ async def _echo(call: ToolCall) -> str:
 Runner = Callable[..., Awaitable[str]]
 
 
-def _runner(ran: list[tuple[ToolCall, Json]], body: ToolBody) -> Runner:
+def _runner(bench: Bench, body: ToolBody) -> Runner:
     async def run(ctx: Context[Any, Any], **arguments: Any) -> str:
         call = current_call(ctx.request_context)
-        ran.append((call, {key: value for key, value in arguments.items() if value is not None}))
+        bench.params.append(set(ctx.request_context.params or {}))
+        bench.ran.append((call, {key: value for key, value in arguments.items() if value is not None}))
         return await body(call)
 
     return run
@@ -233,7 +235,7 @@ async def serve(
 
     app = server.streamable_http_app(stateless_http=True)
     bench = Bench(app=app, audit=audit)
-    _register(server, _runner(bench.ran, body))
+    _register(server, _runner(bench, body))
     async with server.session_manager.run():
         yield bench
 

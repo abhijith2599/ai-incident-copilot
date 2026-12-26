@@ -1,10 +1,11 @@
 """The gate in front of every tool.
 
-Order of a call: token, method allow-list, rate limit, validation and policy, audit record, slot, tool,
+Order of a call: token, method allow-list, rate limit, validation and policy, seat, audit record, slot, tool,
 outcome. It runs before the SDK parses the parameters, so a malformed call is judged and recorded like any
 other. The record comes before any waiting, so hanging up can't take a call out of the audit log.
 """
 
+import asyncio
 import time
 from collections.abc import Mapping
 from typing import Any, Final, NoReturn
@@ -18,6 +19,14 @@ from pydantic import ValidationError
 
 from copilot.core.logging import get_logger
 from copilot.core.messages import Message
+from copilot.engine.mcp_server.admission import (
+    MAX_CALLS,
+    MAX_CALLS_PER_SUBJECT,
+    MAX_REFUSALS,
+    MAX_REFUSALS_PER_SUBJECT,
+    Admission,
+    Seat,
+)
 from copilot.engine.mcp_server.answers import FAILED, WireResult, conclude
 from copilot.engine.mcp_server.audit_writer import AuditWriter
 from copilot.engine.mcp_server.contracts import (
@@ -57,6 +66,8 @@ class AccessMiddleware:
         self._limiter = limiter
         self._audit = AuditWriter(audit)
         self._slots = CallSlots()
+        self._calls = Admission(MAX_CALLS, MAX_CALLS_PER_SUBJECT)
+        self._refusals = Admission(MAX_REFUSALS, MAX_REFUSALS_PER_SUBJECT)
         self._unreported: set[str] = set()  # subjects whose rate-limit row could not be written yet
         guard_sdk_logs()  # here, so that no host can forget it
 
@@ -88,47 +99,70 @@ class AccessMiddleware:
 
     async def _call(self, caller: Caller, ctx: RequestContext, call_next: CallNext) -> WireResult:
         name, arguments = _requested(ctx.params)
-        checked = self._check(caller, name, arguments)
-        record = ToolCallRecord.of(caller, name, arguments, checked)
-        if not await self._audit.record(record):
-            if checked.code is DecisionCode.RATE_LIMITED:
-                self._unreported.add(caller.subject)
-            _refuse(INTERNAL_ERROR, ServerMessages.NOT_RECORDED)
-        if checked.tool is None or checked.arguments is None or not checked.allowed:
-            _refuse(INVALID_PARAMS, REFUSALS[checked.code])
-        call = ToolCall(caller, checked.tool, checked.arguments, checked.services)
-        return await self._run(with_call(ctx, call), call, record, call_next)
-
-    def _check(self, caller: Caller, name: str, arguments: object) -> CheckedCall:
         role = self._policy.role_policy(caller)
-        verdict = self._limiter.count(caller, role.rate_limit if role else UNCONFIGURED_LIMIT)
-        is_unreported = caller.subject in self._unreported
-        self._unreported.discard(caller.subject)
+        limit = role.rate_limit if role else UNCONFIGURED_LIMIT
+        verdict = self._limiter.count(caller, limit)
         if verdict is RateVerdict.WITHIN:
-            return self._policy.check(caller, name, arguments)
-        if verdict is RateVerdict.REFUSED and not is_unreported:  # this window already has its audit row
-            _refuse(INVALID_PARAMS, REFUSALS[DecisionCode.RATE_LIMITED])
-        return CheckedCall(code=DecisionCode.RATE_LIMITED)
+            checked = self._policy.check(caller, name, arguments)
+            seat = (self._calls if checked.allowed else self._refusals).enter(caller.subject)
+            if seat is not None:
+                with seat:
+                    record = ToolCallRecord.of(caller, name, arguments, checked)
+                    if not await self._audit.record(record, seat):
+                        _refuse(INTERNAL_ERROR, ServerMessages.NOT_RECORDED)
+                    return await self._run(_allowed(caller, checked), ctx, call_next, (record, seat))
+            verdict = self._limiter.refuse(caller, limit)
+        if verdict is RateVerdict.FIRST_REFUSAL or caller.subject in self._unreported:
+            await self._report_overload(caller, name, arguments)
+        return _refuse(INVALID_PARAMS, REFUSALS[DecisionCode.RATE_LIMITED])
+
+    async def _report_overload(self, caller: Caller, name: str, arguments: object) -> None:
+        """Write the one row that a window of refusals gets, or leave it to the next refusal."""
+        self._unreported.discard(caller.subject)
+        checked = CheckedCall(code=DecisionCode.RATE_LIMITED)
+        seat = self._refusals.enter(caller.subject)
+        if seat is not None:
+            with seat:
+                if await self._audit.record(ToolCallRecord.of(caller, name, arguments, checked), seat):
+                    return
+        self._unreported.add(caller.subject)
 
     async def _run(
-        self, ctx: RequestContext, call: ToolCall, record: ToolCallRecord, call_next: CallNext
+        self, call: ToolCall, ctx: RequestContext, call_next: CallNext, audited: tuple[ToolCallRecord, Seat]
     ) -> WireResult:
+        record, seat = audited
         result = FAILED  # stays so when the tool raises or hangs, or the client disconnects
         started: float | None = None
         try:
             with anyio.fail_after(CALL_TIMEOUT_S):
                 async with self._slots.hold(call.caller.subject):
                     started = time.perf_counter()
-                    raw = _wire(await call_next(ctx))
+                    raw = _wire(await call_next(with_call(ctx, call)))
             conclusion = conclude(raw, record, call.report)
             result = conclusion.result
-        except Exception as exc:  # nothing about a crash may reach the client
+        except BaseException as exc:  # a tool can raise SystemExit, which would stop the server
+            await _raise_if_cancelled(exc)
             log.error("tool_call_failed", call_id=str(record.id), error=describe(exc))
             _refuse(INTERNAL_ERROR, ServerMessages.TOOL_FAILED)
         finally:
             elapsed_ms = 0 if started is None else round((time.perf_counter() - started) * 1000)
-            await self._audit.finish(record, result.model_copy(update={"duration_ms": elapsed_ms}))
+            await self._audit.finish(record, result.model_copy(update={"duration_ms": elapsed_ms}), seat)
         return conclusion.answer
+
+
+def _allowed(caller: Caller, checked: CheckedCall) -> ToolCall:
+    """The call to run; a refused one ends here."""
+    if checked.tool is None or checked.arguments is None or not checked.allowed:
+        _refuse(INVALID_PARAMS, REFUSALS[checked.code])
+    return ToolCall(caller, checked.tool, checked.arguments, checked.services)
+
+
+async def _raise_if_cancelled(error: BaseException) -> None:
+    """Let a real cancellation of this request go on, but not an exception that only looks like one."""
+    task = asyncio.current_task()
+    if isinstance(error, asyncio.CancelledError) and task is not None and task.cancelling():
+        raise error
+    await anyio.lowlevel.checkpoint_if_cancelled()
 
 
 def _authenticated_caller() -> Caller:

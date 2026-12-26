@@ -34,14 +34,23 @@ class SlidingWindowLimiter:
     def count(self, caller: Caller, limit: RateLimit) -> RateVerdict:
         """Count this call and judge it. Keyed by subject, so a fresh token does not reset the count."""
         now = self._clock()
-        self._histories = {key: value for key, value in self._histories.items() if not value.is_idle(now)}
-        history = self._histories.setdefault(caller.subject, _History())
+        history = self._history(caller, now)
         while history.expiries and history.expiries[0] <= now:
             history.expiries.popleft()
         if len(history.expiries) < limit.calls:
             history.expiries.append(now + limit.per_seconds)
             return RateVerdict.WITHIN
+        return self.refuse(caller, limit)
+
+    def refuse(self, caller: Caller, limit: RateLimit) -> RateVerdict:
+        """Say whether this is the subject's first refusal in the window, whatever the reasons were."""
+        now = self._clock()
+        history = self._history(caller, now)
         if history.refusal_expiry > now:
             return RateVerdict.REFUSED
         history.refusal_expiry = now + limit.per_seconds
         return RateVerdict.FIRST_REFUSAL
+
+    def _history(self, caller: Caller, now: float) -> _History:
+        self._histories = {key: value for key, value in self._histories.items() if not value.is_idle(now)}
+        return self._histories.setdefault(caller.subject, _History())
