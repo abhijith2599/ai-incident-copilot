@@ -11,6 +11,7 @@ import pytest
 from fault_injector.constants import Service
 from fault_injector.faults.base import FaultContext
 from fault_injector.recording.exporter import Exporter
+from fault_injector.recording.host import HostMonitor
 from fault_injector.recording.journal import Journal
 from fault_injector.recording.quiet import QuietCheck
 from fault_injector.recording.recorder import Recorder, journal_dir
@@ -27,9 +28,13 @@ class FakeTelemetry:
     noise: list[str] = field(default_factory=list)
     silence_s: float = 0
     is_mute: bool = False
+    p95_ms: float = 70
 
     def longest_silence_s(self, start: datetime, end: datetime) -> float:
         return self.silence_s
+
+    def checkout_p95_ms(self, start: datetime, end: datetime) -> float:
+        return self.p95_ms
 
     def alerts_since(self, start: datetime, end: datetime, *, pending: bool = False) -> list[str]:
         return list(self.noise)
@@ -78,6 +83,7 @@ class Studio:
         self.sleeps = 0
         self.interrupt_after: int | None = None
         self.has_load = True
+        self.cpu = 20.0
         for service in Service:
             world.compose.started[service] = NOW - timedelta(hours=1)
         world.compose.next_start = NOW
@@ -100,7 +106,7 @@ class Studio:
             quiet=QuietCheck(self.world.workspace, self.ctx, telemetry, load),
             journal=Journal(journal_dir(self.world.workspace)),
             report=self.reports.append,
-            sleep=self._sleep,
+            host=HostMonitor(wait=self._sleep, cpu_percent=lambda: self.cpu),
         )
 
     def _sleep(self, seconds: float) -> None:

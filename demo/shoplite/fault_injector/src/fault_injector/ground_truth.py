@@ -26,8 +26,19 @@ class Decoy(BaseModel):
     sha: str | None = None
 
 
+class HostLoad(BaseModel):
+    """How busy the recording laptop was, to judge later whether that shows in the telemetry."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    cpu_mean_percent: float
+    cpu_max_percent: float
+    # Checkout at the gateway in the quiet minutes before the first event.
+    baseline_p95_ms: float
+
+
 class GroundTruth(BaseModel):
-    """Schema version 1. Records written before recordings existed lack the last three fields."""
+    """Schema version 1. Records written before recordings existed lack the last four fields."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -44,6 +55,7 @@ class GroundTruth(BaseModel):
     cleared_at: UtcTime | None = None
     seed: int | None = None
     decoys: tuple[Decoy, ...] = ()
+    host: HostLoad | None = None
     # False for a recording whose answer is public, such as the one CI uses.
     counts_in_scores: bool = True
 
@@ -78,9 +90,10 @@ def _replace(path: Path, truth: GroundTruth) -> None:
     temporary.replace(path)
 
 
-def add_decoys(path: Path, seed: int, decoys: Sequence[Decoy]) -> None:
-    """Record the harmless events of a recording and the seed that chose them."""
-    _replace(path, read_ground_truth(path).model_copy(update={"seed": seed, "decoys": tuple(decoys)}))
+def add_circumstances(path: Path, seed: int, decoys: Sequence[Decoy], host: HostLoad) -> None:
+    """Record the harmless events of a recording, the seed that chose them and the load of the host."""
+    update = {"seed": seed, "decoys": tuple(decoys), "host": host}
+    _replace(path, read_ground_truth(path).model_copy(update=update))
 
 
 def close(path: Path, cleared_at: datetime) -> GroundTruth:

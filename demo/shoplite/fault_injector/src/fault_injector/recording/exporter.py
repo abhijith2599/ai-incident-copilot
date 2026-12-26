@@ -38,7 +38,7 @@ class Exporter:
         return self.root / SNAPSHOT_DIR / incident_id
 
     def export(self, incident_id: str, since: datetime) -> None:
-        """Wait until enough time has passed after the alert, then write the snapshot."""
+        """Write the snapshot, not before enough time has passed after the alert."""
         window = ["--window-minutes", str(WINDOW_MINUTES), "--wait-after-alert", str(AFTER_ALERT_S)]
         target = ["--incident-id", incident_id, "--out", str(self.path(incident_id).parent)]
         self._script(

@@ -26,6 +26,8 @@ def test_a_recording_places_the_planned_events(studio: Studio, case: Case) -> No
     assert all(abs(at - plan.offset_s) <= 5 for at, plan in zip(offsets, planned, strict=True))
     assert [decoy.sha is not None for decoy in truth.decoys] == [d.kind is DecoyKind.RELEASE for d in planned]
     assert truth.seed == case.seed
+    assert truth.host is not None
+    assert (truth.host.cpu_mean_percent, truth.host.baseline_p95_ms) == (20, 70)
     assert truth.cleared_at is not None
     assert studio.exporter.exported == [path.stem]
     assert studio.exporter.path(path.stem).is_dir()
@@ -52,12 +54,14 @@ def test_waits_until_the_window_is_free_of_the_last_recovery(studio: Studio) -> 
     assert any("too recent" in report for report in studio.reports)
 
 
-@pytest.mark.parametrize("problem", ["silence", "load", "alert"])
+@pytest.mark.parametrize("problem", ["silence", "load", "alert", "slow"])
 def test_does_not_start_while_the_shop_is_not_quiet(studio: Studio, problem: str) -> None:
     if problem == "silence":
         studio.telemetry.silence_s = 90
     if problem == "alert":
         studio.telemetry.noise = ["GatewayHighLatency"]
+    if problem == "slow":
+        studio.telemetry.p95_ms = 145
     studio.has_load = problem != "load"
     assert not studio.recorder.record(LATENCY, attempts=1)
     assert "did not become quiet" in studio.reports[-1]
@@ -81,16 +85,25 @@ def test_refuses_an_incident_it_did_not_open(studio: Studio) -> None:
 
 def test_an_alert_before_the_fault_ends_the_attempt(studio: Studio) -> None:
     offset = -plan_case(LATENCY)[0].offset_s
-    original = studio.recorder.sleep
+    original = studio.recorder.host.sleep
 
     def sleep(seconds: float) -> None:
         original(seconds)
         if studio.now >= NOW + timedelta(seconds=offset):
             studio.telemetry.noise = ["GatewayHighLatency"]
 
-    object.__setattr__(studio.recorder, "sleep", sleep)
+    studio.recorder.host.sleep = sleep  # type: ignore[method-assign]
     assert not studio.recorder.record(LATENCY, attempts=1)
     assert "active before the fault" in studio.reports[-1]
+    assert studio.unusable() == []
+    studio.assert_clean()
+
+
+def test_a_busy_host_discards_the_attempt(studio: Studio) -> None:
+    studio.cpu = 51
+    assert not studio.recorder.record(LATENCY, attempts=1)
+    assert "too busy" in studio.reports[-1]
+    assert studio.exporter.exported == []
     assert studio.unusable() == []
     studio.assert_clean()
 
@@ -111,7 +124,7 @@ def test_a_failed_gate_discards_the_snapshot_and_tries_again(studio: Studio) -> 
     assert [path.stem for path in studio.world.records()] == [second]
 
 
-@pytest.mark.parametrize("sleeps", range(1, 9))
+@pytest.mark.parametrize("sleeps", [1, 20, 33, 40, 60, 71])
 def test_an_interrupt_leaves_nothing_behind(studio: Studio, sleeps: int) -> None:
     studio.interrupt_after = sleeps
     try:

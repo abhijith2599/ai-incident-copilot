@@ -45,6 +45,19 @@ def test_first_alert_that_started_after_the_fault() -> None:
 
 
 @respx.mock
+def test_checkout_p95() -> None:
+    route = respx.get("http://127.0.0.1:9090/api/v1/query")
+    route.mock(return_value=httpx.Response(200, json={"data": {"result": [{"value": [1, "69.1"]}]}}))
+    assert Telemetry().checkout_p95_ms(START, END) == 69.1
+    assert "[330s]" in route.calls.last.request.url.params["query"]
+    empty: list[dict[str, list[object]]] = []
+    for nothing in (empty, [{"value": [1, "NaN"]}]):
+        route.mock(return_value=httpx.Response(200, json={"data": {"result": nothing}}))
+        with pytest.raises(InjectorError, match="no checkout latency"):
+            Telemetry().checkout_p95_ms(START, END)
+
+
+@respx.mock
 def test_alert_names_and_unreachable_backend() -> None:
     route = respx.get("http://127.0.0.1:9090/api/v1/query")
     series = [{"metric": {"alertname": "GatewayHighLatency"}, "value": [1, "4"]}]

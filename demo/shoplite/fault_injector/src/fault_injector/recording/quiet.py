@@ -12,6 +12,8 @@ from fault_injector.injector import Workspace
 from fault_injector.recording.telemetry import MAX_GAP_S, Telemetry
 
 QUIET: Final = timedelta(minutes=20)
+# Twice the p95 of an idle laptop (docs/benchmarks/shoplite-baseline.md).
+MAX_BASELINE_P95_MS: Final = 144.0
 
 
 @dataclass(frozen=True)
@@ -35,6 +37,11 @@ class QuietCheck:
         except InjectorError as exc:
             return [str(exc)]
 
+    def baseline_p95_ms(self) -> float:
+        """Return the checkout p95 of the last minutes."""
+        now = self.ctx.now()
+        return self.telemetry.checkout_p95_ms(now - QUIET, now)
+
     def _changes(self, start: datetime) -> list[str]:
         found = []
         recovered = self.workspace.recovered_at
@@ -48,6 +55,9 @@ class QuietCheck:
 
     def _traffic(self, start: datetime, now: datetime) -> list[str]:
         found = [f"{name} fired recently" for name in self.telemetry.alerts_since(start, now)]
+        p95 = self.baseline_p95_ms()
+        if p95 > MAX_BASELINE_P95_MS:
+            found.append(f"checkouts are slow without a fault (p95 {p95:.0f} ms)")
         silence = self.telemetry.longest_silence_s(start, now)
         if silence >= MAX_GAP_S:
             found.append(f"no gateway request for about {silence:.0f} s")

@@ -9,7 +9,8 @@ from fault_injector.errors import InjectorError
 from fault_injector.ground_truth import (
     Decoy,
     GroundTruth,
-    add_decoys,
+    HostLoad,
+    add_circumstances,
     close,
     read_ground_truth,
     write_ground_truth,
@@ -46,17 +47,19 @@ def test_started_at_is_utc_with_z(tmp_path: Path) -> None:
     assert record["symptom_service"] == "gateway"
 
 
-def test_decoys_are_added_and_old_records_still_load(tmp_path: Path) -> None:
+def test_circumstances_are_added_and_old_records_still_load(tmp_path: Path) -> None:
     path = write_ground_truth(tmp_path, _truth())
     old = json.loads(path.read_text("utf-8"))
-    for name in ("seed", "decoys", "counts_in_scores"):
+    for name in ("seed", "decoys", "host", "counts_in_scores"):
         del old[name]
     path.write_text(json.dumps(old), "utf-8")
     assert read_ground_truth(path).counts_in_scores
     decoy = Decoy(kind=DecoyKind.RELEASE, service=Service.ORDERS, at=STARTED, sha="ab12")
-    add_decoys(path, 7, [decoy])
+    host = HostLoad(cpu_mean_percent=21.5, cpu_max_percent=60, baseline_p95_ms=70)
+    add_circumstances(path, 7, [decoy], host)
     truth = read_ground_truth(path)
     assert (truth.seed, truth.started_at) == (7, _truth().started_at.replace(microsecond=123000))
+    assert truth.host == host
     assert [(d.kind, d.service, d.sha) for d in truth.decoys] == [("release", "orders", "ab12")]
 
 

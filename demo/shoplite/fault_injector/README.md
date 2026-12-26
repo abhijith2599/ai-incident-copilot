@@ -52,8 +52,10 @@ word about faults. The same ShopLite source gives the same baseline commit on ev
 `record` takes any number of cases and runs unattended:
 
 1. It checks that the checkout is clean, no incident is open and Locust runs.
-2. It waits for 20 quiet minutes: steady traffic, no alert, no start of a service, no recovery.
+2. It waits for 20 quiet minutes: steady traffic, no alert, no start of a service, no recovery, and
+   a checkout p95 of at most 144 ms, twice that of an idle laptop.
 3. It runs the harmless events and the fault, waits for the alert, exports 15 minutes before to 5 after it, and clears.
+   A mean host CPU above 50 % ends the attempt. The answer file keeps the load and the p95.
 4. It checks the snapshot (`backend/scripts/check_recording.py`): all sources complete, no pause in the traffic above 60 s,
    every harmless event inside the window and nothing else, no trace of another fault. A snapshot that fails is deleted
    and recorded again (`--attempts`, default 2).

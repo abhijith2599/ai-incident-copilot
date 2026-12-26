@@ -1,6 +1,5 @@
 """One recording from the quiet period to the checked snapshot."""
 
-import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -12,11 +11,12 @@ from fault_injector.constants import RECORDINGS_NAME, DecoyKind
 from fault_injector.errors import InjectorError, RefusedError
 from fault_injector.faults.base import FaultContext
 from fault_injector.faults.registry import FAULTS
-from fault_injector.ground_truth import Decoy, GroundTruth, add_decoys
+from fault_injector.ground_truth import Decoy, GroundTruth, add_circumstances
 from fault_injector.incident import format_utc
 from fault_injector.injector import Workspace
 from fault_injector.paths import record_path
-from fault_injector.recording.exporter import Exporter
+from fault_injector.recording.exporter import AFTER_ALERT_S, Exporter
+from fault_injector.recording.host import HostMonitor
 from fault_injector.recording.journal import Journal
 from fault_injector.recording.quiet import QuietCheck
 from fault_injector.recording.rehearsal import build_ahead
@@ -27,6 +27,8 @@ QUIET_TIMEOUT: Final = timedelta(minutes=90)
 QUIET_POLL_S: Final = 30.0
 ALERT_TIMEOUT: Final = timedelta(minutes=8)
 ALERT_POLL_S: Final = 5.0
+# Above 50 % the shop is visibly slower (docs/benchmarks/shoplite-baseline.md).
+MAX_CPU_MEAN_PERCENT: Final = 50.0
 CLEAR_ATTEMPTS: Final = 5
 CLEAR_RETRY_S: Final = 60.0
 # A pending alert this shortly before the fault would start the clock of the real one.
@@ -51,7 +53,7 @@ class Recorder:
     quiet: QuietCheck
     journal: Journal
     report: Callable[[str], None]
-    sleep: Callable[[float], None] = time.sleep
+    host: HostMonitor
 
     def record(self, case: Case, attempts: int) -> bool:
         """Record a case unless that is already done; return whether there is a usable snapshot.
@@ -98,7 +100,7 @@ class Recorder:
                 injector.clear(self.workspace, self.ctx)
             except InjectorError as exc:
                 self.report(f"not healthy yet: {exc}")
-                self.sleep(CLEAR_RETRY_S)
+                self.host.sleep(CLEAR_RETRY_S)
             else:
                 return
         injector.clear(self.workspace, self.ctx)
@@ -125,6 +127,8 @@ class Recorder:
     def _stage(self, case: Case, ctx: FaultContext) -> GroundTruth:
         """Run the harmless events and the fault, and wait for the alert."""
         planned = plan_case(case)
+        baseline_p95_ms = self.quiet.baseline_p95_ms()
+        self.host.start()
         begin = ctx.now()
         fault_at = begin + timedelta(seconds=-planned[0].offset_s)
         decoys = self._run_decoys(ctx, [decoy for decoy in planned if decoy.offset_s < 0], fault_at)
@@ -135,9 +139,14 @@ class Recorder:
         self.report(f"{case.name}: injected at {format_utc(truth.started_at)}")
         after = [decoy for decoy in planned if decoy.offset_s > 0]
         decoys += self._run_decoys(ctx, after, truth.started_at)
-        add_decoys(record_path(self.workspace.root, truth.incident_id), case.seed, decoys)
         alert_at = self._wait_for_alert(truth.started_at)
         self.report(f"{case.name}: alert at {format_utc(alert_at)}")
+        self._sleep_until(alert_at + timedelta(seconds=AFTER_ALERT_S))
+        load = self.host.load(baseline_p95_ms)
+        self.report(f"{case.name}: host CPU {load.cpu_mean_percent} % (max {load.cpu_max_percent} %)")
+        if load.cpu_mean_percent > MAX_CPU_MEAN_PERCENT:
+            raise InjectorError(f"the host was too busy ({load.cpu_mean_percent} % CPU)")
+        add_circumstances(record_path(self.workspace.root, truth.incident_id), case.seed, decoys, load)
         return truth
 
     def _run_decoys(
@@ -158,7 +167,7 @@ class Recorder:
             if (text := ", ".join(problems)) != last:
                 self.report(f"{case.name}: waiting: {text}")
                 last = text
-            self.sleep(QUIET_POLL_S)
+            self.host.sleep(QUIET_POLL_S)
 
     def _require_calm(self, begin: datetime) -> None:
         now = self.ctx.now()
@@ -171,11 +180,11 @@ class Recorder:
         while (alert_at := self.telemetry.alert_firing_since(since)) is None:
             if self.ctx.now() > since + ALERT_TIMEOUT:
                 raise InjectorError("no alert fired")
-            self.sleep(ALERT_POLL_S)
+            self.host.sleep(ALERT_POLL_S)
         return alert_at
 
     def _sleep_until(self, moment: datetime) -> None:
-        self.sleep(max((moment - self.ctx.now()).total_seconds(), 0))
+        self.host.sleep(max((moment - self.ctx.now()).total_seconds(), 0))
 
 
 def _run_decoy(ctx: FaultContext, decoy: PlannedDecoy) -> Decoy:

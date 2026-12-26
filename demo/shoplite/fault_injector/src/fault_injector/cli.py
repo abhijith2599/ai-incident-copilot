@@ -22,6 +22,7 @@ from fault_injector.interrupts import interrupt_on_terminate
 from fault_injector.locking import exclusive_lock
 from fault_injector.paths import deploy_repo_dir, find_repo_root, state_dir
 from fault_injector.recording.exporter import Exporter
+from fault_injector.recording.host import HostMonitor
 from fault_injector.recording.journal import Journal
 from fault_injector.recording.quiet import QuietCheck
 from fault_injector.recording.recorder import Recorder, journal_dir
@@ -67,6 +68,7 @@ def build_recorder(workspace: Workspace, ctx: FaultContext) -> Recorder:
         exporter=Exporter(workspace.root),
         quiet=QuietCheck(workspace, ctx, telemetry, load_container),
         journal=Journal(journal_dir(workspace)),
+        host=HostMonitor(),
         report=lambda text: print(f"{format_utc(_now())} {text}", flush=True),
     )
 
