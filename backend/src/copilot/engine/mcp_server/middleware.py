@@ -1,7 +1,8 @@
 """The gate in front of every tool.
 
-Order of a call: token, method allow-list, rate limit, validation and policy, audit record, tool, outcome. It
-runs before the SDK parses the parameters, so a malformed call is judged and recorded like any other.
+Order of a call: token, method allow-list, rate limit, validation and policy, audit record, slot, tool,
+outcome. It runs before the SDK parses the parameters, so a malformed call is judged and recorded like any
+other. The record comes before any waiting, so hanging up can't take a call out of the audit log.
 """
 
 import time
@@ -18,10 +19,10 @@ from pydantic import ValidationError
 from copilot.core.logging import get_logger
 from copilot.core.messages import Message
 from copilot.engine.mcp_server.answers import FAILED, WireResult, conclude
+from copilot.engine.mcp_server.audit_writer import AuditWriter
 from copilot.engine.mcp_server.contracts import (
     AuditLog,
     Caller,
-    CallResult,
     CheckedCall,
     DecisionCode,
     PolicyEngine,
@@ -32,10 +33,11 @@ from copilot.engine.mcp_server.contracts import (
 )
 from copilot.engine.mcp_server.log_guard import describe, guard_sdk_logs
 from copilot.engine.mcp_server.messages import REFUSALS, ServerMessages
+from copilot.engine.mcp_server.slots import CallSlots
 from copilot.engine.mcp_server.tool_call import ToolCall, with_call
 
-AUDIT_TIMEOUT_S: Final = 2.0
-MAX_CONCURRENT_CALLS: Final = 4
+# For waiting and running together. It cannot stop a tool that blocks its thread, so tools must be async.
+CALL_TIMEOUT_S: Final = 30.0
 LIST_TOOLS: Final = "tools/list"
 CALL_TOOL: Final = "tools/call"
 ALLOWED_REQUESTS: Final = frozenset({"initialize", "ping", "server/discover", LIST_TOOLS, CALL_TOOL})
@@ -53,8 +55,9 @@ class AccessMiddleware:
         """Guard one server process; the limits on calls hold for this instance."""
         self._policy = policy
         self._limiter = limiter
-        self._audit = audit
-        self._slots = anyio.Semaphore(MAX_CONCURRENT_CALLS)
+        self._audit = AuditWriter(audit)
+        self._slots = CallSlots()
+        self._unreported: set[str] = set()  # subjects whose rate-limit row could not be written yet
         guard_sdk_logs()  # here, so that no host can forget it
 
     async def __call__(self, ctx: RequestContext, call_next: CallNext) -> HandlerResult:
@@ -65,6 +68,7 @@ class AccessMiddleware:
         if ctx.method not in ALLOWED_REQUESTS:
             _refuse(METHOD_NOT_FOUND, ServerMessages.METHOD_NOT_FOUND)
         if ctx.method == LIST_TOOLS:
+            # Not rate-limited: it reads only the catalogue, and SDK clients list before their first call.
             return self._visible(caller, await call_next(ctx))
         if ctx.method == CALL_TOOL:
             return await self._call(caller, ctx, call_next)
@@ -74,59 +78,57 @@ class AccessMiddleware:
         role = self._policy.role_policy(caller)
         names = {tool.value for tool in role.tools} if role else set[str]()
         result = _wire(listing)
-        return {**result, "tools": [tool for tool in result["tools"] if tool["name"] in names]}
+        # Answers are text only, and clients refuse one without the structured content that a schema promises.
+        tools = [
+            {key: value for key, value in tool.items() if key != "outputSchema"}
+            for tool in result["tools"]
+            if tool["name"] in names
+        ]
+        return {**result, "tools": tools}
 
     async def _call(self, caller: Caller, ctx: RequestContext, call_next: CallNext) -> WireResult:
         name, arguments = _requested(ctx.params)
         checked = self._check(caller, name, arguments)
-        async with self._slots:
-            record = ToolCallRecord.of(caller, name, arguments, checked)
-            await self._record(record)
-            if checked.tool is None or checked.arguments is None or not checked.allowed:
-                _refuse(INVALID_PARAMS, REFUSALS[checked.code])
-            call = ToolCall(caller, checked.tool, checked.arguments, checked.services)
-            return await self._run(with_call(ctx, call), call, record, call_next)
+        record = ToolCallRecord.of(caller, name, arguments, checked)
+        if not await self._audit.record(record):
+            if checked.code is DecisionCode.RATE_LIMITED:
+                self._unreported.add(caller.subject)
+            _refuse(INTERNAL_ERROR, ServerMessages.NOT_RECORDED)
+        if checked.tool is None or checked.arguments is None or not checked.allowed:
+            _refuse(INVALID_PARAMS, REFUSALS[checked.code])
+        call = ToolCall(caller, checked.tool, checked.arguments, checked.services)
+        return await self._run(with_call(ctx, call), call, record, call_next)
 
     def _check(self, caller: Caller, name: str, arguments: object) -> CheckedCall:
         role = self._policy.role_policy(caller)
         verdict = self._limiter.count(caller, role.rate_limit if role else UNCONFIGURED_LIMIT)
-        if verdict is RateVerdict.REFUSED:  # this window already has its audit row
+        is_unreported = caller.subject in self._unreported
+        self._unreported.discard(caller.subject)
+        if verdict is RateVerdict.WITHIN:
+            return self._policy.check(caller, name, arguments)
+        if verdict is RateVerdict.REFUSED and not is_unreported:  # this window already has its audit row
             _refuse(INVALID_PARAMS, REFUSALS[DecisionCode.RATE_LIMITED])
-        if verdict is RateVerdict.FIRST_REFUSAL:
-            return CheckedCall(code=DecisionCode.RATE_LIMITED)
-        return self._policy.check(caller, name, arguments)
-
-    async def _record(self, record: ToolCallRecord) -> None:
-        # Shielded: a client that disconnects must not leave a row that may or may not have been written.
-        try:
-            with anyio.fail_after(AUDIT_TIMEOUT_S, shield=True):
-                await self._audit.record(record)
-        except Exception as exc:  # whatever the reason: a call without a record must not run
-            log.error("tool_call_not_recorded", call_id=str(record.id), error=describe(exc))
-            _refuse(INTERNAL_ERROR, ServerMessages.NOT_RECORDED)
+        return CheckedCall(code=DecisionCode.RATE_LIMITED)
 
     async def _run(
         self, ctx: RequestContext, call: ToolCall, record: ToolCallRecord, call_next: CallNext
     ) -> WireResult:
-        started = time.perf_counter()
-        result = FAILED  # stays so when the tool raises or the client disconnects
+        result = FAILED  # stays so when the tool raises or hangs, or the client disconnects
+        started: float | None = None
         try:
-            conclusion = conclude(_wire(await call_next(ctx)), record, call.report)
+            with anyio.fail_after(CALL_TIMEOUT_S):
+                async with self._slots.hold(call.caller.subject):
+                    started = time.perf_counter()
+                    raw = _wire(await call_next(ctx))
+            conclusion = conclude(raw, record, call.report)
             result = conclusion.result
         except Exception as exc:  # nothing about a crash may reach the client
             log.error("tool_call_failed", call_id=str(record.id), error=describe(exc))
             _refuse(INTERNAL_ERROR, ServerMessages.TOOL_FAILED)
         finally:
-            elapsed_ms = round((time.perf_counter() - started) * 1000)
-            await self._finish(record, result.model_copy(update={"duration_ms": elapsed_ms}))
+            elapsed_ms = 0 if started is None else round((time.perf_counter() - started) * 1000)
+            await self._audit.finish(record, result.model_copy(update={"duration_ms": elapsed_ms}))
         return conclusion.answer
-
-    async def _finish(self, record: ToolCallRecord, result: CallResult) -> None:
-        try:
-            with anyio.fail_after(AUDIT_TIMEOUT_S, shield=True):
-                await self._audit.finish(record.id, result)
-        except Exception as exc:  # the tool has already run, so its answer still goes out
-            log.error("tool_outcome_not_recorded", call_id=str(record.id), error=describe(exc))
 
 
 def _authenticated_caller() -> Caller:

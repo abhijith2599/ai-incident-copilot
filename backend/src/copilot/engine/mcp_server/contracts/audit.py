@@ -36,7 +36,11 @@ class RejectedInput(BaseModel):
 
 
 class ToolCallRecord(BaseModel):
-    """One attempted call, written before the tool runs."""
+    """One attempted call, written before the tool runs.
+
+    An allowed call without an outcome may not have run: the server can stop, or give up on a slow insert,
+    between the two writes.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 

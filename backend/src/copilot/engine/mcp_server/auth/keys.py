@@ -1,8 +1,11 @@
-"""The Ed25519 key pair of one laptop. The server reads only the public half."""
+"""The Ed25519 key pair of one laptop. The server reads only the public half.
+
+The private key file asks for owner-only access, which Windows ignores: there it is as private as its folder.
+"""
 
 import os
+import tempfile
 from pathlib import Path
-from typing import Final
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import (
@@ -15,8 +18,6 @@ from cryptography.hazmat.primitives.serialization import (
 )
 
 from copilot.engine.mcp_server.errors import KeyFileError
-
-_OWNER_ONLY: Final = 0o600
 
 
 def load_public_key(path: Path) -> Ed25519PublicKey:
@@ -32,26 +33,50 @@ def load_public_key(path: Path) -> Ed25519PublicKey:
 
 def ensure_key_pair(private_path: Path, public_path: Path) -> Ed25519PrivateKey:
     """Return the signing key, creating the pair on first use. An existing private key is never replaced."""
+    if private_path.resolve() == public_path.resolve():
+        raise KeyFileError("the private and the public key need different files")
     if not private_path.exists():
         _create_private_key(private_path)
     key = _load_private_key(private_path)
     public_pem = key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
-    if not public_path.exists() or public_path.read_bytes() != public_pem:
-        public_path.parent.mkdir(parents=True, exist_ok=True)
-        public_path.write_bytes(public_pem)
+    if not public_path.exists():
+        _publish(public_path, public_pem)
+    if public_path.read_bytes() != public_pem:  # left over from another private key
+        _write_whole(public_path, public_pem).replace(public_path)
     return key
 
 
 def _create_private_key(path: Path) -> None:
     pem = Ed25519PrivateKey.generate().private_bytes(Encoding.PEM, PrivateFormat.PKCS8, NoEncryption())
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # O_EXCL: of two commands started together, one creates the key and the other fails, not replaces it.
+    _publish(path, pem)
+
+
+def _publish(path: Path, content: bytes) -> None:
+    """Create `path` with all of `content`, or leave the file that is already there."""
+    draft = _write_whole(path, content)
     try:
-        descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, _OWNER_ONLY)
-    except FileExistsError as exc:
-        raise KeyFileError("another command is creating the key pair; try again") from exc
-    with os.fdopen(descriptor, "wb") as file:
-        file.write(pem)
+        # A link, not a rename, which would replace the file of a command started at the same moment.
+        path.hardlink_to(draft)
+    except FileExistsError:
+        pass  # that command won, and its file is complete
+    finally:
+        draft.unlink()
+
+
+def _write_whole(target: Path, content: bytes) -> Path:
+    """Write a temporary file beside `target`, so that a crash never leaves half a key under its name."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, name = tempfile.mkstemp(dir=target.parent, suffix=".pem")  # readable by the owner only
+    draft = Path(name)
+    try:
+        with os.fdopen(descriptor, "wb") as file:
+            file.write(content)
+            file.flush()
+            os.fsync(file.fileno())
+    except BaseException:
+        draft.unlink()
+        raise
+    return draft
 
 
 def _load_private_key(path: Path) -> Ed25519PrivateKey:

@@ -1,6 +1,7 @@
 """What the attack tests cannot reach: keys, limiter memory, and mistakes in setting up the server."""
 
 import re
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from pathlib import Path
 
@@ -37,6 +38,34 @@ def test_key_pair_is_created_once_and_verifies(tmp_path: Path) -> None:
     ensure_key_pair(private, public)
     assert private.read_bytes() == first
     load_public_key(public)
+
+
+def test_key_files_must_differ(tmp_path: Path) -> None:
+    for public in (tmp_path / "key.pem", tmp_path / "x" / ".." / "key.pem"):
+        with pytest.raises(KeyFileError, match="different"):
+            ensure_key_pair(tmp_path / "key.pem", public)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_crash_while_writing_leaves_no_key(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    def crash(_: int) -> None:
+        raise OSError("disk full")
+
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    monkeypatch.setattr("os.fsync", crash)
+    with pytest.raises(OSError, match="disk full"):
+        ensure_key_pair(private, public)
+    assert list(tmp_path.iterdir()) == []
+    monkeypatch.undo()
+    ensure_key_pair(private, public)
+
+
+def test_commands_started_together_share_one_key(tmp_path: Path) -> None:
+    private, public = tmp_path / "private.pem", tmp_path / "public.pem"
+    with ThreadPoolExecutor(8) as pool:
+        keys = list(pool.map(lambda _: ensure_key_pair(private, public).private_bytes_raw(), range(16)))
+    assert set(keys) == {ensure_key_pair(private, public).private_bytes_raw()}
+    assert {path.name for path in tmp_path.iterdir()} == {"private.pem", "public.pem"}
 
 
 def test_server_refuses_other_keys(tmp_path: Path) -> None:

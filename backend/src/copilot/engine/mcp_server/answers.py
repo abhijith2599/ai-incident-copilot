@@ -4,6 +4,8 @@ import hashlib
 from dataclasses import dataclass
 from typing import Any, Final
 
+from mcp_types import SERVER_INFO_META_KEY
+
 from copilot.engine.mcp_server.contracts import CallOutcome, CallResult, ToolCallRecord, evidence_id
 from copilot.engine.mcp_server.messages import ServerMessages
 from copilot.engine.mcp_server.tool_call import ToolReport
@@ -23,14 +25,21 @@ class Conclusion:
 
 
 def conclude(raw: WireResult, record: ToolCallRecord, report: ToolReport) -> Conclusion:
-    """Give an answer its evidence id. The text of a failure is replaced, because it can quote internals."""
+    """Give an answer its evidence id. The text of a failure is replaced, because it can quote internals.
+
+    Raises `ValueError` unless the tool returned exactly one text block. The answer is rebuilt from that text:
+    whatever else the result held, structured content included, would reach the client without being recorded.
+    """
     if raw.get("isError"):
-        return Conclusion(_failure(raw), FAILED)
-    text = "\n".join(block["text"] for block in raw["content"] if block.get("type") == "text")
+        return Conclusion(_answer(raw, [ServerMessages.TOOL_FAILED.text], is_error=True), FAILED)
+    content = raw.get("content") or []
+    if len(content) != 1 or content[0].get("type") != "text":
+        raise ValueError("a tool must return one text block")
+    text = content[0]["text"]
     # From the recorded arguments, so that anyone can recompute the id from the audit log.
     evidence = evidence_id(record.tool, record.arguments or {}, text)
-    line = {"type": "text", "text": EVIDENCE_LINE.format(id=evidence)}
-    meta = {**(raw.get("_meta") or {}), CALL_ID_META: str(record.id)}
+    answer = _answer(raw, [text, EVIDENCE_LINE.format(id=evidence)])
+    answer["_meta"][CALL_ID_META] = str(record.id)
     result = CallResult(
         outcome=CallOutcome.UNAVAILABLE if report.unavailable else CallOutcome.OK,
         duration_ms=0,
@@ -39,9 +48,12 @@ def conclude(raw: WireResult, record: ToolCallRecord, report: ToolReport) -> Con
         sha256=hashlib.sha256(text.encode("utf-8", "backslashreplace")).hexdigest(),
         evidence_id=evidence,
     )
-    return Conclusion({**raw, "content": [*raw["content"], line], "_meta": meta}, result)
+    return Conclusion(answer, result)
 
 
-def _failure(raw: WireResult) -> WireResult:
-    kept = {key: value for key, value in raw.items() if key != "structuredContent"}
-    return {**kept, "content": [{"type": "text", "text": ServerMessages.TOOL_FAILED.text}]}
+def _answer(raw: WireResult, texts: list[str], *, is_error: bool = False) -> WireResult:
+    """A result with these texts, and of `raw` only what the SDK itself added for the protocol."""
+    meta = {key: value for key, value in (raw.get("_meta") or {}).items() if key == SERVER_INFO_META_KEY}
+    protocol = {key: raw[key] for key in ("resultType",) if key in raw}
+    content = [{"type": "text", "text": text} for text in texts]
+    return {**protocol, "content": content, "isError": is_error, "_meta": meta}

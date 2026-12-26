@@ -24,6 +24,9 @@ GUARDED_LOGGERS: Final = (
 )
 
 
+_MAX_CAUSES: Final = 10  # causes can form a circle
+
+
 def guard_sdk_logs() -> None:
     """Replace tracebacks in SDK logs by the error type and place. Safe to call repeatedly."""
     for name in GUARDED_LOGGERS:
@@ -32,7 +35,9 @@ def guard_sdk_logs() -> None:
 
 def describe(error: BaseException) -> str:
     """Name the error at the root and the function that raised it, without its message or file."""
-    while error.__cause__ is not None:
+    for _ in range(_MAX_CAUSES):
+        if error.__cause__ is None:
+            break
         error = error.__cause__
     return f"{type(error).__name__} in {_innermost(error.__traceback__)}"
 
