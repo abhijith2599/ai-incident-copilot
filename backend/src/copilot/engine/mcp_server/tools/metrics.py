@@ -10,7 +10,6 @@ from pydantic import BaseModel
 from copilot.engine.mcp_server.contracts import ServiceWindowArgs
 from copilot.engine.mcp_server.tools.answer import Moment, Part, Period, Unavailable, WindowAnswer
 from copilot.engine.telemetry.analysis.series import resample
-from copilot.engine.telemetry.limits import MIN_STEP_S
 from copilot.engine.telemetry.models import MetricName, MetricPoint, UnavailableReason
 from copilot.engine.telemetry.provider import TelemetryProvider
 
@@ -44,7 +43,7 @@ class Reading(Part):
 
 
 class Series(Part):
-    """`points` are averages over `step_s` seconds; the readings are single samples."""
+    """`points` are averages over the `step_s` seconds after their time; the readings are single samples."""
 
     unit: str
     min: Reading
@@ -78,7 +77,7 @@ async def metric(
     """One metric of one service."""
     if args.service not in services:
         return Unavailable(reason=UnavailableReason.NO_SUCH_SERVICE)
-    result = await provider.metric_range(args.service, name, args.window, MIN_STEP_S)
+    result = await provider.metric_range(args.service, name, args.window, step_s=None)
     if result.reason is not None:
         return Unavailable(reason=result.reason)
     if not result.items:  # no sample in this window: nobody can tell the value

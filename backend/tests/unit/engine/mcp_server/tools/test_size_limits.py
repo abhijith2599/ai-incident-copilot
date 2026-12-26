@@ -23,7 +23,7 @@ from copilot.engine.telemetry import (
 )
 from copilot.engine.telemetry.analysis.traces import summarise
 from tests.unit.engine.mcp_server.tools.calling import CALLS, text_of
-from tests.unit.engine.mcp_server.tools.stub_provider import SERVICES, StubProvider
+from tests.unit.engine.mcp_server.tools.stub_provider import SERVICES, StubProvider, examples
 from tests.unit.engine.telemetry.analysis.builders import at
 
 # Quotes and backslashes double in JSON; the others are removed, multi-byte, or split lines.
@@ -134,7 +134,7 @@ class Chaos:
         )
         answers: dict[str, list[Any]] = {
             "metric_range": [MetricPoint(ts=at(15 * n), value=self.number()) for n in range(120)],
-            "search_logs": [self.log() for _ in range(500)],
+            "log_examples": examples([self.log() for _ in range(500)]).items,
             "error_signatures": [report],
             "process_starts": sorted(self.moment() for _ in range(500)),
             "traces": [trace] * 10,

@@ -4,7 +4,7 @@ from collections.abc import Set as AbstractSet
 from datetime import datetime
 from typing import Protocol, runtime_checkable
 
-from copilot.engine.telemetry.evidence import CommitDiff, ErrorReport, ServiceEdge
+from copilot.engine.telemetry.evidence import CommitDiff, ErrorReport, LogExamples, ServiceEdge
 from copilot.engine.telemetry.models import (
     Alert,
     DeployMarker,
@@ -33,13 +33,26 @@ class TelemetryProvider(Protocol):
         ...
 
     async def metric_range(
-        self, service: str, metric: MetricName, window: TimeWindow, step_s: int = 30
+        self, service: str, metric: MetricName, window: TimeWindow, step_s: int | None = 30
     ) -> QueryResult[MetricPoint]:
-        """Averages of `metric` over `step_s` seconds; `unavailable` if the service has no such series."""
+        """Averages of `metric` over `step_s` seconds, each at the start of its bucket.
+
+        Without `step_s`, the samples with the time they were taken. `unavailable` if the service has no such
+        series.
+        """
         ...
 
     async def search_logs(self, service: str, window: TimeWindow, query: LogQuery) -> QueryResult[LogRecord]:
         """Log lines of `service` matching `query`, oldest first."""
+        ...
+
+    async def log_examples(
+        self, service: str, window: TimeWindow, query: LogQuery
+    ) -> QueryResult[LogExamples]:
+        """One set of up to `query.limit` matching lines, chosen from the whole window by `pick_examples`.
+
+        `truncated` means that not every matching line could be read, so a kind may be missing.
+        """
         ...
 
     async def error_signatures(self, service: str, window: TimeWindow) -> QueryResult[ErrorReport]:

@@ -10,7 +10,7 @@ from typing import Any
 
 from copilot.engine.telemetry.analysis.traces import TraceTotals, summarise
 from copilot.engine.telemetry.levels import LEVEL_ALIASES, levels_from, to_level
-from copilot.engine.telemetry.models import LogLevel, LogRecord, MetricPoint, Span, TraceSummary
+from copilot.engine.telemetry.models import LogLevel, LogQuery, LogRecord, MetricPoint, Span, TraceSummary
 
 Row = tuple[Any, ...]
 
@@ -19,6 +19,14 @@ def level_spellings(minimum: LogLevel) -> list[str]:
     """Every raw spelling in the files that normalises to `minimum` or to a more severe level."""
     levels = levels_from(minimum)
     return [*levels, *(raw for raw, canonical in LEVEL_ALIASES.items() if canonical in levels)]
+
+
+def log_filters(
+    query: LogQuery,
+) -> tuple[list[str] | None, list[str] | None, str | None, str | None, str | None]:
+    """The filter parameters of `queries.MATCHING_LINES`."""
+    levels = level_spellings(query.min_level) if query.min_level else None
+    return levels, levels, query.contains, query.contains, query.contains
 
 
 def _utc(value: datetime) -> datetime:

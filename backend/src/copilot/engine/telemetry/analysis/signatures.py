@@ -95,7 +95,7 @@ def group_errors(records: Iterable[LogRecord]) -> list[ErrorSignature]:
     groups: dict[Hashable, _Group] = {}
     # The order of the backend must not matter, not even for lines with the same time.
     relevant = (record for record in records if record.level in _WORST_FIRST)
-    for record in sorted(relevant, key=_order):
+    for record in sorted(relevant, key=stable_order):
         traceback = parse_traceback(exception_text(record))
         kind = _exception_kind(record, traceback) if traceback else _message_kind(record)
         if kind.key not in groups:
@@ -119,7 +119,14 @@ def error_report(
     return report, len(signatures) > MAX_SIGNATURES
 
 
-def _order(record: LogRecord) -> tuple[datetime, str, str, str, str]:
+def kind_of(record: LogRecord) -> Hashable:
+    """What a line has in common with the other lines about the same cause."""
+    traceback = parse_traceback(exception_text(record))
+    return (_exception_kind(record, traceback) if traceback else _message_kind(record)).key
+
+
+def stable_order(record: LogRecord) -> tuple[datetime, str, str, str, str]:
+    """By time, and always the same for lines with the same time, whatever the order of the backend."""
     names = (_ERROR_ATTRIBUTE, _UPSTREAM_ATTRIBUTE, _STATUS_ATTRIBUTE)
     details = "|".join(str(record.attributes.get(name)) for name in names)
     return record.ts, record.trace_id or "", record.message, details, exception_text(record)

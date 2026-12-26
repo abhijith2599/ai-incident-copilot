@@ -1,5 +1,6 @@
 """A provider that returns whatever a test puts in, to feed the tools with data no real system would hold."""
 
+from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
 from datetime import datetime
 from typing import Any
@@ -9,6 +10,8 @@ from copilot.engine.telemetry import (
     CommitDiff,
     DeployMarker,
     ErrorReport,
+    LogExamples,
+    LogLevel,
     LogQuery,
     LogRecord,
     MetricName,
@@ -20,8 +23,17 @@ from copilot.engine.telemetry import (
     TraceSummary,
     UnavailableReason,
 )
+from copilot.engine.telemetry.analysis.examples import pick_examples
 
 SERVICES = frozenset({"gateway", "orders", "payments", "inventory", "shoplite-redis"})
+
+
+def examples(records: Sequence[LogRecord], *, truncated: bool = False, **lines: int) -> QueryResult[Any]:
+    """What a provider says about `records`; `lines` are the counts per level."""
+    counts = {LogLevel(level): count for level, count in lines.items()}
+    return QueryResult.ok([pick_examples(records, 50, counts)], truncated)
+
+
 UNKNOWN: QueryResult[Any] = QueryResult[Any].unavailable(UnavailableReason.NO_SUCH_SERIES)
 
 
@@ -39,12 +51,17 @@ class StubProvider:
         return self._answers.get(name, UNKNOWN)
 
     async def metric_range(
-        self, service: str, metric: MetricName, window: TimeWindow, step_s: int = 30
+        self, service: str, metric: MetricName, window: TimeWindow, step_s: int | None = 30
     ) -> QueryResult[MetricPoint]:
         return self._answer("metric_range", service, metric, window, step_s)
 
     async def search_logs(self, service: str, window: TimeWindow, query: LogQuery) -> QueryResult[LogRecord]:
         return self._answer("search_logs", service, window, query)
+
+    async def log_examples(
+        self, service: str, window: TimeWindow, query: LogQuery
+    ) -> QueryResult[LogExamples]:
+        return self._answer("log_examples", service, window, query)
 
     async def error_signatures(self, service: str, window: TimeWindow) -> QueryResult[ErrorReport]:
         return self._answer("error_signatures", service, window)

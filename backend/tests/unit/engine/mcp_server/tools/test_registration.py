@@ -13,7 +13,8 @@ from copilot.engine.mcp_server.contracts import CATALOGUE, Caller, Role, ToolArg
 from copilot.engine.mcp_server.tools import MAX_CHARS, register_tools
 from copilot.engine.telemetry import TelemetryProvider
 from tests.unit.engine.mcp_server.tools.calling import CALLS, ask
-from tests.unit.engine.mcp_server.tools.stub_provider import SERVICES, StubProvider
+from tests.unit.engine.mcp_server.tools.stub_provider import SERVICES, StubProvider, examples
+from tests.unit.engine.telemetry.analysis.builders import record
 
 
 @dataclass
@@ -105,6 +106,11 @@ async def test_the_audit_log_learns_how_the_answer_ended() -> None:
     async with Client(server_for(call, StubProvider())) as client:
         await client.call_tool("error_rate", CALLS[ToolName.ERROR_RATE])
     assert call.report == _Report(unavailable=True)
+    cut = StubProvider(log_examples=examples([record("x")], truncated=True))
+    partial = allowed(ToolName.LOG_ERRORS)
+    async with Client(server_for(partial, cut)) as client:
+        await client.call_tool("log_errors", CALLS[ToolName.LOG_ERRORS])
+    assert partial.report == _Report(truncated=True)
 
 
 class _Hanging(StubProvider):

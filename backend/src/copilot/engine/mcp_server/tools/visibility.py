@@ -1,4 +1,9 @@
-"""What a caller may see. The policy decides which services; the tools keep every other one out of answers."""
+"""What a caller may see. The policy decides which services; the tools keep every other one out of answers.
+
+This holds for services, addresses, spans, edges, deploys and file names. Free text is shown as written: a log
+line, commit message or diff of a visible service can still mention a hidden one, so a role that must not
+learn that a service exists must not read the logs of the services that call it.
+"""
 
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass

@@ -12,7 +12,7 @@ import json
 import sys
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
@@ -21,16 +21,16 @@ from copilot.engine.mcp_server.tools import run_tool
 from copilot.engine.telemetry.models import Alert, TimeWindow
 from copilot.engine.telemetry.provider import TelemetryProvider
 from copilot.engine.telemetry.snapshot.provider import SnapshotProvider
+from scripts.walk_reading import MARGIN, CostlyStep, Json, Rise, costliest_step, edge_to, find_rise, iso
 
 MAX_WALK_CHARS: Final = 24_000
 MAX_HOPS: Final = 6
 BEFORE: Final = timedelta(minutes=10)
 AFTER: Final = timedelta(minutes=3)
-MARGIN: Final = timedelta(minutes=2)
 DEPLOY_LOOKBACK: Final = timedelta(minutes=15)
-ELEVATED_SHARE: Final = 0.25  # of the level around the alert
+EXPLAINING_SHARE: Final = 0.5  # of the added time
+SMALLEST_RISE: Final = {ToolName.ERROR_RATE: 0.01, ToolName.LATENCY_P95: 50}  # share of requests, ms
 
-Json = dict[str, Any]  # a parsed answer, whose shape depends on the tool
 ToolCaller = Callable[[ToolName, Json], Awaitable[str]]
 
 
@@ -59,47 +59,57 @@ class Walk:
 
 @dataclass(frozen=True)
 class Focus:
-    """The time around the start of the problem, as tool arguments."""
+    """The time around the start of the problem."""
 
-    onset: datetime
+    rise: Rise
     end: datetime
 
     def since(self, before: timedelta) -> Json:
-        """A window that starts `before` the onset."""
-        return {"start": _iso(self.onset - before), "end": _iso(self.end)}
+        """A window, as tool arguments, that starts `before` the onset."""
+        return {"start": iso(self.rise.onset - before), "end": iso(self.end)}
 
 
 async def walk(call: ToolCaller, alert: Alert) -> Walk:
-    """Follow the alert: when did it start, which service fails first, what changed there."""
+    """Follow the alert: when did it start, which service fails first, what changed there.
+
+    `component` stays None when the evidence does not hold.
+    """
     steps = Walk(call)
     service = alert.labels["service"]
-    focus = await _find_onset(steps, alert, service)
+    is_slow = "latency" in alert.name.lower()
+    rise = await _confirm_rise(
+        steps, ToolName.LATENCY_P95 if is_slow else ToolName.ERROR_RATE, service, alert
+    )
+    if rise is None:
+        return steps
+    focus = Focus(rise, alert.starts_at + AFTER)
     origin = await _follow_failures(steps, service, focus)
-    if origin is None:
-        origin = await _follow_time(steps, service, focus)
+    if origin is None and is_slow:
+        origin = await _follow_time(steps, service, focus, alert)
     if origin is not None:
         await _look_for_change(steps, origin, focus)
     return steps
 
 
-async def _find_onset(steps: Walk, alert: Alert, service: str) -> Focus:
-    tool = ToolName.LATENCY_P95 if "latency" in alert.name.lower() else ToolName.ERROR_RATE
-    window = {"start": _iso(alert.starts_at - BEFORE), "end": _iso(alert.starts_at + AFTER)}
+async def _confirm_rise(steps: Walk, tool: ToolName, service: str, alert: Alert) -> Rise | None:
+    window = {"start": iso(alert.starts_at - BEFORE), "end": iso(alert.starts_at + AFTER)}
     answer = await steps.ask(tool, service=service, **window)
-    points = [(_at(clock, alert.starts_at), value) for clock, value in answer["series"]["points"]]
-    level = max(value for at, value in points if at >= alert.starts_at - MARGIN)
-    onset = alert.starts_at
-    for at, value in reversed(points):
-        if at <= alert.starts_at and value < level * ELEVATED_SHARE:
-            break
-        onset = min(onset, at)
-    steps.evidence.append(f"{tool.value} of {service} rises to {level} from {_iso(onset)}")
-    return Focus(onset, alert.starts_at + AFTER)
+    if "series" not in answer:
+        steps.evidence.append(f"{tool.value} of {service} is unknown: {answer['reason']}")
+        return None
+    rise = find_rise(answer["series"], alert.starts_at, SMALLEST_RISE[tool])
+    if rise is None:
+        steps.evidence.append(f"{tool.value} of {service} does not rise before the alert")
+        return None
+    steps.evidence.append(
+        f"{tool.value} of {service} rises from {rise.before} to {rise.level} at {iso(rise.onset)}"
+    )
+    return rise
 
 
 async def _follow_failures(steps: Walk, service: str, focus: Focus) -> str | None:
     """Go from service to the upstream it blames until one fails in its own code."""
-    graph: Json | None = None
+    edges: list[Json] | None = None
     for _ in range(MAX_HOPS):
         answer = await steps.ask(ToolName.ERROR_SIGNATURES, service=service, **focus.since(MARGIN))
         groups = answer.get("groups", [])
@@ -110,27 +120,25 @@ async def _follow_failures(steps: Walk, service: str, focus: Focus) -> str | Non
                 f"{service} fails in its own code: {own['example']} at {own['app_frames'][0]}, "
                 f"{own['occurrences']} times since {own['first_seen']}"
             )
-            _note_failing_address(steps, service, graph)
+            _note_failing_addresses(steps, service, edges or [])
             return service
         blamed = next((group["upstream"] for group in groups if group.get("upstream")), None)
         if blamed is None:
             return None
-        graph = graph or await steps.ask(ToolName.SERVICE_GRAPH, **focus.since(MARGIN))
-        callee = _callee_at(graph["edges"], service, blamed)
-        if callee is None:
+        if edges is None:
+            graph = await steps.ask(ToolName.SERVICE_GRAPH, **focus.since(MARGIN))
+            edges = graph.get("edges", [])
+        edge = edge_to(edges, service, blamed)
+        if edge is None or not edge["errors"] or not edge.get("callee"):
+            steps.evidence.append(f"{service} blames {blamed}, but no traced call confirms it")
             return None
-        steps.evidence.append(f"{service} blames {blamed}, where {callee} answers")
-        service = callee
+        steps.evidence.append(f"{service} blames {blamed}, where {edge['callee']} answers")
+        service = edge["callee"]
     return None
 
 
-def _callee_at(edges: Iterable[Json], caller: str, address: str) -> str | None:
-    hits = (edge for edge in edges if edge["caller"] == caller and edge.get("callee"))
-    return next((edge["callee"] for edge in hits if edge.get("target", "").startswith(address)), None)
-
-
-def _note_failing_address(steps: Walk, service: str, graph: Json | None) -> None:
-    for edge in graph["edges"] if graph else []:
+def _note_failing_addresses(steps: Walk, service: str, edges: Iterable[Json]) -> None:
+    for edge in edges:
         if edge["caller"] == service and edge["errors"] and edge.get("target"):
             steps.evidence.append(
                 f"{service} -> {edge['target']}: {edge['errors']} of {edge['calls']} calls fail, "
@@ -138,57 +146,62 @@ def _note_failing_address(steps: Walk, service: str, graph: Json | None) -> None
             )
 
 
-async def _follow_time(steps: Walk, service: str, focus: Focus) -> str | None:
-    """Without failures, look for the call that takes the time."""
+async def _follow_time(steps: Walk, service: str, focus: Focus, alert: Alert) -> str | None:
+    """Without failures, find the step that takes the time and check that it is not only that one request."""
     answer = await steps.ask(ToolName.SLOW_TRACES, service=service, **focus.since(MARGIN))
-    slowest = next((trace for trace in answer.get("traces", []) if trace.get("widest_gap")), None)
-    if slowest is None:
+    if not answer.get("traces"):
         return None
-    gap = slowest["widest_gap"]
-    steps.component = f"{gap['caller']} -> {gap['target']}"
-    steps.evidence.append(
-        f"slowest trace: {gap['caller']} waits {gap['caller_ms']} ms for {gap['target']}, "
-        f"which reports {gap.get('callee_ms')} ms"
-    )
+    slowest = answer["traces"][0]
     trace = await steps.ask(ToolName.GET_TRACE, trace_id=slowest["trace_id"])
-    steps.evidence.append(f"the trace has {trace['span_count']} spans, {len(trace['spans'])} shown")
+    step = costliest_step(trace.get("spans", []))
+    added_ms = slowest["duration_ms"] - focus.rise.before
+    if step is None or step.own_ms < added_ms * EXPLAINING_SHARE:
+        steps.evidence.append("no single step explains the slowest trace")
+        return None
+    if step.target is not None:
+        return await _confirm_slow_call(steps, step, focus)
+    steps.evidence.append(f"slowest trace: {step.service} spends {step.own_ms} ms in its own code")
+    if await _confirm_rise(steps, ToolName.LATENCY_P95, step.service, alert) is None:
+        return None
+    steps.component = step.service
+    return step.service
+
+
+async def _confirm_slow_call(steps: Walk, step: CostlyStep, focus: Focus) -> str | None:
+    """A slow call counts when the time between both sides explains most of the rise for all requests."""
+    target = step.target or ""
+    steps.evidence.append(f"slowest trace: {step.service} loses {step.own_ms} ms calling {target}")
     graph = await steps.ask(ToolName.SERVICE_GRAPH, **focus.since(MARGIN))
-    edge = next(
-        (e for e in graph["edges"] if (e["caller"], e.get("target")) == (gap["caller"], gap["target"])), None
-    )
+    edge = edge_to(graph.get("edges", []), step.service, target)
     if edge is None:
         return None
+    caller_ms, callee_ms = edge.get("caller_p95_ms", 0), edge.get("callee_p95_ms", 0)
     steps.evidence.append(
-        f"all {edge['calls']} calls on it: p95 {edge.get('caller_p95_ms')} ms at the caller, "
-        f"{edge.get('callee_p95_ms')} ms at {edge.get('callee')}, {edge['errors']} errors"
+        f"all {edge['calls']} calls on it: p95 {caller_ms} ms at the caller, "
+        f"{callee_ms} ms at {edge.get('callee', 'the other side')}, {edge['errors']} errors"
     )
-    callee: str | None = edge.get("callee")
+    if caller_ms - callee_ms < focus.rise.size * EXPLAINING_SHARE:
+        return None
+    steps.component = f"{step.service} -> {target}"
+    callee: str = edge.get("callee", step.service)
     return callee
 
 
 async def _look_for_change(steps: Walk, service: str, focus: Focus) -> None:
     restarts = await steps.ask(ToolName.CONTAINER_RESTARTS, service=service, **focus.since(MARGIN))
-    starts = restarts.get("process_starts")
-    steps.evidence.append(f"process starts of {service}: {starts if starts else 'none'}")
+    starts = restarts.get("process_starts", "unknown")
+    steps.evidence.append(f"process starts of {service}: {starts or 'none'}")
     answer = await steps.ask(ToolName.RECENT_DEPLOYS, **focus.since(DEPLOY_LOOKBACK))
-    recent = [deploy for deploy in answer.get("deploys", []) if deploy["service"] == service]
-    if not recent:
+    if "deploys" not in answer:
+        steps.evidence.append(f"deploys are unknown: {answer['reason']}")
+        return
+    deploy = next((deploy for deploy in answer["deploys"] if deploy["service"] == service), None)
+    if deploy is None:
         steps.evidence.append(f"no deploy of {service} since {answer['window']['start']}")
         return
-    deploy = recent[0]
     steps.evidence.append(f"{service} was deployed at {deploy['deployed_at']}: {deploy['message']}")
     change = await steps.ask(ToolName.DIFF, service=service, commit=deploy["commit"])
     steps.evidence.append(f"the deploy changed {', '.join(change.get('files', ['nothing known']))}")
-
-
-def _at(clock: str, near: datetime) -> datetime:
-    """The full time of a `HH:MM:SS` within half a day of `near`."""
-    at = datetime.combine(near.date(), datetime.strptime(clock, "%H:%M:%S").time(), UTC)
-    return min((at + timedelta(days=days) for days in (-1, 0, 1)), key=lambda moment: abs(moment - near))
-
-
-def _iso(moment: datetime) -> str:
-    return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def direct_caller(provider: TelemetryProvider) -> ToolCaller:

@@ -86,6 +86,22 @@ async def test_a_hidden_service_is_nowhere_in_a_trace() -> None:
         assert "orders" not in str(answer)
 
 
+async def test_the_failing_address_of_a_hidden_service_is_left_out() -> None:
+    lost = span("b", "a", ms=5, error=True, attributes=http_to("orders-upstream:1"))
+    provider = StubProvider(traces=found(span("a"), lost))
+    (trace,) = (await ask(provider, ToolName.SLOW_TRACES, frozenset({"gateway"}), service="gateway"))[
+        "traces"
+    ]
+    assert trace["error_origin"] == {"service": "gateway", "op": "gateway.handle"}
+
+
+async def test_the_filters_reach_the_provider() -> None:
+    provider = StubProvider(traces=found(*request()))
+    await ask(provider, ToolName.SLOW_TRACES, errors_only=True, min_duration_ms=250)
+    query = provider.asked["traces"][2]
+    assert (query.errors_only, query.min_duration_ms) == (True, 250)
+
+
 def edge(callee: str, errors: int = 0, caller_ms: float = 10, callee_ms: float = 9) -> ServiceEdge:
     return ServiceEdge(
         caller="gateway",

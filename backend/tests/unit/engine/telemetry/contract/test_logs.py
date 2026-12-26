@@ -1,6 +1,7 @@
 import pytest
 
 from copilot.engine.telemetry import LogLevel, LogQuery, TelemetryProvider, UnavailableReason
+from copilot.engine.telemetry.limits import MAX_LOGS
 from tests.unit.engine.telemetry.contract.conftest import Serve
 from tests.unit.engine.telemetry.contract.scenario import FULL, HOSTILE, Scenario, at, log, window
 
@@ -115,4 +116,33 @@ async def test_process_starts(provider: TelemetryProvider) -> None:
 
 async def test_process_starts_of_a_database_are_unknown(provider: TelemetryProvider) -> None:
     result = await provider.process_starts("shoplite-redis", FULL)
+    assert result.reason is UnavailableReason.NO_SUCH_SERIES
+
+
+async def test_examples_cover_the_whole_window_errors_first(serve: Serve) -> None:
+    flood = [log(f"request {n} failed", n / 10, level=LogLevel.WARN) for n in range(MAX_LOGS + 100)]
+    late = log("ledger corrupt", 1700, level=LogLevel.ERROR)
+    result = await serve(Scenario(logs=[*flood, late])).log_examples(
+        "gateway", FULL, LogQuery(min_level=LogLevel.WARN, limit=3)
+    )
+    [examples] = result.items
+    assert [line.message for line in examples.lines] == [
+        "ledger corrupt",
+        "request 0 failed",
+        "request 1 failed",
+    ]
+    assert (examples.matched, result.truncated) == (MAX_LOGS + 101, False)
+    assert examples.lines_by_level[LogLevel.WARN] == MAX_LOGS + 100
+
+
+async def test_examples_apply_the_filters_but_count_every_level(provider: TelemetryProvider) -> None:
+    query = LogQuery(min_level=LogLevel.WARN, contains="slow")
+    [examples] = (await provider.log_examples("payments", FULL, query)).items
+    assert [line.message for line in examples.lines] == ["Slow QUERY"]
+    assert examples.matched == 1
+    assert examples.lines_by_level == {"DEBUG": 0, "INFO": 1, "WARN": 1, "ERROR": 2}
+
+
+async def test_examples_of_a_service_without_logs_are_unavailable(provider: TelemetryProvider) -> None:
+    result = await provider.log_examples("shoplite-redis", FULL, LogQuery())
     assert result.reason is UnavailableReason.NO_SUCH_SERIES

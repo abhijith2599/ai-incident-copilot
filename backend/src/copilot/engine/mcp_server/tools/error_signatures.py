@@ -37,6 +37,7 @@ class ErrorSignaturesAnswer(WindowAnswer):
     service: str
     lines_by_level: dict[LogLevel, int]
     omitted_groups: int | None = None
+    omitted_groups_at_least: int | None = None
     groups: list[ErrorGroup]
 
 
@@ -59,12 +60,14 @@ def _compose(
     groups = [_group(signature, visibility) for signature in report.signatures]
 
     def build(shown: int) -> ErrorSignaturesAnswer:
+        left_out = len(groups) - shown or None
         return ErrorSignaturesAnswer(
             window=Period.of(result, args.window),
             truncated=shown < len(groups) or result.truncated,
             service=args.service,
             lines_by_level=report.lines_by_level,
-            omitted_groups=len(groups) - shown or None,
+            omitted_groups=None if result.truncated else left_out,
+            omitted_groups_at_least=left_out if result.truncated else None,
             groups=groups[:shown],
         )
 

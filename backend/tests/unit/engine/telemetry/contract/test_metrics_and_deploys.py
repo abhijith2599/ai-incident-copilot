@@ -64,3 +64,8 @@ async def test_ambiguous_prefix(serve: Serve) -> None:
     deploys = [deploy(sha, FIRST_SHA, n) for n, sha in enumerate(shas)]
     provider = serve(Scenario(deploys=deploys, diff=incident().diff))
     assert (await provider.commit_diff("payments", "abcdef1")).reason is UnavailableReason.AMBIGUOUS
+
+
+async def test_samples_keep_the_time_they_were_taken(provider: TelemetryProvider) -> None:
+    result = await provider.metric_range("gateway", MetricName.ERROR_RATE, window(10, 40), step_s=None)
+    assert [(point.ts, point.value) for point in result.items] == [(at(15), 1), (at(30), 2)]

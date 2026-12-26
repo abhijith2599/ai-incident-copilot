@@ -15,8 +15,8 @@ HAS_SERIES: Final = """
 SELECT 1 FROM read_parquet(?) WHERE service = ? AND metric = ? LIMIT 1
 """
 
-# params: file, service, start, end, level spellings, level spellings, contains, contains, contains, limit
-SEARCH_LOGS: Final = """
+# params: file, service, start, end, level spellings, level spellings, contains, contains, contains
+MATCHING_LINES: Final = """
 SELECT ts, service, level, message, trace_id, attributes
 FROM read_parquet(?)
 WHERE service = ? AND ts >= ? AND ts < ?
@@ -24,8 +24,10 @@ WHERE service = ? AND ts >= ? AND ts < ?
   AND (?::VARCHAR IS NULL
        OR contains(lower(message), lower(?))
        OR contains(lower(coalesce(json_extract_string(attributes, '$.exception'), '')), lower(?)))
-ORDER BY ts, message, trace_id, attributes LIMIT ?
 """
+
+# params: those of MATCHING_LINES, limit
+SEARCH_LOGS: Final = f"{MATCHING_LINES}ORDER BY ts, message, trace_id, attributes LIMIT ?"
 
 # params: file, service, start, end, level spellings
 LINES_AT_LEVELS: Final = """

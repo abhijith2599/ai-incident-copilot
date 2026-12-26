@@ -31,12 +31,12 @@ def alert(name: str) -> Alert:
     )
 
 
-def rising(high: float) -> list[MetricPoint]:
-    return [MetricPoint(ts=at(15 * n), value=high if 15 * n >= ONSET_S else 0) for n in range(80)]
+def rising(high: float, low: float = 0) -> list[MetricPoint]:
+    return [MetricPoint(ts=at(15 * n), value=high if 15 * n >= ONSET_S else low) for n in range(80)]
 
 
-def call(digit: str, seconds: float, ms: float, error: bool) -> list[Span]:
-    """gateway calls payments, which answers after 5 ms."""
+def call(digit: str, seconds: float, ms: float, error: bool, callee_ms: float = 5) -> list[Span]:
+    """gateway calls payments, which answers after `callee_ms`."""
 
     def span(index: int, service: str, duration: float, **attributes: Any) -> Span:
         return Span(
@@ -54,7 +54,7 @@ def call(digit: str, seconds: float, ms: float, error: bool) -> list[Span]:
     return [
         span(0, "gateway", ms + 2),
         span(1, "gateway", ms, **http_to("payments-upstream:18103")),
-        span(2, "payments", 5),
+        span(2, "payments", callee_ms),
     ]
 
 
@@ -99,3 +99,33 @@ async def test_no_evidence_gives_no_component(tmp_path: Path) -> None:
     scenario = Scenario(metrics={("gateway", MetricName.ERROR_RATE): rising(1)})
     steps, _ = await walk_through(scenario, "GatewayHighErrorRate", tmp_path)
     assert steps.component is None
+
+
+async def test_an_alert_without_a_rise_blames_nobody(tmp_path: Path) -> None:
+    flat = [MetricPoint(ts=at(15 * n), value=0.06 + 0.01 * (n % 3)) for n in range(80)]
+    scenario = Scenario(
+        spans=call("1", ONSET_S + 5, 70, error=False),
+        metrics={("gateway", MetricName.LATENCY_P95): flat, ("gateway", MetricName.ERROR_RATE): rising(0)},
+    )
+    for name in ("GatewayHighErrorRate", "GatewayHighLatency"):
+        steps, evidence = await walk_through(scenario, name, tmp_path / name)
+        assert steps.component is None
+        assert "does not rise" in evidence
+        assert "rises" not in evidence
+
+
+async def test_time_spent_inside_a_service_is_not_blamed_on_the_call(tmp_path: Path) -> None:
+    slow = rising(0.7, low=0.02)
+    scenario = Scenario(
+        spans=call("1", ONSET_S + 5, 714, error=False, callee_ms=700),
+        metrics={("gateway", MetricName.LATENCY_P95): slow, ("payments", MetricName.LATENCY_P95): slow},
+    )
+    steps, evidence = await walk_through(scenario, "GatewayHighLatency", tmp_path)
+    assert steps.component == "payments"
+    assert "payments spends 700.0 ms in its own code" in evidence
+
+
+async def test_an_unavailable_metric_ends_the_walk(tmp_path: Path) -> None:
+    steps, evidence = await walk_through(Scenario(), "GatewayHighErrorRate", tmp_path)
+    assert steps.component is None
+    assert "no_such_series" in evidence

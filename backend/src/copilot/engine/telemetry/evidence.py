@@ -5,7 +5,7 @@ from typing import Self
 from pydantic import Field, model_validator
 
 from copilot.engine.telemetry.limits import MAX_APP_FRAMES, MAX_EXAMPLE_CHARS, MAX_SIGNATURE_TRACES
-from copilot.engine.telemetry.models import FrozenModel, LogLevel, UtcDatetime
+from copilot.engine.telemetry.models import FrozenModel, LogLevel, LogRecord, UtcDatetime
 
 
 class _Seen(FrozenModel):
@@ -41,6 +41,18 @@ class ErrorReport(FrozenModel):
     """The error groups of one service, worst first, and how many lines it wrote at each level."""
 
     signatures: list[ErrorSignature]
+    lines_by_level: dict[LogLevel, int]
+
+
+class LogExamples(FrozenModel):
+    """Log lines that show every kind in a window: the first of each kind, worst level first, then repeats.
+
+    `matched` counts the matching lines that were read, which is all of them unless the result is `truncated`.
+    `lines_by_level` counts every line of the service, whatever was asked for.
+    """
+
+    lines: list[LogRecord]
+    matched: int = Field(ge=0)
     lines_by_level: dict[LogLevel, int]
 
 

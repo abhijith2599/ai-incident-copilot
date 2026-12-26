@@ -31,6 +31,12 @@ def test_code_keeps_its_layout_but_nothing_invisible() -> None:
     assert clean_code("if x:\n\treturn\u202e 1\r\n") == "if x:\n\treturn 1\n"
 
 
+@pytest.mark.parametrize("line_break", ["\r", "\u2028", "\u2029", "\x85", "\x0c"])
+def test_a_disputed_line_break_stays_visible_in_code(line_break: str) -> None:
+    assert clean_code(f"# safe{line_break}drop()\n") == "# safe\u23cedrop()\n"
+    assert clean_line(f"one{line_break}two") == "one two"
+
+
 def test_secrets_are_masked() -> None:
     key = "gsk_" + "a1" * 15
     assert key not in clean_line(f"key={key}")

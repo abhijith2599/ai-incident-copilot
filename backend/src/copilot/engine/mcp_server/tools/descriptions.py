@@ -20,8 +20,9 @@ UNAVAILABLE_NOTE: Final = (
 )
 
 _SERIES: Final = (
-    " `points` are [UTC time, average over `step_s` seconds]; `min`, `max` and `last` are single 15 s "
-    "samples, and `at` is the first time the value was reached."
+    " `points` are [UTC start of a bucket, average over the `step_s` seconds that follow], so a change can "
+    "come up to `step_s` later than its point says. `min`, `max` and `last` are single samples with their "
+    "own times; `at` is the first time the value was seen."
 )
 
 DESCRIPTIONS: Final[dict[ToolName, str]] = {
@@ -29,7 +30,8 @@ DESCRIPTIONS: Final[dict[ToolName, str]] = {
         "Log lines of one service at ERROR, or at WARN and above. Use it to read exact messages or to search "
         "for a text; use `error_signatures` first to see what fails. Compare `lines_by_level`: some services "
         "log failed requests at WARN, so zero ERROR lines does not mean healthy. Lines of different kinds "
-        "are preferred to repeats; `omitted` counts the lines not shown."
+        "are preferred to repeats; `omitted` counts the lines not shown. `partly_read` means that a kind of "
+        "line may be missing: ask for a shorter window."
     ),
     ToolName.ERROR_SIGNATURES: (
         "What fails in one service, grouped by cause, ERROR before WARN. Usually the first call for a "
