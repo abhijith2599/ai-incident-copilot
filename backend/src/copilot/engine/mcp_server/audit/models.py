@@ -49,6 +49,7 @@ _CHECKS = {
     "sha256": f"sha256 ~ '{_SHA256_PATTERN}'",
     "evidence_id": f"evidence_id ~ '{EVIDENCE_ID_PATTERN}'",
     "outcome_complete": "num_nulls(outcome, duration_ms, chars, truncated) IN (0, 4)",
+    "outcome_only_if_allowed": f"outcome IS NULL OR decision = '{DecisionCode.ALLOWED}'",
     "no_result_without_outcome": "outcome IS NOT NULL OR num_nonnulls(sha256, evidence_id) = 0",
 }
 

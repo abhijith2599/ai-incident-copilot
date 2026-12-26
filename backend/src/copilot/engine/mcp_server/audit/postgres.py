@@ -41,12 +41,17 @@ class PostgresAuditLog:
         await self._write("finish", _completion(call_id, result))
 
     async def close(self) -> None:
-        """Wait for writes still running, then cancel the rest. Call before closing the database."""
+        """Wait for writes still running, then cancel the rest. Call before closing the database.
+
+        Both waits are bounded by the write deadline.
+        """
         if not self._pending:
             return
         _, unfinished = await asyncio.wait(set(self._pending), timeout=self._deadline_s)
         for task in unfinished:
             task.cancel()
+        if unfinished:
+            await asyncio.wait(unfinished, timeout=self._deadline_s)
 
     async def _write(self, operation: str, statement: Insert | Update) -> None:
         task = asyncio.create_task(self._execute(statement))

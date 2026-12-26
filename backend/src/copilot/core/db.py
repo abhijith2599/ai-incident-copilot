@@ -5,13 +5,13 @@ closes it on shutdown.
 """
 
 from dataclasses import dataclass
-from typing import Any
 
 from sqlalchemy import MetaData
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
 from copilot.core.config import Settings
+from copilot.core.constants import DEFAULT_DB_TIMEOUT_SECONDS
 
 # Fixed names, so a migration can name the constraint it changes and drift checks can compare them.
 NAMING_CONVENTION = {
@@ -41,22 +41,20 @@ class Database:
         await self.engine.dispose()
 
 
-def create_database(settings: Settings, *, timeout_s: float | None = None) -> Database:
+def create_database(settings: Settings, *, timeout_s: float = DEFAULT_DB_TIMEOUT_SECONDS) -> Database:
     """Create the pool for `settings.database_url` without connecting yet.
 
     Args:
         settings: Where the database URL comes from.
         timeout_s: Upper bound for connecting, waiting for a pooled connection and each statement.
-            None keeps the driver and pool defaults.
     """
-    options: dict[str, Any] = {}  # Any: keyword arguments of differing types for SQLAlchemy
-    if timeout_s is not None:
-        options = {
-            "pool_timeout": timeout_s,
-            "connect_args": {"timeout": timeout_s, "command_timeout": timeout_s},
-        }
-    # hide_parameters: a driver error must not carry the stored values into a log.
+    # hide_parameters keeps bound values out of the error text; the DETAIL that Postgres itself adds is
+    # removed by the log pipeline.
     engine = create_async_engine(
-        str(settings.database_url), pool_pre_ping=True, hide_parameters=True, **options
+        str(settings.database_url),
+        pool_pre_ping=True,
+        hide_parameters=True,
+        pool_timeout=timeout_s,
+        connect_args={"timeout": timeout_s, "command_timeout": timeout_s},
     )
     return Database(engine=engine, sessions=async_sessionmaker(engine, expire_on_commit=False))

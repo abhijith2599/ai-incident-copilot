@@ -37,12 +37,15 @@ _CHECKS = {
     "sha256": "sha256 ~ '^[0-9a-f]{64}$'",
     "evidence_id": "evidence_id ~ '^ev_[0-9a-f]{16}$'",
     "outcome_complete": "num_nulls(outcome, duration_ms, chars, truncated) IN (0, 4)",
+    "outcome_only_if_allowed": "outcome IS NULL OR decision = 'allowed'",
     "no_result_without_outcome": "outcome IS NOT NULL OR num_nonnulls(sha256, evidence_id) = 0",
 }
 
 # Comparing whole rows minus the outcome keeps columns added later immutable without touching this.
+# search_path is pinned so a session cannot substitute its own operators for the comparisons.
 _GUARD_UPDATE = """
-CREATE FUNCTION tool_calls_guard_update() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION tool_calls_guard_update() RETURNS trigger LANGUAGE plpgsql
+SET search_path = pg_catalog AS $$
 DECLARE
     outcome_columns text[] :=
         ARRAY['outcome', 'duration_ms', 'chars', 'truncated', 'sha256', 'evidence_id'];

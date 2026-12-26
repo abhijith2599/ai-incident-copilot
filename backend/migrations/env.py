@@ -4,6 +4,7 @@ LangGraph checkpoint tables are created by its own `setup()` and stay outside th
 """
 
 import asyncio
+from typing import Any
 
 from alembic import context
 from sqlalchemy.engine import Connection
@@ -16,6 +17,12 @@ from copilot.engine.mcp_server.audit import models as audit_models  # noqa: F401
 target_metadata = Base.metadata
 
 
+# Any: Alembic passes schema objects of several unrelated types.
+def include_object(obj: Any, name: str | None, type_: str, reflected: bool, compare_to: Any) -> bool:
+    """Leave tables the models don't know (LangGraph's checkpoints) out of autogenerate."""
+    return not (type_ == "table" and reflected and compare_to is None)
+
+
 def run_migrations_offline() -> None:
     """Emit SQL to stdout instead of connecting."""
     context.configure(
@@ -26,7 +33,7 @@ def run_migrations_offline() -> None:
 
 
 def _run_sync_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    context.configure(connection=connection, target_metadata=target_metadata, include_object=include_object)
     with context.begin_transaction():
         context.run_migrations()
 

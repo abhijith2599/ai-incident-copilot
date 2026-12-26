@@ -17,9 +17,14 @@ from copilot.core.config import get_settings
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
 
 
-async def migrate(revision: str, *, down: bool = False) -> None:
+def alembic_config() -> Config:
     config = Config(BACKEND_ROOT / "alembic.ini")
     config.set_main_option("script_location", str(BACKEND_ROOT / "migrations"))
+    return config
+
+
+async def migrate(revision: str, *, down: bool = False) -> None:
+    config = alembic_config()
     # A thread: migrations/env.py starts its own event loop.
     await asyncio.to_thread(command.downgrade if down else command.upgrade, config, revision)
 

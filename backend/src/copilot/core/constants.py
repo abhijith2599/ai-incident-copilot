@@ -43,8 +43,16 @@ SECRET_VALUE_PATTERN = re.compile(
     r"|(?<=://)[^/\s:@]+:[^@\s/]+(?=@)"
 )
 
+# Postgres puts row values in the DETAIL of an error ("Failing row contains (...)"), which tracebacks print.
+# The value may span lines, so it is cut up to the next part of the message that is known not to be data.
+ERROR_DETAIL_PATTERN = re.compile(
+    r"DETAIL:.*?(?=\nHINT:|\n\[SQL:|\n\(Background on|\n\nThe above exception|\n\nDuring handling|\Z)",
+    re.DOTALL,
+)
+
 LOG_CONTEXT_KEYS = frozenset({"request_id", "run_id", "incident_id"})
 DEFAULT_LOG_RETENTION_DAYS = 14
+DEFAULT_DB_TIMEOUT_SECONDS = 30.0
 LogLevelName = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 DEFAULT_NOISY_LOGGERS: dict[str, LogLevelName] = {
     "httpx": "WARNING",

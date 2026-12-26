@@ -188,3 +188,29 @@ def test_rotating_file_handler_when_log_dir_is_set(tmp_path: Path) -> None:
     assert [f.name for f in files] == ["copilot-api.log"]
     assert "written_to_file" in files[0].read_text(encoding="utf-8")
     assert len(our_handlers()) == 2
+
+
+ROW_DETAIL = "DETAIL:  Failing row contains (1, first-secret,\nsecond-secret)."
+
+
+@pytest.mark.parametrize("use_stdlib", [False, True], ids=["structlog", "stdlib"])
+def test_database_error_detail_is_cut_from_tracebacks(
+    capsys: pytest.CaptureFixture[str], use_stdlib: bool
+) -> None:
+    configure_logging(settings())
+    log = logging.getLogger("db") if use_stdlib else get_logger("db")
+
+    try:
+        try:
+            raise ValueError(f"row refused\n{ROW_DETAIL}")
+        except ValueError as cause:
+            raise RuntimeError(f"wrapped\n{ROW_DETAIL}\n[SQL: INSERT INTO t]") from cause
+    except RuntimeError:
+        log.exception("write_failed")
+
+    [line] = json_lines(capsys.readouterr().out)
+    trace = str(line["exception"])
+    assert "secret" not in trace
+    assert trace.count("DETAIL: [REDACTED]") == 2
+    assert "The above exception was the direct cause" in trace
+    assert "[SQL: INSERT INTO t]" in trace

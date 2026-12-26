@@ -2,9 +2,11 @@
 
 # ruff: noqa: S608  the SQL is assembled from constants in this file
 
+import asyncio
 from collections.abc import AsyncIterator
 
 import pytest
+from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from sqlalchemy import Connection, text
@@ -14,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 from copilot.core.config import get_settings
 from copilot.core.db import Base, create_database
 from copilot.engine.mcp_server.audit import PostgresAuditLog
-from tests.integration.postgres.conftest import migrate
+from tests.integration.postgres.conftest import alembic_config, migrate
 from tests.unit.engine.mcp_server.audit_contract import allowed_call, ok_result, refused_call
 
 pytestmark = pytest.mark.integration
@@ -50,6 +52,17 @@ async def test_models_match_migrations(migrated_database: str) -> None:
         assert await describe(connection) == migrated
         await connection.rollback()
     await engine.dispose()
+
+
+async def test_autogenerate_leaves_unknown_tables_alone(migrated_database: str) -> None:
+    engine = create_async_engine(migrated_database)
+    async with engine.begin() as connection:
+        await connection.execute(text("CREATE TABLE checkpoints (id text PRIMARY KEY)"))
+        await connection.execute(text("CREATE INDEX checkpoints_by_id ON checkpoints (id)"))
+    await engine.dispose()
+
+    # `alembic check` runs migrations/env.py and raises if autogenerate would change anything.
+    await asyncio.to_thread(command.check, alembic_config())
 
 
 async def test_downgrade_removes_everything_and_upgrade_returns(migrated_database: str) -> None:
@@ -108,6 +121,30 @@ async def test_stored_calls_cannot_be_changed_or_removed(filled: AsyncConnection
     with pytest.raises(DBAPIError, match="append-only"):
         for part in statement.split("; "):
             await filled.execute(text(part))
+
+
+async def test_refused_call_cannot_be_inserted_with_an_outcome(filled: AsyncConnection) -> None:
+    copy = text(
+        "INSERT INTO tool_calls SELECT (jsonb_populate_record(t, jsonb_build_object("
+        "'id', gen_random_uuid(), 'outcome', 'ok', 'duration_ms', 1, 'chars', 1, 'truncated', false))).* "
+        "FROM tool_calls t WHERE decision <> 'allowed'"
+    )
+
+    with pytest.raises(DBAPIError, match="outcome_only_if_allowed"):
+        await filled.execute(copy)
+
+
+async def test_guard_ignores_operators_of_the_session(filled: AsyncConnection) -> None:
+    for statement in (
+        "CREATE SCHEMA evil",
+        "CREATE FUNCTION evil.same(jsonb, jsonb) RETURNS boolean LANGUAGE sql AS 'SELECT true'",
+        "CREATE OPERATOR evil.= (LEFTARG = jsonb, RIGHTARG = jsonb, FUNCTION = evil.same)",
+        "SET search_path = evil, pg_catalog, public",
+    ):
+        await filled.execute(text(statement))
+
+    with pytest.raises(DBAPIError, match="append-only"):
+        await filled.execute(text(f"UPDATE tool_calls SET {FINISH}, subject = 'other' WHERE {OPEN}"))
 
 
 @pytest.mark.parametrize(
