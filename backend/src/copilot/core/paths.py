@@ -12,6 +12,8 @@ ANSWER_DIRS: Final = ("evals", "backend/data")
 FAULT_STATE_DIR: Final = "data/shoplite-runtime"
 # The deploy history the agent may read. Like the fault state, there is one per machine.
 DEPLOY_REPO_DIR: Final = "data/shoplite-deploy-repo"
+# Signs the tokens of the tool server, so it decides who may read what. One key pair per machine.
+MCP_KEY_DIR: Final = "data/mcp-keys"
 
 
 def path_parts(path: PurePath) -> tuple[str, ...]:
