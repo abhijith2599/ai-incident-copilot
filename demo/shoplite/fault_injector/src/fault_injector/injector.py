@@ -65,11 +65,16 @@ def _altered(ctx: FaultContext) -> list[str]:
     return proxies + [f"release {sha[:12]} is not undone" for sha in ctx.breaking.active()]
 
 
-def require_clean(workspace: Workspace, ctx: FaultContext) -> None:
-    """Refuse to go on while an incident is open or a fault is active, wherever it was injected from."""
+def require_no_incident(workspace: Workspace) -> None:
+    """Refuse to go on while an incident is open, wherever it was injected from."""
     open_ids = list(workspace.open_incidents.records())
     if open_ids:
         raise OpenIncidentError(f"{open_ids[0]} is still open; run `clear` first")
+
+
+def require_clean(workspace: Workspace, ctx: FaultContext) -> None:
+    """Refuse to go on while an incident is open or a fault is active, or while the shop is unhealthy."""
+    require_no_incident(workspace)
     altered = _altered(ctx)
     if altered:
         raise InjectorError(f"{', '.join(altered)}; run `clear` first")

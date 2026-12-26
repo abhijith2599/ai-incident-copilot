@@ -107,9 +107,10 @@ class Recorder:
         dirty = self.exporter.dirty_reason()
         if dirty is not None:
             raise RefusedError(dirty)
-        injector.require_clean(self.workspace, self.ctx)
+        injector.require_no_incident(self.workspace)
         build_ahead(case, replace(self.ctx.deployer, rng=case.rng()))
         self._wait_until_quiet(case)
+        injector.require_clean(self.workspace, self.ctx)
         self.journal.start()
         ctx = replace(self.ctx, deployer=replace(self.ctx.deployer, rng=case.rng()))
         truth = self._stage(case, ctx)

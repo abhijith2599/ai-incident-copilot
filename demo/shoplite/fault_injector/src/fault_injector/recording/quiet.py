@@ -30,7 +30,8 @@ class QuietCheck:
         if self.load_container() is None:
             return ["Locust is not running"]
         try:
-            return [*self._changes(start), *self._traffic(start, now)]
+            unready = [f"{problem} is down" for problem in self.ctx.stack.readiness_problems()]
+            return [*unready, *self._changes(start), *self._traffic(start, now)]
         except InjectorError as exc:
             return [str(exc)]
 
