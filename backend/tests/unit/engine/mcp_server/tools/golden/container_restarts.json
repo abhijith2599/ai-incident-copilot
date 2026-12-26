@@ -1,0 +1,15 @@
+{
+  "status": "ok",
+  "untrusted": true,
+  "truncated": false,
+  "window": {
+    "start": "2026-12-01T10:00:00Z",
+    "end": "2026-12-01T10:30:00Z"
+  },
+  "service": "payments",
+  "process_starts": [
+    "2026-12-01T10:00:05Z"
+  ],
+  "process_starts_total": 1,
+  "restarts_unavailable": "no_such_series"
+}

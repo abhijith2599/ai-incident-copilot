@@ -1,0 +1,24 @@
+{
+  "status": "ok",
+  "untrusted": true,
+  "truncated": false,
+  "window": {
+    "start": "2026-12-01T10:00:00Z",
+    "end": "2026-12-01T10:30:00Z"
+  },
+  "deploys": [
+    {
+      "service": "payments",
+      "deployed_at": "2026-12-01T10:02:00Z",
+      "commit": "b2b2b2b2b2b2",
+      "previous_commit": "a1a1a1a1a1a1",
+      "message": "refactor rounding helper"
+    },
+    {
+      "service": "payments",
+      "deployed_at": "2026-12-01T10:00:10Z",
+      "commit": "a1a1a1a1a1a1",
+      "message": "refactor rounding helper"
+    }
+  ]
+}

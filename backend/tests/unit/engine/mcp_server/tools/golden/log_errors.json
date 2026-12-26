@@ -1,0 +1,41 @@
+{
+  "status": "ok",
+  "untrusted": true,
+  "truncated": false,
+  "window": {
+    "start": "2026-12-01T10:00:00Z",
+    "end": "2026-12-01T10:30:00Z"
+  },
+  "service": "payments",
+  "lines_by_level": {
+    "DEBUG": 0,
+    "INFO": 1,
+    "WARN": 1,
+    "ERROR": 2
+  },
+  "matched": 3,
+  "lines": [
+    {
+      "at": "2026-12-01T10:00:20Z",
+      "level": "WARN",
+      "message": "Slow QUERY",
+      "upstream": "orders"
+    },
+    {
+      "at": "2026-12-01T10:00:30Z",
+      "level": "ERROR",
+      "message": "unhandled_error",
+      "error": "KeyError",
+      "exception": "KeyError: -1",
+      "app_frame": "shoplite/payments/service.py:23 round_amount",
+      "trace_id": "33333333333333333333333333333333"
+    },
+    {
+      "at": "2026-12-01T10:00:30.010Z",
+      "level": "ERROR",
+      "message": "ASGI",
+      "exception": "KeyError: -1",
+      "app_frame": "shoplite/payments/service.py:23 round_amount"
+    }
+  ]
+}
