@@ -104,8 +104,8 @@ class TimeWindow(FrozenModel):
 class LogQuery(FrozenModel):
     """Filters for `search_logs`.
 
-    `min_level` keeps that level and everything above it. `contains` is literal and also looks in the
-    exception text.
+    `min_level` keeps that level and everything above it. `contains` is literal, also looks in the
+    exception text, and never finds a masked secret.
     """
 
     min_level: LogLevel | None = None

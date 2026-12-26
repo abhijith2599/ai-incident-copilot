@@ -6,7 +6,7 @@ from collections.abc import Iterator
 from collections.abc import Set as AbstractSet
 from datetime import datetime
 from functools import partial
-from itertools import groupby
+from itertools import groupby, islice
 from operator import itemgetter
 from pathlib import Path
 from typing import Final, Self
@@ -136,27 +136,33 @@ class SnapshotProvider:
         file = self._file("logs")
         covered = self._covered(window, service)
         limit = min(query.limit, MAX_LOGS)
-        scope = (file, service, covered.start, covered.end)
-        found = await self._store.fetch(queries.SEARCH_LOGS, *scope, *rows.log_filters(query), limit + 1)
+        found = await self._store.read(
+            lambda lines: list(islice(rows.to_matching_records(lines, query), limit + 1)),
+            queries.SEARCH_LOGS,
+            file,
+            service,
+            covered.start,
+            covered.end,
+            *rows.log_filters(query),
+            None if query.contains else limit + 1,  # raw matches must not count, see `analysis.search`
+        )
         if not found:
             await self._require_lines(service)
-        records = [rows.to_log_record(row) for row in found[:limit]]
-        return QueryResult.ok(records, len(found) > limit, window=if_clipped(covered, window))
+        return QueryResult.ok(found[:limit], len(found) > limit, window=if_clipped(covered, window))
 
     @answering
     async def log_examples(
         self, service: str, window: TimeWindow, query: LogQuery
     ) -> QueryResult[LogExamples]:
         """Lines of every kind among all that match, and the line count of each level."""
-        scope = (self._file("logs"), service)
+        file = self._file("logs")
         covered = self._covered(window, service)
-        period = (covered.start, covered.end)
-        counts = await self._count_levels(*scope, *period)
+        scope = (file, service, covered.start, covered.end)
+        counts = await self._count_levels(*scope)
         examples = await self._store.read(
-            lambda found: pick_examples(map(rows.to_log_record, found), query.limit, counts),
+            lambda found: pick_examples(rows.to_matching_records(found, query), query.limit, counts),
             queries.MATCHING_LINES,
             *scope,
-            *period,
             *rows.log_filters(query),
         )
         return QueryResult.ok([examples], window=if_clipped(covered, window))

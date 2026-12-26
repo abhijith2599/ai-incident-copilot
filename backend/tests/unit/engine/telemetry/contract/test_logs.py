@@ -1,7 +1,16 @@
+from typing import Any
+
 import pytest
 
-from copilot.engine.telemetry import LogLevel, LogQuery, TelemetryProvider, UnavailableReason
-from copilot.engine.telemetry.limits import MAX_LOGS
+from copilot.engine.telemetry import (
+    LogLevel,
+    LogQuery,
+    LogRecord,
+    QueryResult,
+    TelemetryProvider,
+    UnavailableReason,
+)
+from copilot.engine.telemetry.limits import MAX_LOGS, MAX_MESSAGE_CHARS
 from tests.unit.engine.telemetry.contract.conftest import Serve
 from tests.unit.engine.telemetry.contract.scenario import FULL, HOSTILE, Scenario, at, log, window
 
@@ -146,3 +155,39 @@ async def test_examples_apply_the_filters_but_count_every_level(provider: Teleme
 async def test_examples_of_a_service_without_logs_are_unavailable(provider: TelemetryProvider) -> None:
     result = await provider.log_examples("shoplite-redis", FULL, LogQuery())
     assert result.reason is UnavailableReason.NO_SUCH_SERIES
+
+
+TOKEN = "gsk_" + "Ab3" * 10
+PASSWORD = "correct-horse-battery"  # noqa: S105  # planted, so that a leak can be seen
+DSN = f"postgresql://shop:{PASSWORD}@db:5432/shop"
+
+
+@pytest.mark.parametrize("place", ["message", "exception", "cut message"])
+@pytest.mark.parametrize(("secret", "text"), [(TOKEN, f"key {TOKEN} refused"), (PASSWORD, f"no {DSN} here")])
+async def test_a_search_never_confirms_a_masked_secret(
+    serve: Serve, place: str, secret: str, text: str
+) -> None:
+    lines = [secret_line(place, text, secret, n) for n in range(6)]
+    served = serve(Scenario(logs=lines))
+    absent = await search(served, "no-such-text")
+    for guess in (secret[:6], secret[5:12], secret, text, "[REDACTED]"):
+        assert await search(served, guess) == absent, guess
+    assert len((await search(served, "ledger"))[0].items) == 2
+
+
+def secret_line(place: str, text: str, secret: str, n: int) -> LogRecord:
+    if place == "exception":
+        return log("ledger failed", n, attributes={"exception": f"ValueError: {text}"})
+    if place == "message":
+        return log(f"ledger {text}", n)
+    # The cap on messages falls inside the secret, so what is left no longer looks like one.
+    start = text.index(secret) + 8
+    return log("ledger " + "x" * (MAX_MESSAGE_CHARS - start - 9) + " " + text, n)
+
+
+async def search(provider: TelemetryProvider, text: str) -> tuple[QueryResult[Any], QueryResult[Any]]:
+    query = LogQuery(contains=text, limit=2)
+    return (
+        await provider.search_logs("gateway", FULL, query),
+        await provider.log_examples("gateway", FULL, query),
+    )
