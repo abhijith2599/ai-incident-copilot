@@ -11,3 +11,9 @@ def to_level(raw: str) -> LogLevel:
     """Map any known spelling to a `LogLevel`; raise `ValueError` for an unknown one."""
     level = raw.upper()
     return LogLevel(LEVEL_ALIASES.get(level, level))
+
+
+def levels_from(minimum: LogLevel) -> tuple[LogLevel, ...]:
+    """`minimum` and every more severe level, in ascending order."""
+    order = tuple(LogLevel)
+    return order[order.index(minimum) :]

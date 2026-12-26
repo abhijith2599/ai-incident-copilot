@@ -61,7 +61,7 @@ class MetricName(StrEnum):
 
 
 class LogLevel(StrEnum):
-    """Normalised log severity."""
+    """Normalised log severity, from the least to the most severe."""
 
     DEBUG = "DEBUG"
     INFO = "INFO"
@@ -102,9 +102,13 @@ class TimeWindow(FrozenModel):
 
 
 class LogQuery(FrozenModel):
-    """Filters for `search_logs`; `contains` is literal and also looks in the exception text."""
+    """Filters for `search_logs`.
 
-    level: LogLevel | None = None
+    `min_level` keeps that level and everything above it. `contains` is literal and also looks in the
+    exception text.
+    """
+
+    min_level: LogLevel | None = None
     contains: str | None = None
     limit: int = Field(default=200, ge=1, le=MAX_LOGS)
 

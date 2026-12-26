@@ -10,6 +10,7 @@ from typing import Final
 from copilot.engine.telemetry.analysis.normalise import normalise
 from copilot.engine.telemetry.analysis.tracebacks import Traceback, exception_text, parse_traceback
 from copilot.engine.telemetry.evidence import ErrorReport, ErrorSignature
+from copilot.engine.telemetry.levels import levels_from
 from copilot.engine.telemetry.limits import (
     MAX_EXAMPLE_CHARS,
     MAX_SIGNATURE_TRACES,
@@ -18,7 +19,8 @@ from copilot.engine.telemetry.limits import (
 )
 from copilot.engine.telemetry.models import LogLevel, LogRecord
 
-SIGNATURE_LEVELS: Final = (LogLevel.ERROR, LogLevel.WARN)  # worst first
+MIN_SIGNATURE_LEVEL: Final = LogLevel.WARN
+_WORST_FIRST: Final = levels_from(MIN_SIGNATURE_LEVEL)[::-1]
 # The app logs a failure with its trace id and the web server logs the same exception again, without one.
 ECHO_DELAY: Final = timedelta(seconds=1)
 _ERROR_ATTRIBUTE: Final = "error"
@@ -89,10 +91,10 @@ class _Group:
 
 
 def group_errors(records: Iterable[LogRecord]) -> list[ErrorSignature]:
-    """The groups at `SIGNATURE_LEVELS`: errors before warnings, then the most frequent first."""
+    """The groups from `MIN_SIGNATURE_LEVEL` up: errors before warnings, then the most frequent first."""
     groups: dict[Hashable, _Group] = {}
     # The order of the backend must not matter, not even for lines with the same time.
-    relevant = (record for record in records if record.level in SIGNATURE_LEVELS)
+    relevant = (record for record in records if record.level in _WORST_FIRST)
     for record in sorted(relevant, key=lambda record: (record.ts, record.trace_id or "", record.message)):
         traceback = parse_traceback(exception_text(record))
         kind = _exception_kind(record, traceback) if traceback else _message_kind(record)
@@ -101,13 +103,13 @@ def group_errors(records: Iterable[LogRecord]) -> list[ErrorSignature]:
         groups[kind.key].add(record)
     signatures = [group.signature() for group in groups.values()]
     # The sort is stable, so ties stay in order of appearance.
-    return sorted(signatures, key=lambda s: (SIGNATURE_LEVELS.index(s.level), -s.occurrences))
+    return sorted(signatures, key=lambda s: (_WORST_FIRST.index(s.level), -s.occurrences))
 
 
 def error_report(
     records: Iterable[LogRecord], lines_by_level: Mapping[LogLevel, int]
 ) -> tuple[ErrorReport, bool]:
-    """The report of one service from its lines at `SIGNATURE_LEVELS`, and whether groups were left out."""
+    """The report on `records` of one service, and whether groups were left out of it."""
     signatures = group_errors(records)
     counts: dict[LogLevel, int] = defaultdict(int, lines_by_level)
     report = ErrorReport(

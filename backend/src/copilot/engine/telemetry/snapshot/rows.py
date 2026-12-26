@@ -9,15 +9,16 @@ from operator import itemgetter
 from typing import Any
 
 from copilot.engine.telemetry.analysis.traces import summarise
-from copilot.engine.telemetry.levels import LEVEL_ALIASES, to_level
+from copilot.engine.telemetry.levels import LEVEL_ALIASES, levels_from, to_level
 from copilot.engine.telemetry.models import LogLevel, LogRecord, MetricPoint, Span, TraceSummary
 
 Row = tuple[Any, ...]
 
 
-def level_spellings(level: LogLevel) -> list[str]:
-    """Every raw spelling in the files that normalises to `level`."""
-    return [level.value, *(raw for raw, canonical in LEVEL_ALIASES.items() if canonical == level.value)]
+def level_spellings(minimum: LogLevel) -> list[str]:
+    """Every raw spelling in the files that normalises to `minimum` or to a more severe level."""
+    levels = levels_from(minimum)
+    return [*levels, *(raw for raw, canonical in LEVEL_ALIASES.items() if canonical in levels)]
 
 
 def _utc(value: datetime) -> datetime:

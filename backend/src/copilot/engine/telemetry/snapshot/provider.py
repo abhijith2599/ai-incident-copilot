@@ -18,7 +18,7 @@ from copilot.engine.telemetry.analysis.answers import Coverage, NoAnswerError, a
 from copilot.engine.telemetry.analysis.deploys import find_deploy, select_deploys, split_diff
 from copilot.engine.telemetry.analysis.graph import ServiceGraph
 from copilot.engine.telemetry.analysis.series import resample
-from copilot.engine.telemetry.analysis.signatures import SIGNATURE_LEVELS, error_report
+from copilot.engine.telemetry.analysis.signatures import MIN_SIGNATURE_LEVEL, error_report
 from copilot.engine.telemetry.analysis.starts import find_process_starts
 from copilot.engine.telemetry.analysis.traces import NOISE_OPERATION_SUFFIXES, NOISE_STATEMENT, is_trimmed
 from copilot.engine.telemetry.evidence import CommitDiff, ErrorReport, ServiceEdge
@@ -117,10 +117,10 @@ class SnapshotProvider:
 
     @answering
     async def search_logs(self, service: str, window: TimeWindow, query: LogQuery) -> QueryResult[LogRecord]:
-        """Lines at the level whose message or exception has the case-insensitive literal `contains`."""
+        """Lines from the level up whose message or exception has the case-insensitive literal `contains`."""
         file = self._file("logs")
         covered = self._covered(window, service)
-        level = rows.level_spellings(query.level) if query.level else None
+        level = rows.level_spellings(query.min_level) if query.min_level else None
         limit = min(query.limit, MAX_LOGS)
         filters = (level, level, query.contains, query.contains, query.contains)
         found = await self._store.fetch(
@@ -135,14 +135,13 @@ class SnapshotProvider:
         scope = (self._file("logs"), service)
         covered = self._covered(window, service)
         period = (covered.start, covered.end)
-        spellings = [name for level in SIGNATURE_LEVELS for name in rows.level_spellings(level)]
         counts = rows.to_level_counts(await self._store.fetch(queries.LEVEL_COUNTS, *scope, *period))
         report, truncated = await self._store.read(
             lambda found: error_report(map(rows.to_log_record, found), counts),
             queries.LINES_AT_LEVELS,
             *scope,
             *period,
-            spellings,
+            rows.level_spellings(MIN_SIGNATURE_LEVEL),
         )
         return QueryResult.ok([report], truncated, window=if_clipped(covered, window))
 

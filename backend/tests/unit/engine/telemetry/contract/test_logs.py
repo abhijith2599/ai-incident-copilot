@@ -35,10 +35,18 @@ async def test_contains_searches_the_exception_but_no_other_attribute(provider: 
 
 
 async def test_level_and_contains_apply_together(provider: TelemetryProvider) -> None:
-    errors = LogQuery(level=LogLevel.ERROR, contains="asgi")
+    errors = LogQuery(min_level=LogLevel.ERROR, contains="asgi")
     assert await messages(provider, "payments", errors) == ["ASGI\n"]
-    assert await messages(provider, "payments", LogQuery(level=LogLevel.WARN)) == ["Slow QUERY"]
-    assert await messages(provider, "payments", LogQuery(level=LogLevel.DEBUG)) == []
+
+
+@pytest.mark.parametrize(
+    ("minimum", "count"),
+    [(LogLevel.ERROR, 2), (LogLevel.WARN, 3), (LogLevel.INFO, 4), (LogLevel.DEBUG, 4)],
+)
+async def test_level_includes_everything_above_it(
+    provider: TelemetryProvider, minimum: LogLevel, count: int
+) -> None:
+    assert len(await messages(provider, "payments", LogQuery(min_level=minimum))) == count
 
 
 async def test_records_come_back_whole(provider: TelemetryProvider) -> None:

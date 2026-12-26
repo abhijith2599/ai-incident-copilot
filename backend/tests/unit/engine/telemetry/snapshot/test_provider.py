@@ -73,7 +73,7 @@ async def test_metric_step_below_minimum_is_raised(provider: SnapshotProvider) -
 
 
 async def test_search_logs_filters_level_and_contains(provider: SnapshotProvider) -> None:
-    query = LogQuery(level=LogLevel.ERROR, contains="rounding")
+    query = LogQuery(min_level=LogLevel.ERROR, contains="rounding")
     result = await provider.search_logs("payments", FULL, query)
     assert len(result.items) == 3
     assert all(r.level is LogLevel.ERROR and "rounding" in r.message for r in result.items)
@@ -156,7 +156,7 @@ async def test_level_filter_matches_aliased_spellings(tmp_path: Path) -> None:
     )
     layout = write_snapshot(tmp_path, header(), replace(tables(), logs=logs))
     result = await SnapshotProvider.open(layout.root).search_logs(
-        "gateway", FULL, LogQuery(level=LogLevel.WARN)
+        "gateway", FULL, LogQuery(min_level=LogLevel.WARN)
     )
     assert [r.level for r in result.items] == [LogLevel.WARN]
 
