@@ -202,8 +202,8 @@ async def test_first_deploy_has_no_diff(stack: FakeStack, tmp_path: Path) -> Non
     first, second = stack.deploy_twice()
     layout = await export(stack, tmp_path)
     provider = SnapshotProvider.open(layout.root)
-    assert (await provider.commit_diff(first)).status == "unavailable"
-    assert "+rate = 2" in (await provider.commit_diff(second)).items[0]
+    assert (await provider.commit_diff("payments", first)).status == "unavailable"
+    assert "+rate = 2" in (await provider.commit_diff("payments", second)).items[0].diff
 
 
 async def test_oversized_diff_is_capped_and_reported(stack: FakeStack, tmp_path: Path) -> None:

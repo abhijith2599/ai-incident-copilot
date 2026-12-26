@@ -1,7 +1,10 @@
-"""The contract every telemetry backend implements (snapshot files now, live services later)."""
+"""The contract every telemetry backend implements."""
 
+from collections.abc import Set as AbstractSet
+from datetime import datetime
 from typing import Protocol, runtime_checkable
 
+from copilot.engine.telemetry.evidence import CommitDiff, ErrorReport, ServiceEdge
 from copilot.engine.telemetry.models import (
     Alert,
     DeployMarker,
@@ -18,20 +21,39 @@ from copilot.engine.telemetry.models import (
 
 @runtime_checkable
 class TelemetryProvider(Protocol):
-    """Read-only telemetry queries. Windows are absolute UTC and every result is capped."""
+    """Read-only telemetry queries. Windows are absolute UTC, half-open, and every result is capped.
+
+    An unknown service, a window without any coverage and a source that cannot be read are `unavailable`.
+    """
 
     async def metric_range(
         self, service: str, metric: MetricName, window: TimeWindow, step_s: int = 30
     ) -> QueryResult[MetricPoint]:
-        """Samples of `metric` for `service`, resampled to `step_s` seconds."""
+        """Averages of `metric` over `step_s` seconds; `unavailable` if the service has no such series."""
         ...
 
     async def search_logs(self, service: str, window: TimeWindow, query: LogQuery) -> QueryResult[LogRecord]:
         """Log lines of `service` matching `query`, oldest first."""
         ...
 
+    async def error_signatures(self, service: str, window: TimeWindow) -> QueryResult[ErrorReport]:
+        """One report that groups every line at WARN and above."""
+        ...
+
+    async def process_starts(self, service: str, window: TimeWindow) -> QueryResult[datetime]:
+        """When processes of `service` started: also after a plain restart, which no metric shows."""
+        ...
+
     async def traces(self, service: str, window: TimeWindow, query: TraceQuery) -> QueryResult[TraceSummary]:
-        """Traces that touch `service` and match `query`."""
+        """Traces that touch `service` and match `query`, slowest first; `total` counts all matches."""
+        ...
+
+    async def trace(self, trace_id: str) -> QueryResult[TraceSummary]:
+        """One whole trace."""
+        ...
+
+    async def service_graph(self, window: TimeWindow, services: AbstractSet[str]) -> QueryResult[ServiceEdge]:
+        """Who called whom in every trace of `window`, limited to `services`."""
         ...
 
     async def alerts(self, window: TimeWindow) -> QueryResult[Alert]:
@@ -39,9 +61,13 @@ class TelemetryProvider(Protocol):
         ...
 
     async def deploys(self, window: TimeWindow, service: str | None = None) -> QueryResult[DeployMarker]:
-        """Deploys in `window`, optionally for one service."""
+        """Deploys inside `window`, optionally for one service."""
         ...
 
-    async def commit_diff(self, commit_sha: str) -> QueryResult[str]:
-        """The capped diff of a deployed commit."""
+    async def commit_diff(self, service: str, commit_sha: str) -> QueryResult[CommitDiff]:
+        """What a deployed commit changed, by full sha or by a prefix of at least 7 characters.
+
+        Only commits deployed for `service` are found. A first deploy is `not_found`: it has no previous
+        commit to compare with, and showing the whole code base as a change would mislead.
+        """
         ...

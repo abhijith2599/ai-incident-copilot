@@ -44,7 +44,9 @@ LogMessage = Annotated[str, AfterValidator(_truncate_message)]
 Attributes = dict[str, Any]
 
 
-class _Frozen(BaseModel):
+class FrozenModel(BaseModel):
+    """Immutable model that refuses unknown fields."""
+
     model_config = ConfigDict(frozen=True, extra="forbid")
 
 
@@ -67,7 +69,18 @@ class LogLevel(StrEnum):
     ERROR = "ERROR"
 
 
-class TimeWindow(_Frozen):
+class UnavailableReason(StrEnum):
+    """Why there is no answer. Neutral on purpose: details go to the server log, never to the agent."""
+
+    SOURCE_UNAVAILABLE = "source_unavailable"
+    NO_SUCH_SERVICE = "no_such_service"
+    NO_SUCH_SERIES = "no_such_series"
+    OUTSIDE_COVERAGE = "outside_coverage"
+    NOT_FOUND = "not_found"
+    AMBIGUOUS = "ambiguous"
+
+
+class TimeWindow(FrozenModel):
     """An absolute UTC interval, at most `MAX_WINDOW` long."""
 
     start: UtcDatetime
@@ -88,15 +101,15 @@ class TimeWindow(_Frozen):
         return cls(start=started_at - delta, end=started_at + delta)
 
 
-class LogQuery(_Frozen):
-    """Filters for `search_logs`."""
+class LogQuery(FrozenModel):
+    """Filters for `search_logs`; `contains` is literal and also looks in the exception text."""
 
     level: LogLevel | None = None
     contains: str | None = None
     limit: int = Field(default=200, ge=1, le=MAX_LOGS)
 
 
-class TraceQuery(_Frozen):
+class TraceQuery(FrozenModel):
     """Filters for `traces`."""
 
     min_duration_ms: int | None = Field(default=None, ge=0)
@@ -104,14 +117,14 @@ class TraceQuery(_Frozen):
     limit: int = Field(default=20, ge=1, le=MAX_TRACES)
 
 
-class MetricPoint(_Frozen):
+class MetricPoint(FrozenModel):
     """One sample of a metric series."""
 
     ts: UtcDatetime
     value: float
 
 
-class LogRecord(_Frozen):
+class LogRecord(FrozenModel):
     """One log line."""
 
     ts: UtcDatetime
@@ -122,7 +135,7 @@ class LogRecord(_Frozen):
     attributes: Attributes = Field(default_factory=dict)
 
 
-class Span(_Frozen):
+class Span(FrozenModel):
     """One span of a trace."""
 
     trace_id: str
@@ -136,8 +149,25 @@ class Span(_Frozen):
     attributes: Attributes = Field(default_factory=dict)
 
 
-class TraceSummary(_Frozen):
-    """A trace with its spans."""
+class CallGap(FrozenModel):
+    """The outgoing call of a trace with the most time that the called service does not explain."""
+
+    caller: str
+    target: str
+    caller_ms: float
+    callee_ms: float | None = None
+
+
+class FailingSpan(FrozenModel):
+    """The deepest failing span of a trace; `target` is the address it called, if it is a call."""
+
+    service: str
+    operation: str
+    target: str | None = None
+
+
+class TraceSummary(FrozenModel):
+    """A trace with its spans, web-framework and connection-reset noise left out."""
 
     trace_id: str
     root_service: str
@@ -147,9 +177,11 @@ class TraceSummary(_Frozen):
     error: bool
     span_count: int
     spans: list[Span]
+    widest_gap: CallGap | None = None
+    error_origin: FailingSpan | None = None
 
 
-class Alert(_Frozen):
+class Alert(FrozenModel):
     """A symptom alert; labels never carry a cause."""
 
     fingerprint: str
@@ -160,7 +192,7 @@ class Alert(_Frozen):
     labels: dict[str, str] = Field(default_factory=dict)
 
 
-class DeployMarker(_Frozen):
+class DeployMarker(FrozenModel):
     """A deploy; `message` is the commit subject, neutral by design."""
 
     service: str
@@ -171,13 +203,19 @@ class DeployMarker(_Frozen):
     message: str
 
 
-class QueryResult[T](_Frozen):
-    """Outcome of a telemetry query; `unavailable` means the source is missing, not that nothing matched."""
+class QueryResult[T](FrozenModel):
+    """Outcome of a telemetry query; `unavailable` means nobody can tell, not that nothing matched.
+
+    `window` is set when less than the requested window could be read; `total` is the number of matches when
+    the query counts them all.
+    """
 
     status: Literal["ok", "unavailable"]
     items: list[T] = Field(default_factory=list)
     truncated: bool = False
-    reason: str | None = None
+    reason: UnavailableReason | None = None
+    window: TimeWindow | None = None
+    total: int | None = Field(default=None, ge=0)
 
     @model_validator(mode="after")
     def _check_consistency(self) -> Self:
@@ -188,11 +226,18 @@ class QueryResult[T](_Frozen):
         return self
 
     @classmethod
-    def ok(cls, items: list[T], truncated: bool = False) -> "QueryResult[T]":
+    def ok(
+        cls,
+        items: list[T],
+        truncated: bool = False,
+        *,
+        window: TimeWindow | None = None,
+        total: int | None = None,
+    ) -> "QueryResult[T]":
         """A successful result."""
-        return cls(status="ok", items=items, truncated=truncated)
+        return cls(status="ok", items=items, truncated=truncated, window=window, total=total)
 
     @classmethod
-    def unavailable(cls, reason: str) -> "QueryResult[T]":
-        """The source cannot answer; `reason` says why."""
+    def unavailable(cls, reason: UnavailableReason) -> "QueryResult[T]":
+        """There is no answer; `reason` says why."""
         return cls(status="unavailable", reason=reason)

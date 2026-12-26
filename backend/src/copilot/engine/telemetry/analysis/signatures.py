@@ -1,0 +1,145 @@
+"""Group the error lines of a service into failures with one cause."""
+
+import re
+from collections import defaultdict, deque
+from collections.abc import Hashable, Iterable, Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Final
+
+from copilot.engine.telemetry.analysis.normalise import normalise
+from copilot.engine.telemetry.analysis.tracebacks import Traceback, exception_text, parse_traceback
+from copilot.engine.telemetry.evidence import ErrorReport, ErrorSignature
+from copilot.engine.telemetry.limits import (
+    MAX_EXAMPLE_CHARS,
+    MAX_SIGNATURE_TRACES,
+    MAX_SIGNATURES,
+    TRUNCATION_MARK,
+)
+from copilot.engine.telemetry.models import LogLevel, LogRecord
+
+SIGNATURE_LEVELS: Final = (LogLevel.ERROR, LogLevel.WARN)  # worst first
+# The app logs a failure with its trace id and the web server logs the same exception again, without one.
+ECHO_DELAY: Final = timedelta(seconds=1)
+_ERROR_ATTRIBUTE: Final = "error"
+_UPSTREAM_ATTRIBUTE: Final = "upstream"
+_STATUS_ATTRIBUTE: Final = "status"
+_STATUS_RE = re.compile(r"[1-5][0-9]{2}", re.ASCII)
+_MAX_NAME_CHARS: Final = 100
+
+
+@dataclass(frozen=True, slots=True)
+class _Kind:
+    """What the lines of one group have in common."""
+
+    key: Hashable
+    level: LogLevel
+    exception_type: str | None
+    app_frames: tuple[str, ...] = ()
+    upstream: str | None = None
+    http_status: int | None = None
+
+
+class _Group:
+    def __init__(self, kind: _Kind, first: LogRecord, example: str) -> None:
+        self.kind = kind
+        self.example = example
+        self.first_seen = self.last_seen = first.ts
+        self.occurrences = 0
+        self.lines = 0
+        self.trace_ids: dict[str, None] = {}
+        self._unechoed: deque[tuple[datetime, str]] = deque()
+
+    def add(self, record: LogRecord) -> None:
+        """Count a line, and a failure unless the line repeats one that was already counted."""
+        self.lines += 1
+        self.last_seen = record.ts
+        if self._is_echo(record):
+            return
+        self.occurrences += 1
+        if record.trace_id:
+            self._unechoed.append((record.ts, record.message))
+            if len(self.trace_ids) < MAX_SIGNATURE_TRACES:
+                self.trace_ids[record.trace_id] = None
+
+    def _is_echo(self, record: LogRecord) -> bool:
+        while self._unechoed and record.ts - self._unechoed[0][0] > ECHO_DELAY:
+            self._unechoed.popleft()
+        if record.trace_id or not self.kind.exception_type or not self._unechoed:
+            return False
+        if self._unechoed[0][1] == record.message:
+            return False  # the same message twice is two failures
+        self._unechoed.popleft()
+        return True
+
+    def signature(self) -> ErrorSignature:
+        return ErrorSignature(
+            level=self.kind.level,
+            exception_type=self.kind.exception_type,
+            example=self.example,
+            app_frames=list(self.kind.app_frames),
+            upstream=self.kind.upstream,
+            http_status=self.kind.http_status,
+            occurrences=self.occurrences,
+            lines=self.lines,
+            first_seen=self.first_seen,
+            last_seen=self.last_seen,
+            trace_ids=list(self.trace_ids),
+        )
+
+
+def group_errors(records: Iterable[LogRecord]) -> list[ErrorSignature]:
+    """The groups at `SIGNATURE_LEVELS`: errors before warnings, then the most frequent first."""
+    groups: dict[Hashable, _Group] = {}
+    # The order of the backend must not matter, not even for lines with the same time.
+    relevant = (record for record in records if record.level in SIGNATURE_LEVELS)
+    for record in sorted(relevant, key=lambda record: (record.ts, record.trace_id or "", record.message)):
+        traceback = parse_traceback(exception_text(record))
+        kind = _exception_kind(record, traceback) if traceback else _message_kind(record)
+        if kind.key not in groups:
+            groups[kind.key] = _Group(kind, record, _example(traceback.line if traceback else record.message))
+        groups[kind.key].add(record)
+    signatures = [group.signature() for group in groups.values()]
+    # The sort is stable, so ties stay in order of appearance.
+    return sorted(signatures, key=lambda s: (SIGNATURE_LEVELS.index(s.level), -s.occurrences))
+
+
+def error_report(
+    records: Iterable[LogRecord], lines_by_level: Mapping[LogLevel, int]
+) -> tuple[ErrorReport, bool]:
+    """The report of one service from its lines at `SIGNATURE_LEVELS`, and whether groups were left out."""
+    signatures = group_errors(records)
+    counts: dict[LogLevel, int] = defaultdict(int, lines_by_level)
+    report = ErrorReport(
+        signatures=signatures[:MAX_SIGNATURES],
+        lines_by_level={level: counts[level] for level in LogLevel},
+    )
+    return report, len(signatures) > MAX_SIGNATURES
+
+
+def _exception_kind(record: LogRecord, traceback: Traceback) -> _Kind:
+    # The same exception raised at one place is one cause, whatever values its text holds.
+    place = traceback.app_frames[0] if traceback.app_frames else normalise(traceback.line)
+    key = (record.level, traceback.type, place)
+    return _Kind(key, record.level, traceback.type, traceback.app_frames)
+
+
+def _message_kind(record: LogRecord) -> _Kind:
+    error = _text(record, _ERROR_ATTRIBUTE)
+    upstream = _text(record, _UPSTREAM_ATTRIBUTE)
+    raw_status = str(record.attributes.get(_STATUS_ATTRIBUTE, ""))
+    status = int(raw_status) if _STATUS_RE.fullmatch(raw_status) else None
+    key = (record.level, normalise(record.message), upstream, error, status)
+    return _Kind(key, record.level, error, upstream=upstream, http_status=status)
+
+
+def _text(record: LogRecord, name: str) -> str | None:
+    value = record.attributes.get(name)
+    return value[:_MAX_NAME_CHARS] if isinstance(value, str) and value else None
+
+
+def _example(text: str) -> str:
+    line = " ".join(text.split())
+    if len(line) <= MAX_EXAMPLE_CHARS:
+        return line
+    return line[: MAX_EXAMPLE_CHARS - len(TRUNCATION_MARK)] + TRUNCATION_MARK

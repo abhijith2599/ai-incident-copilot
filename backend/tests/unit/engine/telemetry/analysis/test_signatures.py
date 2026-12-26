@@ -1,0 +1,78 @@
+import random
+
+from copilot.engine.telemetry import LogLevel
+from copilot.engine.telemetry.analysis.signatures import error_report, group_errors
+from copilot.engine.telemetry.limits import MAX_EXAMPLE_CHARS, MAX_SIGNATURES
+from tests.unit.engine.telemetry.analysis.builders import at, record, traceback_text
+
+FAILURE = {"exception": traceback_text(), "error": "KeyError"}
+
+
+def test_a_failure_logged_twice_counts_once() -> None:
+    records = [
+        record("unhandled_error", 0, attributes=FAILURE),
+        record("Exception in ASGI application\n", 0.003, trace_id=None, attributes=FAILURE),
+        record("unhandled_error", 0.01, trace_id="b" * 32, attributes=FAILURE),
+        record("Exception in ASGI application\n", 0.02, trace_id=None, attributes=FAILURE),
+    ]
+    [group] = group_errors(records)
+    assert (group.occurrences, group.lines) == (2, 4)
+    assert (group.exception_type, group.example) == ("KeyError", "KeyError: -1")
+    assert group.app_frames[0] == "shoplite/payments/service.py:23 round_amount"
+    assert group.trace_ids == ["a" * 32, "b" * 32]
+
+
+def test_untraced_failures_without_a_partner_are_counted() -> None:
+    records = [
+        record("unhandled_error", 0, attributes=FAILURE),
+        record("job failed", 5, trace_id=None, attributes=FAILURE),
+        record("job failed", 5.1, trace_id=None, attributes=FAILURE),
+    ]
+    [group] = group_errors(records)
+    assert (group.occurrences, group.lines) == (3, 3)
+
+
+def test_messages_group_on_text_upstream_error_and_status() -> None:
+    failed = {"level": LogLevel.WARN}
+    records = [
+        record("upstream_failed", 0, attributes={"upstream": "a", "status": "502"}, **failed),
+        record("upstream_failed", 1, attributes={"upstream": "a", "status": 502}, **failed),
+        record("upstream_failed", 2, attributes={"upstream": "b", "status": "502"}, **failed),
+        record("upstream_failed", 3, attributes={"upstream": "a", "error": "ReadTimeout"}, **failed),
+        record("upstream_failed", 4, attributes={"upstream": "a", "status": "٥٠٢"}, **failed),
+    ]
+    groups = group_errors(records)
+    assert [(g.upstream, g.http_status, g.exception_type, g.occurrences) for g in groups] == [
+        ("a", 502, None, 2),
+        ("b", 502, None, 1),
+        ("a", None, "ReadTimeout", 1),
+        ("a", None, None, 1),
+    ]
+
+
+def test_errors_come_before_more_frequent_warnings() -> None:
+    warnings = [record(f"slow {n}", n, level=LogLevel.WARN) for n in range(5)]
+    groups = group_errors([*warnings, record("broken", 9), record("ignored", 9, level=LogLevel.INFO)])
+    assert [(g.level, g.occurrences) for g in groups] == [(LogLevel.ERROR, 1), (LogLevel.WARN, 5)]
+
+
+def test_example_is_the_first_line_as_logged_and_bounded() -> None:
+    [group] = group_errors([record("port 16380 refused", 1), record("port 16379 refused", 0)])
+    assert group.example == "port 16379 refused"
+    assert (group.first_seen, group.last_seen) == (at(0), at(1))
+    [long] = group_errors([record("x " * 900)])
+    assert len(long.example) == MAX_EXAMPLE_CHARS
+
+
+def test_order_of_the_input_does_not_matter() -> None:
+    records = [record(f"{word} {n}", n % 3, trace_id=f"{n:032x}") for n in range(30) for word in ("a", "b")]
+    shuffled = random.Random(7).sample(records, len(records))  # noqa: S311  # not a secret
+    assert group_errors(shuffled) == group_errors(records)
+
+
+def test_report_says_when_groups_were_left_out() -> None:
+    words = [f"{chr(97 + n // 26)}{chr(97 + n % 26)}" for n in range(MAX_SIGNATURES + 1)]
+    report, truncated = error_report([record(f"kind {word}") for word in words], {LogLevel.ERROR: 31})
+    assert (len(report.signatures), truncated) == (MAX_SIGNATURES, True)
+    assert report.lines_by_level == {"DEBUG": 0, "INFO": 0, "WARN": 0, "ERROR": 31}
+    assert error_report([], {})[1] is False

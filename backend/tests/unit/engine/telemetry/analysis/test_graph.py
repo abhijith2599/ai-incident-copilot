@@ -1,0 +1,84 @@
+from collections.abc import Set as AbstractSet
+
+from copilot.engine.telemetry import ServiceEdge, Span
+from copilot.engine.telemetry.analysis.graph import ServiceGraph
+from tests.unit.engine.telemetry.analysis.builders import at, http_to, postgres_at, redis_at, span
+
+SERVICES = frozenset({"gateway", "orders", "payments", "shoplite-redis"})
+TO_ORDERS = http_to("orders-upstream:18102")
+
+
+def edges(*traces: list[Span], allowed: AbstractSet[str] = SERVICES) -> list[ServiceEdge]:
+    graph = ServiceGraph()
+    for spans in traces:
+        graph.add(spans)
+    return graph.edges(allowed, SERVICES)
+
+
+def checkout(ms: float = 10, seconds: float = 0, error: bool = False) -> list[Span]:
+    return [
+        span("1", start=at(seconds)),
+        span("2", "1", ms=ms + 900, attributes=TO_ORDERS, start=at(seconds), error=error),
+        span("3", "2", "orders", ms=ms, start=at(seconds + 1)),
+    ]
+
+
+def test_edge_shows_both_sides_of_the_call() -> None:
+    [edge] = edges(checkout(), checkout(20, seconds=60, error=True))
+    assert (edge.caller, edge.callee, edge.target) == ("gateway", "orders", "orders-upstream:18102")
+    assert (edge.calls, edge.errors, edge.caller_p95_ms, edge.callee_p95_ms) == (2, 1, 920, 20)
+    assert (edge.first_seen, edge.last_seen) == (at(0), at(60))
+
+
+def test_databases_are_targets_without_a_callee() -> None:
+    spans = [
+        span("1", service="orders"),
+        span("2", "1", "orders", attributes=redis_at("redis-upstream:16379")),
+        span("3", "1", "orders", attributes=redis_at("redis-upstream:16380"), error=True),
+        span("4", "1", "orders", attributes=postgres_at("shoplite-postgres:5432")),
+    ]
+    assert [(e.callee, e.target, e.errors) for e in edges(spans)] == [
+        (None, "redis-upstream:16379", 0),
+        (None, "redis-upstream:16380", 1),
+        (None, "shoplite-postgres:5432", 0),
+    ]
+
+
+def test_call_that_never_arrived_counts_for_the_service_at_that_address() -> None:
+    lost = checkout(error=True)[:2]
+    [edge] = edges(checkout(), lost)
+    assert (edge.callee, edge.calls, edge.errors) == ("orders", 2, 1)
+    [alone] = edges(lost)
+    assert (alone.callee, alone.target) == (None, "orders-upstream:18102")
+
+
+def test_callee_without_a_client_span_still_makes_an_edge() -> None:
+    [edge] = edges([span("1"), span("2", "1", "orders", ms=5, error=True)])
+    assert (edge.target, edge.errors, edge.caller_p95_ms, edge.callee_p95_ms) == (None, 1, None, 5)
+
+
+def test_missing_parents_cycles_and_duplicates_do_not_add_calls() -> None:
+    assert edges([span("3", "gone", "orders")]) == []
+    assert [edge.calls for edge in edges([span("1", "2"), span("2", "1", "orders")])] == [1, 1]
+    assert edges([span("1", "1")]) == []
+    [edge] = edges(checkout() + checkout())
+    assert edge.calls == 1
+
+
+def test_only_allowed_services_are_named() -> None:
+    trace = [*checkout(), span("4", "3", "orders", attributes=redis_at("shoplite-redis:6379"))]
+    assert [e.caller for e in edges(trace)] == ["gateway", "orders"]
+    assert edges(trace, allowed=frozenset({"gateway"})) == []
+    assert edges(checkout()[:2], allowed=frozenset({"gateway"})) == []
+    assert edges(trace, allowed=frozenset({"gateway", "payments"})) == []
+    assert [e.caller for e in edges(trace, allowed=frozenset({"gateway", "orders"}))] == ["gateway"]
+
+
+def test_fault_proxy_never_shows() -> None:
+    trace = [
+        span("1"),
+        span("2", "1", attributes=http_to("toxiproxy:8474")),
+        span("3", "2", "toxiproxy"),
+        span("4", "3", "orders"),
+    ]
+    assert edges(trace, allowed=SERVICES | {"toxiproxy"}) == []

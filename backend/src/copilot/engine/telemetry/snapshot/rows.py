@@ -1,11 +1,14 @@
 """Turn DuckDB result rows into telemetry models."""
 
 import json
-from collections import defaultdict
-from collections.abc import Sequence
+from collections import Counter
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
+from itertools import groupby
+from operator import itemgetter
 from typing import Any
 
+from copilot.engine.telemetry.analysis.traces import summarise
 from copilot.engine.telemetry.levels import LEVEL_ALIASES, to_level
 from copilot.engine.telemetry.models import LogLevel, LogRecord, MetricPoint, Span, TraceSummary
 
@@ -27,7 +30,7 @@ def _attributes(raw: str | None) -> dict[str, Any]:
 
 
 def to_metric_point(row: Row) -> MetricPoint:
-    """Map a `(bucket, avg)` row."""
+    """Map a `(ts, value)` row."""
     return MetricPoint(ts=_utc(row[0]), value=float(row[1]))
 
 
@@ -41,6 +44,14 @@ def to_log_record(row: Row) -> LogRecord:
         trace_id=row[4],
         attributes=_attributes(row[5]),
     )
+
+
+def to_level_counts(found: Iterable[Row]) -> Counter[LogLevel]:
+    """Add up `(level, count)` rows whose spellings mean the same level."""
+    counts: Counter[LogLevel] = Counter()
+    for level, count in found:
+        counts[to_level(str(level))] += count
+    return counts
 
 
 def to_span(row: Row) -> Span:
@@ -58,27 +69,10 @@ def to_span(row: Row) -> Span:
     )
 
 
-def to_trace_summaries(trace_ids: Sequence[str], span_rows: Sequence[Row]) -> tuple[list[TraceSummary], bool]:
-    """Group span rows into summaries in `trace_ids` order; the flag marks a trace trimmed by the span cap."""
-    by_trace: dict[str, list[Span]] = defaultdict(list)
-    totals: dict[str, int] = {}
-    for row in span_rows:
-        by_trace[row[0]].append(to_span(row))
-        totals[row[0]] = row[9]
-    summaries = [_summarise(by_trace[tid], totals[tid]) for tid in trace_ids if tid in by_trace]
-    trimmed = any(summary.span_count > len(summary.spans) for summary in summaries)
-    return summaries, trimmed
-
-
-def _summarise(spans: list[Span], total: int) -> TraceSummary:
-    root = next((s for s in spans if s.parent_span_id is None), spans[0])
-    return TraceSummary(
-        trace_id=root.trace_id,
-        root_service=root.service,
-        root_operation=root.operation,
-        start=min(s.start for s in spans),
-        duration_ms=root.duration_ms,
-        error=any(s.error for s in spans),
-        span_count=total,
-        spans=spans,
-    )
+def to_trace_summaries(trace_ids: Sequence[str], span_rows: Iterable[Row]) -> list[TraceSummary]:
+    """Group span rows, each ending with its trace's true span count, into summaries in `trace_ids` order."""
+    found: dict[str, TraceSummary | None] = {}
+    for trace_id, group in groupby(span_rows, key=itemgetter(0)):
+        trace_rows = list(group)
+        found[trace_id] = summarise(map(to_span, trace_rows), trace_rows[0][-1])
+    return [trace for trace_id in trace_ids if (trace := found.get(trace_id))]
