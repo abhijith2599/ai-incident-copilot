@@ -1,0 +1,34 @@
+# Who may call which tool. Anything not listed is denied, and unknown keys fail at startup.
+roles:
+  # The copilot's own agent.
+  agent:
+    tools:
+      - log_errors
+      - error_signatures
+      - error_rate
+      - latency_p95
+      - saturation
+      - db_connections
+      - container_restarts
+      - slow_traces
+      - service_graph
+      - recent_commits
+      - diff
+    services: [gateway, orders, payments, inventory, shoplite-postgres, shoplite-redis]
+    max_window_minutes: 120
+    rate_limit: {calls: 120, per_seconds: 60}
+  # Other MCP clients, such as an editor. No source code and shorter windows.
+  external:
+    tools:
+      - log_errors
+      - error_signatures
+      - error_rate
+      - latency_p95
+      - saturation
+      - db_connections
+      - container_restarts
+      - slow_traces
+      - service_graph
+    services: [gateway, orders, payments, inventory, shoplite-postgres, shoplite-redis]
+    max_window_minutes: 60
+    rate_limit: {calls: 30, per_seconds: 60}
