@@ -1,5 +1,6 @@
 """`diff`: what a deployed commit changed for its service."""
 
+import asyncio
 import re
 from collections.abc import Iterator, Sequence
 from collections.abc import Set as AbstractSet
@@ -11,8 +12,9 @@ from copilot.engine.mcp_server.contracts import DiffArgs
 from copilot.engine.mcp_server.tools.answer import Answer, Unavailable, fit
 from copilot.engine.mcp_server.tools.text import clean_code, clean_name
 from copilot.engine.mcp_server.tools.visibility import Visibility
+from copilot.engine.telemetry.evidence import CommitDiff
 from copilot.engine.telemetry.limits import TRUNCATION_MARK
-from copilot.engine.telemetry.models import UnavailableReason
+from copilot.engine.telemetry.models import QueryResult, UnavailableReason
 from copilot.engine.telemetry.provider import TelemetryProvider
 
 # A change is read as a whole, so it may take more room than a list of measurements.
@@ -57,12 +59,19 @@ async def diff(
     result = await provider.commit_diff(args.service, args.commit)
     if result.reason is not None:
         return Unavailable(reason=result.reason)
+    return await asyncio.to_thread(_compose, result, args, Visibility.of(provider, services))
+
+
+def _compose(result: QueryResult[CommitDiff], args: DiffArgs, visibility: Visibility) -> DiffAnswer:
     change = result.items[0]
     hunks = list(_hunks(clean_code(change.diff)))
     ranked = sorted(range(len(hunks)), key=lambda index: (_is_secondary(hunks[index]), index))
     files = list(dict.fromkeys(clean_name(hunk.path) for hunk in hunks if hunk.path))
-    hidden = Visibility.of(provider, services).hidden
-    others = [clean_name(path) for path in change.other_files if hidden.isdisjoint(PurePosixPath(path).parts)]
+    others = [
+        clean_name(path)
+        for path in change.other_files
+        if visibility.hidden.isdisjoint(PurePosixPath(path).parts)
+    ]
 
     def build(shown: int) -> DiffAnswer:
         return DiffAnswer(

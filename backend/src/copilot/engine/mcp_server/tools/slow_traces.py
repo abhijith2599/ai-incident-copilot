@@ -1,5 +1,6 @@
 """`slow_traces`: the slowest requests that touch a service, each with what explains it."""
 
+import asyncio
 from collections.abc import Set as AbstractSet
 from typing import Final
 
@@ -16,7 +17,7 @@ from copilot.engine.mcp_server.tools.answer import (
 from copilot.engine.mcp_server.tools.text import clean_name
 from copilot.engine.mcp_server.tools.visibility import Visibility
 from copilot.engine.telemetry.analysis.traces import limit_to_services
-from copilot.engine.telemetry.models import TraceQuery, TraceSummary, UnavailableReason
+from copilot.engine.telemetry.models import QueryResult, TraceQuery, TraceSummary, UnavailableReason
 from copilot.engine.telemetry.provider import TelemetryProvider
 
 _MAX_SHOWN: Final = 10
@@ -71,8 +72,13 @@ async def slow_traces(
     result = await provider.traces(args.service, args.window, query)
     if result.reason is not None:
         return Unavailable(reason=result.reason)
-    visibility = Visibility.of(provider, services)
-    visible = [trace for found in result.items if (trace := limit_to_services(found, services))]
+    return await asyncio.to_thread(_compose, result, args, Visibility.of(provider, services))
+
+
+def _compose(
+    result: QueryResult[TraceSummary], args: SlowTracesArgs, visibility: Visibility
+) -> SlowTracesAnswer:
+    visible = [trace for found in result.items if (trace := limit_to_services(found, visibility.allowed))]
     traces = [_short(trace, visibility) for trace in visible]
     matched = max(result.total or 0, len(traces))
 

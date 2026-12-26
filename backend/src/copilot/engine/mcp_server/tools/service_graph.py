@@ -1,5 +1,6 @@
 """`service_graph`: who called whom, and how it went on both sides."""
 
+import asyncio
 from collections.abc import Set as AbstractSet
 
 from copilot.engine.mcp_server.contracts import WindowArgs
@@ -14,6 +15,7 @@ from copilot.engine.mcp_server.tools.answer import (
 )
 from copilot.engine.mcp_server.tools.text import clean_name
 from copilot.engine.telemetry.evidence import ServiceEdge
+from copilot.engine.telemetry.models import QueryResult
 from copilot.engine.telemetry.provider import TelemetryProvider
 
 
@@ -45,6 +47,10 @@ async def service_graph(
     result = await provider.service_graph(args.window, services)
     if result.reason is not None:
         return Unavailable(reason=result.reason)
+    return await asyncio.to_thread(_compose, result, args)
+
+
+def _compose(result: QueryResult[ServiceEdge], args: WindowArgs) -> ServiceGraphAnswer:
     edges = [_edge(edge) for edge in sorted(result.items, key=_weight)]
 
     def build(shown: int) -> ServiceGraphAnswer:

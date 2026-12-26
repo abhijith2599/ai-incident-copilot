@@ -1,3 +1,5 @@
+import asyncio
+import time
 from typing import Any
 
 from copilot.engine.mcp_server.contracts import ToolName
@@ -101,3 +103,15 @@ async def test_the_address_of_a_hidden_service_is_left_out() -> None:
     (line,) = (await ask(provider, ToolName.LOG_ERRORS, allowed))["lines"]
     assert "upstream" not in group
     assert "upstream" not in line
+
+
+async def test_hostile_lines_never_block_other_calls() -> None:
+    lines = [record("\u200b" * 2000, n, attributes={"error": "\u202e" * 100_000}) for n in range(300)]
+    longest, before = 0.0, time.perf_counter()
+    call = asyncio.create_task(ask(StubProvider(search_logs=QueryResult.ok(lines)), ToolName.LOG_ERRORS))
+    while not call.done():
+        await asyncio.sleep(0.005)
+        now = time.perf_counter()
+        longest, before = max(longest, now - before), now
+    assert (await call)["matched"] == 300
+    assert longest < 0.5

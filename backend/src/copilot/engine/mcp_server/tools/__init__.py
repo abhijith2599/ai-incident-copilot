@@ -1,4 +1,7 @@
-"""The evidence tools: plain functions from a provider and checked arguments to a small, clean answer."""
+"""The evidence tools: plain functions from a provider and checked arguments to a small, clean answer.
+
+Cleaning and shortening hostile text can take a second, so every tool does it in a worker thread.
+"""
 
 from copilot.engine.mcp_server.tools.answer import MAX_CHARS, TARGET_CHARS, Answer
 from copilot.engine.mcp_server.tools.catalogue import run_tool

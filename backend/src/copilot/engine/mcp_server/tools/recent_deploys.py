@@ -1,12 +1,13 @@
 """`recent_deploys`: what was deployed, and when."""
 
+import asyncio
 from collections.abc import Set as AbstractSet
 from typing import Final
 
 from copilot.engine.mcp_server.contracts import DeploysArgs
 from copilot.engine.mcp_server.tools.answer import Moment, Part, Period, Unavailable, WindowAnswer, fit
 from copilot.engine.mcp_server.tools.text import clean_line
-from copilot.engine.telemetry.models import DeployMarker, UnavailableReason
+from copilot.engine.telemetry.models import DeployMarker, QueryResult, UnavailableReason
 from copilot.engine.telemetry.provider import TelemetryProvider
 
 _SHORT_SHA_CHARS: Final = 12
@@ -38,6 +39,12 @@ async def recent_deploys(
     result = await provider.deploys(args.window, args.service)
     if result.reason is not None:
         return Unavailable(reason=result.reason)
+    return await asyncio.to_thread(_compose, result, args, services)
+
+
+def _compose(
+    result: QueryResult[DeployMarker], args: DeploysArgs, services: AbstractSet[str]
+) -> RecentDeploysAnswer:
     visible = [marker for marker in result.items if marker.service in services]
     newest_first = sorted(visible, key=lambda marker: marker.deployed_at, reverse=True)
     deploys = [_deploy(marker) for marker in newest_first]

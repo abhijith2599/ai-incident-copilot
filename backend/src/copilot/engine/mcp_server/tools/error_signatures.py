@@ -1,5 +1,6 @@
 """`error_signatures`: what fails in one service, grouped by cause."""
 
+import asyncio
 from collections.abc import Set as AbstractSet
 from typing import Final
 
@@ -7,8 +8,8 @@ from copilot.engine.mcp_server.contracts import ServiceWindowArgs
 from copilot.engine.mcp_server.tools.answer import Moment, Part, Period, Unavailable, WindowAnswer, fit
 from copilot.engine.mcp_server.tools.text import clean_line, clean_name
 from copilot.engine.mcp_server.tools.visibility import Visibility
-from copilot.engine.telemetry.evidence import ErrorSignature
-from copilot.engine.telemetry.models import LogLevel, UnavailableReason
+from copilot.engine.telemetry.evidence import ErrorReport, ErrorSignature
+from copilot.engine.telemetry.models import LogLevel, QueryResult, UnavailableReason
 from copilot.engine.telemetry.provider import TelemetryProvider
 
 _SHOWN_TRACE_IDS: Final = 2
@@ -48,8 +49,13 @@ async def error_signatures(
     result = await provider.error_signatures(args.service, args.window)
     if result.reason is not None:
         return Unavailable(reason=result.reason)
+    return await asyncio.to_thread(_compose, result, args, Visibility.of(provider, services))
+
+
+def _compose(
+    result: QueryResult[ErrorReport], args: ServiceWindowArgs, visibility: Visibility
+) -> ErrorSignaturesAnswer:
     report = result.items[0]
-    visibility = Visibility.of(provider, services)
     groups = [_group(signature, visibility) for signature in report.signatures]
 
     def build(shown: int) -> ErrorSignaturesAnswer:

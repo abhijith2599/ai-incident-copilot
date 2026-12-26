@@ -1,5 +1,6 @@
 """`log_errors`: the log lines of one service at ERROR, or at WARN and above."""
 
+import asyncio
 from collections import Counter
 from collections.abc import Sequence
 from collections.abc import Set as AbstractSet
@@ -69,9 +70,17 @@ async def log_errors(
     if found.reason is not None:
         return Unavailable(reason=found.reason)
     counts = await _count_levels(provider, args.service, args.window)
+    return await asyncio.to_thread(_compose, found, args, counts, Visibility.of(provider, services))
+
+
+def _compose(
+    found: QueryResult[LogRecord],
+    args: LogErrorsArgs,
+    counts: dict[LogLevel, int] | None,
+    visibility: Visibility,
+) -> LogErrorsAnswer:
     matched = _count_matches(found, args, counts)
     total = len(found.items) if matched is None else matched
-    visibility = Visibility.of(provider, services)
     ranked = _most_telling_first(found.items)
     lines = [(record.ts, _line(record, visibility)) for record in ranked[:_MAX_SHOWN]]
 

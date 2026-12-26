@@ -1,5 +1,6 @@
 """`get_trace`: one trace as a flat list of spans in tree order."""
 
+import asyncio
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
 from collections.abc import Set as AbstractSet
@@ -11,7 +12,7 @@ from copilot.engine.mcp_server.tools.text import clean_name
 from copilot.engine.mcp_server.tools.visibility import Visibility
 from copilot.engine.telemetry.analysis.calls import target_of
 from copilot.engine.telemetry.analysis.traces import limit_to_services
-from copilot.engine.telemetry.models import Span, UnavailableReason
+from copilot.engine.telemetry.models import Span, TraceSummary, UnavailableReason
 from copilot.engine.telemetry.provider import TelemetryProvider
 
 _ERROR_ATTRIBUTE: Final = "error.type"
@@ -48,10 +49,13 @@ async def get_trace(
     result = await provider.trace(args.trace_id)
     if result.reason is not None:
         return Unavailable(reason=result.reason)
-    trace = limit_to_services(result.items[0], services)
+    return await asyncio.to_thread(_compose, result.items[0], Visibility.of(provider, services))
+
+
+def _compose(found: TraceSummary, visibility: Visibility) -> TraceAnswer | Unavailable:
+    trace = limit_to_services(found, visibility.allowed)
     if trace is None:
         return Unavailable(reason=UnavailableReason.NOT_FOUND)
-    visibility = Visibility.of(provider, services)
     tree = _in_tree_order(trace.spans)
     ranked = _most_telling_first(tree)
     rows = {
@@ -71,7 +75,7 @@ async def get_trace(
         kept = set(ranked[:shown])
         return TraceAnswer(
             truncated=shown < trace.span_count,
-            trace_id=args.trace_id,
+            trace_id=clean_name(trace.trace_id),
             start=trace.start,
             duration_ms=trace.duration_ms,
             span_count=trace.span_count,
