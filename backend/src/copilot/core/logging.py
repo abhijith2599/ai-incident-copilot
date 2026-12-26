@@ -2,7 +2,8 @@
 
 Containers log JSON to stdout (collected by the OTel Collector); local runs get readable console output and,
 when `log_dir` is set, a daily-rotated file. Every line carries the bound request/run/incident ids, and
-secrets are masked before anything is written. Prompts and LLM payloads are never logged here.
+secrets and database error details are masked before anything is written. Prompts and LLM payloads are never
+logged here.
 
 Masking runs twice: on the event fields (by field name and by secret shape), then on the rendered line (by
 shape only). The second pass catches values that only become text at render time, such as stdlib `%s`
@@ -21,6 +22,7 @@ from structlog.types import EventDict, Processor, WrappedLogger
 
 from copilot.core.config import Settings
 from copilot.core.constants import (
+    ERROR_DETAIL_PATTERN,
     LOG_CONTEXT_KEYS,
     REDACTED,
     SECRET_VALUE_PATTERN,
@@ -47,6 +49,11 @@ def scrub_text(text: str) -> str:
     return SECRET_VALUE_PATTERN.sub(REDACTED, text)
 
 
+def _mask(text: str) -> str:
+    # Field values only: on a rendered JSON line the cut would run past the value and break the line.
+    return scrub_text(ERROR_DETAIL_PATTERN.sub(f"DETAIL: {REDACTED}", text))
+
+
 # Log events are arbitrary JSON-like data, so values are typed as Any.
 def redact(value: Any) -> Any:
     """Return a copy of `value` with secret fields and provider keys masked, at any depth."""
@@ -59,7 +66,7 @@ def redact(value: Any) -> Any:
     if isinstance(value, list | tuple | set | frozenset):
         return [redact(item) for item in value]
     # Exceptions and other objects are rendered with str() later, so mask that text now.
-    return scrub_text(value if isinstance(value, str) else str(value))
+    return _mask(value if isinstance(value, str) else str(value))
 
 
 def _redact_processor(_logger: WrappedLogger, _method: str, event_dict: EventDict) -> EventDict:
