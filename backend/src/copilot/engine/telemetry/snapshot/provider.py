@@ -105,6 +105,11 @@ class SnapshotProvider:
         _raise_if_leaky(snapshot_dir)
         return cls(layout, manifest, memory_limit)
 
+    @property
+    def services(self) -> AbstractSet[str]:
+        """The services named in the manifest."""
+        return self._services
+
     @answering
     async def metric_range(
         self, service: str, metric: MetricName, window: TimeWindow, step_s: int = 30

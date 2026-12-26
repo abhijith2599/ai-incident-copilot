@@ -27,6 +27,11 @@ class TelemetryProvider(Protocol):
     service never sends (spans of a database, logs nobody collects) are `unavailable`.
     """
 
+    @property
+    def services(self) -> AbstractSet[str]:
+        """Every service of the system, so that a caller who may see fewer can be kept from the others."""
+        ...
+
     async def metric_range(
         self, service: str, metric: MetricName, window: TimeWindow, step_s: int = 30
     ) -> QueryResult[MetricPoint]:

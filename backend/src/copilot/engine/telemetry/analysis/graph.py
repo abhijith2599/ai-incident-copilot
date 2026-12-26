@@ -52,13 +52,17 @@ class ServiceGraph:
         ]
 
 
+def is_address_of(target: str, services: AbstractSet[str]) -> bool:
+    """Whether `target` (a host, with or without a port) is known to belong to one of `services`."""
+    return target.partition(":")[0].removesuffix(_ALIAS_SUFFIX) in services
+
+
 def _is_visible(
     callee: str | None, target: str | None, allowed: AbstractSet[str], hidden: AbstractSet[str]
 ) -> bool:
     if callee is not None:
         return callee in allowed
-    host = (target or "").partition(":")[0]
-    return host.removesuffix(_ALIAS_SUFFIX) not in hidden
+    return not is_address_of(target or "", hidden)
 
 
 def _edge(key: _EdgeKey, calls: Sequence[Call]) -> ServiceEdge:
