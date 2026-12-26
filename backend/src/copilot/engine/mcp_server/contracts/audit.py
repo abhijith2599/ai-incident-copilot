@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import Any, Final, Protocol, Self
 from uuid import UUID, uuid4
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
 
 from copilot.core.logging import scrub_text
 from copilot.engine.mcp_server.contracts.identity import Caller
@@ -43,10 +43,16 @@ class ToolCallRecord(BaseModel):
     id: UUID
     called_at: AwareDatetime
     caller: Caller
-    tool: str = Field(max_length=MAX_TOOL_CHARS)
+    tool: str = Field(max_length=MAX_TOOL_CHARS, pattern=r"^[ -~]*$")
     decision: DecisionCode
     arguments: dict[str, Any] | None = None  # the normalised JSON arguments, whose shape depends on the tool
     rejected: RejectedInput | None = None
+
+    @model_validator(mode="after")
+    def _check_input(self) -> Self:
+        if (self.arguments is None) == (self.rejected is None):
+            raise ValueError("a record has either arguments or a rejected input")
+        return self
 
     @classmethod
     def of(cls, caller: Caller, tool: str, raw_arguments: object, checked: CheckedCall) -> Self:
@@ -95,6 +101,9 @@ class AuditLog(Protocol):
 def evidence_id(tool: str, arguments: dict[str, Any], answer: str) -> str:
     """A stable id for one answer: the same call with the same result gets the same id on every replay.
 
+    `arguments` are `ToolCallRecord.arguments`, so that the id can be recomputed from what is stored. A run
+    that repeats a call gets the same id twice.
+
     It is unique together with the run. Log text can contain a forged id, so a citation counts only when the
     id is in that run's own audit records.
     """
@@ -108,7 +117,11 @@ def _printable(name: str) -> str:
 
 
 def _fingerprint(raw: object) -> RejectedInput:
-    data = repr(raw).encode("utf-8", "backslashreplace")
+    try:
+        text = repr(raw)
+    except (ValueError, RecursionError) as exc:  # a huge integer or very deep nesting
+        text = f"<{type(raw).__name__}: {type(exc).__name__}>"
+    data = text.encode("utf-8", "backslashreplace")
     return RejectedInput(size=len(data), sha256=hashlib.sha256(data).hexdigest())
 
 

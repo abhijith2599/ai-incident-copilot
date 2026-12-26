@@ -7,7 +7,7 @@ from typing import Annotated, Final, Protocol, Self
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, SerializeAsAny, model_validator
 
 from copilot.engine.mcp_server.contracts.identity import Caller, Role
-from copilot.engine.mcp_server.contracts.tools import ServiceName, ToolArguments, ToolName
+from copilot.engine.mcp_server.contracts.tools import CATALOGUE, ServiceName, ToolArguments, ToolName
 from copilot.engine.telemetry.limits import MAX_WINDOW
 
 MAX_WINDOW_MINUTES: Final = int(MAX_WINDOW / timedelta(minutes=1))
@@ -55,7 +55,10 @@ class DecisionCode(StrEnum):
 
 
 class CheckedCall(_Strict):
-    """A call after the policy check. An allowed one has `services`, which limits what the answer may show."""
+    """A call after the policy check. An allowed one has `services`, which limits what the answer may show.
+
+    It lives only for one request. What is stored is the `ToolCallRecord`.
+    """
 
     code: DecisionCode
     tool: ToolName | None = None
@@ -68,6 +71,17 @@ class CheckedCall(_Strict):
             raise ValueError("an allowed call needs its tool, arguments and services")
         if not self.allowed and self.services:
             raise ValueError("a refused call grants no services")
+        return self
+
+    @model_validator(mode="after")
+    def _check_arguments(self) -> Self:
+        if self.arguments is None:
+            return self
+        if self.tool is None or type(self.arguments) is not CATALOGUE[self.tool]:
+            raise ValueError("arguments of another tool")
+        service = getattr(self.arguments, "service", None)
+        if self.allowed and service is not None and service not in self.services:
+            raise ValueError("an allowed call to a service that is not allowed")
         return self
 
     @property
@@ -88,9 +102,17 @@ class PolicyEngine(Protocol):
         ...
 
 
+class RateVerdict(StrEnum):
+    """Whether a call is within its limit. Only the first refusal per window is audited."""
+
+    WITHIN = "within"
+    FIRST_REFUSAL = "first_refusal"
+    REFUSED = "refused"
+
+
 class RateLimiter(Protocol):
     """Counts calls."""
 
-    def allow(self, caller: Caller, limit: RateLimit) -> bool:
-        """Count this call and say whether it is within the limit."""
+    def count(self, caller: Caller, limit: RateLimit) -> RateVerdict:
+        """Count this call and judge it."""
         ...

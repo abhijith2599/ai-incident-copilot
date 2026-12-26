@@ -82,6 +82,8 @@ def test_every_tool_is_in_the_catalogue() -> None:
         {"start": "2026-12-25T19:00:00"},
         {"end": START},
         {"end": START + timedelta(hours=3)},
+        {"start": "0001-01-01T00:00:00+14:00"},
+        {"end": "9999-12-31T23:59:59-10:00"},
         {"contains": ""},
         {"contains": "x" * 201},
         {"contains": "a\x00b"},
@@ -174,3 +176,30 @@ def test_evidence_id_is_stable_and_depends_on_the_answer() -> None:
     assert first == evidence_id("error_rate", dict(reversed(call.items())), "{}")
     assert first != evidence_id("error_rate", call, '{"items":[]}')
     assert first != evidence_id("latency_p95", call, "{}")
+
+
+def test_allowed_call_must_match_its_tool_and_services() -> None:
+    args = DiffArgs(service="payments", commit="a1b8b41")
+    allowed = {"code": DecisionCode.ALLOWED, "arguments": args}
+    CheckedCall(**allowed, tool=ToolName.DIFF, services=frozenset({"payments"}))
+    with pytest.raises(ValidationError):
+        CheckedCall(**allowed, tool=ToolName.LOG_ERRORS, services=frozenset({"payments"}))
+    with pytest.raises(ValidationError):
+        CheckedCall(**allowed, tool=ToolName.DIFF, services=frozenset({"gateway"}))
+
+
+def test_stored_record_can_be_read_back() -> None:
+    record = refused("a\x00b", {"x": 1})
+    assert ToolCallRecord.model_validate_json(record.model_dump_json()) == record
+    with pytest.raises(ValidationError):
+        ToolCallRecord.model_validate(record.model_dump() | {"rejected": None})
+    with pytest.raises(ValidationError):
+        ToolCallRecord.model_validate(record.model_dump() | {"tool": "a\x00b"})
+
+
+def test_unprintable_arguments_still_leave_a_record() -> None:
+    nested: list[Any] = []  # deeper than repr() can follow
+    for _ in range(100_000):
+        nested = [nested]
+    assert refused("x", nested).rejected is not None
+    assert refused("x", 10**5000).rejected is not None

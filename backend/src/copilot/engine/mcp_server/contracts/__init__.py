@@ -31,6 +31,7 @@ from copilot.engine.mcp_server.contracts.policy import (
     PolicyEngine,
     RateLimit,
     RateLimiter,
+    RateVerdict,
     RolePolicy,
 )
 from copilot.engine.mcp_server.contracts.resolver import (
@@ -84,6 +85,7 @@ __all__ = [
     "ProviderResolver",
     "RateLimit",
     "RateLimiter",
+    "RateVerdict",
     "RejectedInput",
     "Role",
     "RolePolicy",
