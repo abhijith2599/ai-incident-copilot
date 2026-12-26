@@ -44,12 +44,23 @@ def target_of(span: Span) -> str | None:
     return host if port is None or host.endswith(f":{port}") else f"{host}:{port}"
 
 
+def distinct(spans: Iterable[Span]) -> dict[str, Span]:
+    """The spans by id, oldest first. When two share an id, always the same one is kept."""
+    by_id: dict[str, Span] = {}
+    for span in spans:
+        rival = by_id.setdefault(span.span_id, span)
+        if rival is not span:
+            by_id[span.span_id] = min(rival, span, key=Span.model_dump_json)
+    ordered = sorted(by_id.values(), key=lambda span: (span.start, span.span_id))
+    return {span.span_id: span for span in ordered}
+
+
 def calls_of(spans: Iterable[Span]) -> list[Call]:
-    """The calls of one trace, in span order.
+    """The calls of one trace, oldest first.
 
     A callee whose parent span is missing is left out: nobody knows who called it.
     """
-    unique = {span.span_id: span for span in spans if not names_proxy(span.service)}
+    unique = distinct(span for span in spans if not names_proxy(span.service))
     served: dict[str, list[Span]] = defaultdict(list)
     for span in unique.values():
         parent = unique.get(span.parent_span_id or "")

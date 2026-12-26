@@ -82,3 +82,12 @@ def test_fault_proxy_never_shows() -> None:
         span("4", "3", "orders"),
     ]
     assert edges(trace, allowed=SERVICES | {"toxiproxy"}) == []
+
+
+def test_lost_call_stays_unresolved_when_several_services_share_the_address() -> None:
+    def call(callee: str) -> list[Span]:
+        return [span("1"), span("2", "1", attributes=TO_ORDERS), span("3", "2", callee)]
+
+    lost = checkout(error=True)[:2]
+    found = edges(call("orders"), call("payments"), lost)
+    assert [(edge.callee, edge.calls) for edge in found] == [(None, 1), ("orders", 1), ("payments", 1)]

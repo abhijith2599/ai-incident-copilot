@@ -66,6 +66,7 @@ def test_example_is_the_first_line_as_logged_and_bounded() -> None:
 
 def test_order_of_the_input_does_not_matter() -> None:
     records = [record(f"{word} {n}", n % 3, trace_id=f"{n:032x}") for n in range(30) for word in ("a", "b")]
+    records += [record("same", attributes={"upstream": name}) for name in ("x", "y")]
     shuffled = random.Random(7).sample(records, len(records))  # noqa: S311  # not a secret
     assert group_errors(shuffled) == group_errors(records)
 

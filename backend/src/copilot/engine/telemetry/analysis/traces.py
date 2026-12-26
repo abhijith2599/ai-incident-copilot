@@ -1,10 +1,11 @@
 """What a trace summary says, whichever backend the spans came from."""
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from typing import Final
 
-from copilot.engine.telemetry.analysis.calls import calls_of, names_proxy, target_of
+from copilot.engine.telemetry.analysis.calls import calls_of, distinct, names_proxy, target_of
 from copilot.engine.telemetry.limits import MAX_SPANS_PER_TRACE
 from copilot.engine.telemetry.models import CallGap, FailingSpan, Span, TraceQuery, TraceSummary
 
@@ -20,29 +21,29 @@ def is_noise(span: Span) -> bool:
     return span.operation.endswith(NOISE_OPERATION_SUFFIXES) or statement.startswith(NOISE_STATEMENT)
 
 
-def summarise(spans: Iterable[Span], span_count: int | None = None) -> TraceSummary | None:
+def summarise(spans: Iterable[Span]) -> TraceSummary | None:
     """Summary of one trace; None when only noise is left.
 
     The earliest root span names the trace and gives its duration, or the earliest span when no root arrived.
-    `span_count` is the true number of spans when the caller already cut `spans` to the cap.
+    Only the list of spans is capped: everything else describes the whole trace.
     """
-    unique = {span.span_id: span for span in spans if not is_noise(span)}
-    kept = sorted(unique.values(), key=_root_first)[:MAX_SPANS_PER_TRACE]
-    if not kept:
+    unique = list(distinct(span for span in spans if not is_noise(span)).values())
+    if not unique:
         return None
+    kept = sorted(unique, key=_root_first)[:MAX_SPANS_PER_TRACE]
     main = kept[0]
-    ordered = sorted(kept, key=lambda span: (span.start, span.span_id))
     return TraceSummary(
         trace_id=main.trace_id,
         root_service=main.service,
         root_operation=main.operation,
-        start=ordered[0].start,
+        start=unique[0].start,
         duration_ms=main.duration_ms,
-        error=any(span.error for span in kept),
-        span_count=len(unique) if span_count is None else span_count,
-        spans=ordered,
-        widest_gap=_widest_gap(ordered),
-        error_origin=_error_origin(ordered),
+        error=any(span.error for span in unique),
+        span_count=len(unique),
+        spans_by_service=dict(sorted(Counter(span.service for span in unique).items())),
+        spans=sorted(kept, key=lambda span: (span.start, span.span_id)),
+        widest_gap=_widest_gap(unique),
+        error_origin=_error_origin(unique),
     )
 
 
@@ -63,9 +64,13 @@ def limit_to_services(trace: TraceSummary, allowed: AbstractSet[str]) -> TraceSu
     Everything is derived again from the spans that stay, so no count or name describes a hidden one. Span
     attributes are kept as recorded and can still hold the address of a hidden service.
     """
-    kept = [span for span in trace.spans if span.service in allowed]
-    hidden = len(trace.spans) - len(kept)
-    return summarise(kept, trace.span_count - hidden) if hidden else trace
+    if trace.spans_by_service.keys() <= allowed:
+        return trace
+    limited = summarise(span for span in trace.spans if span.service in allowed)
+    if limited is None:
+        return None
+    counts = {name: count for name, count in trace.spans_by_service.items() if name in allowed}
+    return limited.model_copy(update={"spans_by_service": counts, "span_count": sum(counts.values())})
 
 
 def _root_first(span: Span) -> tuple[bool, object, str]:

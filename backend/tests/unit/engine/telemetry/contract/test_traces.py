@@ -25,6 +25,11 @@ async def test_slowest_traces_come_first(provider: TelemetryProvider) -> None:
     assert await found(provider, TraceQuery(), service="payments") == []
 
 
+async def test_traces_of_a_database_are_unavailable(provider: TelemetryProvider) -> None:
+    result = await provider.traces("shoplite-redis", FULL, TraceQuery())
+    assert result.reason is UnavailableReason.NO_SUCH_SERIES
+
+
 async def test_filters_use_the_duration_of_the_whole_trace(provider: TelemetryProvider) -> None:
     assert await found(provider, TraceQuery(errors_only=True)) == ["3"]
     assert await found(provider, TraceQuery(min_duration_ms=200), service="orders") == ["2", "3"]

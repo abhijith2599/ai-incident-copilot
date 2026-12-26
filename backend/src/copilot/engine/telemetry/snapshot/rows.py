@@ -71,9 +71,8 @@ def to_span(row: Row) -> Span:
 
 
 def to_trace_summaries(trace_ids: Sequence[str], span_rows: Iterable[Row]) -> list[TraceSummary]:
-    """Group span rows, each ending with its trace's true span count, into summaries in `trace_ids` order."""
+    """Group span rows, sorted by trace, into summaries in `trace_ids` order."""
     found: dict[str, TraceSummary | None] = {}
     for trace_id, group in groupby(span_rows, key=itemgetter(0)):
-        trace_rows = list(group)
-        found[trace_id] = summarise(map(to_span, trace_rows), trace_rows[0][-1])
+        found[trace_id] = summarise(map(to_span, group))
     return [trace for trace_id in trace_ids if (trace := found.get(trace_id))]

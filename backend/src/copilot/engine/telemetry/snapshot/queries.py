@@ -24,7 +24,7 @@ WHERE service = ? AND ts >= ? AND ts < ?
   AND (?::VARCHAR IS NULL
        OR contains(lower(message), lower(?))
        OR contains(lower(coalesce(json_extract_string(attributes, '$.exception'), '')), lower(?)))
-ORDER BY ts LIMIT ?
+ORDER BY ts, message, trace_id, attributes LIMIT ?
 """
 
 # params: file, service, start, end, level spellings
@@ -44,7 +44,8 @@ _SPANS: Final = """
 WITH spans AS (
     SELECT * FROM read_parquet(?)
     WHERE NOT ends_with(operation, ?) AND NOT ends_with(operation, ?)
-      AND NOT starts_with(coalesce(json_extract_string(attributes, '$."db.statement"'), ''), ?)
+      AND NOT (contains(attributes, '"db.statement"')
+               AND starts_with(coalesce(json_extract_string(attributes, '$."db.statement"'), ''), ?))
 )
 """
 
@@ -70,24 +71,27 @@ WHERE touches AND started >= ? AND started < ?
 ORDER BY duration DESC, started, trace_id LIMIT ?
 """)
 
-# params: spans, trace ids, max spans per trace. The root span ranks first so the cap never drops it;
-# `total` is the trace's true span count.
+# params: spans, trace ids
 SPANS_OF_TRACES: Final = _over_spans("""
-SELECT trace_id, span_id, parent_span_id, service, operation, start, duration_ms, error,
-       attributes, count(*) OVER (PARTITION BY trace_id) AS total
+SELECT trace_id, span_id, parent_span_id, service, operation, start, duration_ms, error, attributes
 FROM spans
 WHERE list_contains(?, trace_id)
-QUALIFY row_number() OVER (
-    PARTITION BY trace_id ORDER BY parent_span_id IS NOT NULL, start, span_id
-) <= ?
-ORDER BY trace_id, start, span_id
+ORDER BY trace_id
 """)
 
-# params: spans, start, end. Every span of the traces that started in the window, trace by trace.
+# params: spans, start, end. The spans of every trace that started in the window, trace by trace. Only calls
+# keep their attributes: the graph needs no others, and they are most of the data.
 SPANS_IN_WINDOW: Final = _over_spans("""
-SELECT trace_id, span_id, parent_span_id, service, operation, start, duration_ms, error,
-       attributes
+SELECT trace_id, span_id, parent_span_id, service, operation, spans.start, duration_ms, error,
+       CASE WHEN contains(attributes, '"url.full"') OR contains(attributes, '"db.system"')
+            THEN attributes END
 FROM spans
-QUALIFY min(start) OVER (PARTITION BY trace_id) >= ? AND min(start) OVER (PARTITION BY trace_id) < ?
-ORDER BY trace_id, start, span_id
+JOIN (SELECT trace_id, min(start) AS started FROM spans GROUP BY trace_id) USING (trace_id)
+WHERE started >= ? AND started < ?
+ORDER BY trace_id
 """)
+
+# params: file, service
+HAS_LINES: Final = """
+SELECT 1 FROM read_parquet(?) WHERE service = ? LIMIT 1
+"""

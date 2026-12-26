@@ -1,9 +1,8 @@
-import asyncio
 import json
+import threading
 from dataclasses import replace
 from datetime import UTC, timedelta
 from pathlib import Path
-from typing import Any
 
 import pyarrow as pa
 import pytest
@@ -11,6 +10,7 @@ import pytest
 from copilot.engine.telemetry import LogLevel, LogQuery, MetricName, TelemetryProvider, TimeWindow, TraceQuery
 from copilot.engine.telemetry.snapshot.errors import SnapshotFormatError, SnapshotLeakError
 from copilot.engine.telemetry.snapshot.provider import SnapshotProvider
+from copilot.engine.telemetry.snapshot.store import ParquetStore
 from copilot.engine.telemetry.snapshot.writer import write_snapshot
 from tests.fixtures.snapshots.make_fixture import SERVICES, START, header, tables
 from tests.unit.engine.telemetry.snapshot.conftest import FIXTURE_DIR
@@ -116,19 +116,9 @@ async def test_commit_diff_returns_capped_diff(provider: SnapshotProvider) -> No
     assert result.items[0].diff.count("\n") == 5
 
 
-async def test_queries_run_off_the_event_loop(
-    provider: SnapshotProvider, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls: list[str] = []
-    real = asyncio.to_thread
-
-    async def spy(func: Any, /, *args: Any, **kwargs: Any) -> Any:  # mirrors asyncio.to_thread
-        calls.append(func.__name__)
-        return await real(func, *args, **kwargs)
-
-    monkeypatch.setattr(asyncio, "to_thread", spy)
-    await provider.search_logs("gateway", FULL, LogQuery())
-    assert calls == ["_execute"]
+async def test_queries_run_on_their_own_threads() -> None:
+    names = await ParquetStore("256MB").read(lambda _: threading.current_thread().name, "SELECT 1")
+    assert names.startswith("duckdb")
 
 
 async def test_row_at_window_end_is_excluded(provider: SnapshotProvider) -> None:
@@ -161,10 +151,8 @@ async def test_level_filter_matches_aliased_spellings(tmp_path: Path) -> None:
     assert [r.level for r in result.items] == [LogLevel.WARN]
 
 
-async def test_span_cap_applies_in_sql_and_keeps_true_count(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("copilot.engine.telemetry.snapshot.provider.MAX_SPANS_PER_TRACE", 3)
+async def test_span_cap_keeps_the_true_count(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("copilot.engine.telemetry.analysis.traces.MAX_SPANS_PER_TRACE", 3)
     layout = write_snapshot(tmp_path, header(), tables())
     result = await SnapshotProvider.open(layout.root).traces("gateway", FULL, TraceQuery(errors_only=True))
     trace = result.items[0]

@@ -180,6 +180,7 @@ class TraceSummary(FrozenModel):
     duration_ms: float
     error: bool
     span_count: int
+    spans_by_service: dict[str, int]
     spans: list[Span]
     widest_gap: CallGap | None = None
     error_origin: FailingSpan | None = None

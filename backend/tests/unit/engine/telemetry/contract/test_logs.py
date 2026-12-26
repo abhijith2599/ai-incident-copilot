@@ -70,8 +70,22 @@ async def test_window_is_half_open(provider: TelemetryProvider) -> None:
 
 
 async def test_nothing_found_is_ok(provider: TelemetryProvider) -> None:
-    result = await provider.search_logs("shoplite-redis", FULL, LogQuery())
+    quiet = window(900, 1000)
+    result = await provider.search_logs("gateway", quiet, LogQuery())
     assert (result.status, result.items, result.truncated, result.window) == ("ok", [], False, None)
+    [report] = (await provider.error_signatures("gateway", quiet)).items
+    assert (report.signatures, set(report.lines_by_level.values())) == ([], {0})
+
+
+async def test_service_whose_logs_nobody_collects_is_unavailable(provider: TelemetryProvider) -> None:
+    logs = await provider.search_logs("shoplite-redis", FULL, LogQuery())
+    signatures = await provider.error_signatures("shoplite-redis", FULL)
+    assert logs.reason is signatures.reason is UnavailableReason.NO_SUCH_SERIES
+
+
+async def test_lines_of_one_instant_have_a_fixed_order(serve: Serve) -> None:
+    provider = serve(Scenario(logs=[log(text, 1) for text in ("c", "a", "b")]))
+    assert await messages(provider, "gateway", LogQuery()) == ["a", "b", "c"]
 
 
 async def test_signatures_cover_every_line(provider: TelemetryProvider) -> None:

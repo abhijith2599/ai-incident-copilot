@@ -8,6 +8,7 @@ from functools import wraps
 from typing import Any
 
 from copilot.engine.telemetry.models import QueryResult, TimeWindow, UnavailableReason
+from copilot.engine.telemetry.service_names import DATABASE_SERVICES
 
 
 class NoAnswerError(Exception):
@@ -53,6 +54,12 @@ class Coverage:
         if end <= start:
             raise NoAnswerError(UnavailableReason.OUTSIDE_COVERAGE)
         return TimeWindow(start=start, end=end)
+
+
+def require_traced(service: str) -> None:
+    """Raise `NoAnswerError` for a database: it sends no spans, so "no trace" would say nothing about it."""
+    if service in DATABASE_SERVICES:
+        raise NoAnswerError(UnavailableReason.NO_SUCH_SERIES)
 
 
 def if_clipped(covered: TimeWindow, requested: TimeWindow) -> TimeWindow | None:

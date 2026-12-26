@@ -49,3 +49,39 @@ def test_files_of_other_services_are_only_named() -> None:
     assert result.other_files == ["src/shoplite/gateway/router.py"]
     assert result.diff == parts["src/shoplite/payments/service.py"] + parts["src/common/x.py"]
     assert split_diff("", "payments", frozenset()).diff == ""
+
+
+GATEWAY = "src/shoplite/gateway"
+
+
+@pytest.mark.parametrize(
+    ("section", "named"),
+    [
+        (
+            f"diff --git a/{GATEWAY}/a.py b/lib/a.py\nsimilarity index 100%\n"
+            f"rename from {GATEWAY}/a.py\nrename to lib/a.py\n",
+            ["lib/a.py"],
+        ),
+        (
+            f"diff --git a/{GATEWAY}/a.py b/{GATEWAY}/a.py\ndeleted file mode 100644\n"
+            f"--- a/{GATEWAY}/a.py\n+++ /dev/null\n@@ -1 +0,0 @@\n-x\n",
+            [f"{GATEWAY}/a.py"],
+        ),
+        (
+            f"diff --git a/{GATEWAY}/a.png b/{GATEWAY}/a.png\nBinary files differ\n",
+            [f"{GATEWAY}/a.png"],
+        ),
+        (
+            f"diff --git a/x.py b/x.py\n--- a/x.py\n+++ b/x.py\n@@ -1 +1 @@\n+++ b/{GATEWAY}\n",
+            [],
+        ),
+    ],
+)
+def test_both_paths_of_a_file_are_checked(section: str, named: list[str]) -> None:
+    result = split_diff(section, "payments", frozenset({"gateway", "payments"}))
+    assert (result.other_files, result.diff) == (named, "" if named else section)
+
+
+def test_only_newlines_separate_the_lines_of_a_diff() -> None:
+    text = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n+a\x0cdiff --git a/gateway/y b/gateway/y\n"
+    assert split_diff(text, "payments", frozenset({"gateway"})).diff == text

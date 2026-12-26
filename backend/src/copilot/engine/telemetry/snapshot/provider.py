@@ -14,7 +14,13 @@ from pydantic import TypeAdapter
 
 from copilot.core.logging import get_logger
 from copilot.engine.telemetry.analysis.alerts import select_alerts
-from copilot.engine.telemetry.analysis.answers import Coverage, NoAnswerError, answering, if_clipped
+from copilot.engine.telemetry.analysis.answers import (
+    Coverage,
+    NoAnswerError,
+    answering,
+    if_clipped,
+    require_traced,
+)
 from copilot.engine.telemetry.analysis.deploys import find_deploy, select_deploys, split_diff
 from copilot.engine.telemetry.analysis.graph import ServiceGraph
 from copilot.engine.telemetry.analysis.series import resample
@@ -25,7 +31,6 @@ from copilot.engine.telemetry.evidence import CommitDiff, ErrorReport, ServiceEd
 from copilot.engine.telemetry.limits import (
     MAX_LOGS,
     MAX_POINTS,
-    MAX_SPANS_PER_TRACE,
     MAX_TRACES,
     TRACE_ID_PATTERN,
     TRUNCATION_MARK,
@@ -126,6 +131,8 @@ class SnapshotProvider:
         found = await self._store.fetch(
             queries.SEARCH_LOGS, file, service, covered.start, covered.end, *filters, limit + 1
         )
+        if not found:
+            await self._require_lines(service)
         records = [rows.to_log_record(row) for row in found[:limit]]
         return QueryResult.ok(records, len(found) > limit, window=if_clipped(covered, window))
 
@@ -136,6 +143,8 @@ class SnapshotProvider:
         covered = self._covered(window, service)
         period = (covered.start, covered.end)
         counts = rows.to_level_counts(await self._store.fetch(queries.LEVEL_COUNTS, *scope, *period))
+        if not counts:
+            await self._require_lines(service)
         report, truncated = await self._store.read(
             lambda found: error_report(map(rows.to_log_record, found), counts),
             queries.LINES_AT_LEVELS,
@@ -155,6 +164,7 @@ class SnapshotProvider:
         """Traces that touch `service`, started in the window and match `query`, slowest first."""
         file = self._file("spans")
         covered = self._covered(window, service)
+        require_traced(service)
         filters = (query.min_duration_ms, query.min_duration_ms, query.errors_only)
         limit = min(query.limit, MAX_TRACES)
         found = await self._store.fetch(
@@ -216,8 +226,12 @@ class SnapshotProvider:
             self._file("spans"),
             *_NOISE,
             trace_ids,
-            MAX_SPANS_PER_TRACE,
         )
+
+    async def _require_lines(self, service: str) -> None:
+        """Tell a silent service from one whose logs are not collected at all."""
+        if not await self._store.fetch(queries.HAS_LINES, self._file("logs"), service):
+            raise NoAnswerError(UnavailableReason.NO_SUCH_SERIES)
 
     def _covered(self, window: TimeWindow, service: str | None = None) -> TimeWindow:
         if service is not None:

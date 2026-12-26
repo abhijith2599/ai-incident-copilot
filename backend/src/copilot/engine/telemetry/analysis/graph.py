@@ -34,11 +34,15 @@ class ServiceGraph:
         as well. Other addresses stay visible, because no service name stands behind them.
         """
         hidden = known - allowed
-        callees = {call.target: call.callee for call in self._calls if call.target and call.callee}
+        callees: dict[str | None, set[str]] = defaultdict(set)
+        for call in self._calls:
+            if call.target and call.callee:
+                callees[call.target].add(call.callee)
         groups: dict[_EdgeKey, list[Call]] = defaultdict(list)
         for call in self._calls:
             # A call that died on the way has no callee span; other calls to the address tell who lives there.
-            callee = call.callee or callees.get(call.target or "")
+            residents = callees[call.target]
+            callee = call.callee or (min(residents) if len(residents) == 1 else None)
             if call.caller in allowed and _is_visible(callee, call.target, allowed, hidden):
                 groups[call.caller, callee, call.target].append(call)
         return [

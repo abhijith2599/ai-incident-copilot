@@ -23,7 +23,8 @@ from copilot.engine.telemetry.models import (
 class TelemetryProvider(Protocol):
     """Read-only telemetry queries. Windows are absolute UTC, half-open, and every result is capped.
 
-    An unknown service, a window without any coverage and a source that cannot be read are `unavailable`.
+    An unknown service, a window without any coverage, a source that cannot be read and a kind of data the
+    service never sends (spans of a database, logs nobody collects) are `unavailable`.
     """
 
     async def metric_range(

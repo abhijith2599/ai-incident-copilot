@@ -83,3 +83,18 @@ def test_limiting_to_services_leaves_no_trace_of_the_others() -> None:
     assert gateway is not None
     assert gateway.error_origin is not None
     assert (gateway.span_count, gateway.error_origin.service) == (2, "gateway")
+    assert gateway.spans_by_service == {"gateway": 2}
+
+
+def test_capped_trace_does_not_leak_the_number_of_hidden_spans(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(traces, "MAX_SPANS_PER_TRACE", 2)
+    trace = summary(span("1"), *(span(f"o{n}", "1", "orders", start=at(n)) for n in range(5)))
+    limited = limit_to_services(trace, frozenset({"gateway"}))
+    assert limited is not None
+    assert (limited.span_count, is_trimmed(limited)) == (1, False)
+    assert trace.spans_by_service == {"gateway": 1, "orders": 5}
+
+
+def test_spans_that_share_an_id_give_the_same_summary_in_any_order() -> None:
+    spans = [span("1", ms=5), span("1", ms=9), span("2", "1", "orders", ms=3)]
+    assert summary(*spans) == summary(*spans[::-1])
