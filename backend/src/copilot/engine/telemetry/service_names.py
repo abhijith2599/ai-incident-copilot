@@ -5,7 +5,9 @@ from typing import Final
 
 from copilot.engine.telemetry.limits import SERVICE_NAME_PATTERN
 
+APP_SERVICES: Final = ("gateway", "orders", "payments", "inventory")
 DATABASE_SERVICES: Final = frozenset({"shoplite-postgres", "shoplite-redis"})
+ALL_SERVICES: Final = DATABASE_SERVICES.union(APP_SERVICES)
 _SERVICE_NAME_RE = re.compile(SERVICE_NAME_PATTERN)
 
 

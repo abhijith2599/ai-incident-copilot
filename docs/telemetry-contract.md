@@ -33,10 +33,15 @@ The metric tools use the queries in `backend/config/telemetry/metrics.yaml`; eac
 - Structured metadata: `trace_id`, `span_id`, `severity_text`, `container_id`, `stream`, and the app's own fields
   (`method`, `path`, `status`, `duration_ms`). Filter with `| trace_id="..."`.
 - Postgres and Redis lines have no `trace_id` or `severity_text`.
+- After a restart, lines that Loki replays from its write-ahead log are invisible to queries for windows older than
+  3 hours until they are flushed (30 minutes without new lines, or `POST /flush`).
 
 ## Jaeger (`:16686`, v3 API)
 - `GET /api/v3/traces` with `query.serviceName`, `query.startTimeMin`, `query.startTimeMax` (RFC 3339) and
   `query.searchDepth` (at most 10,000 and at most `max_traces`). No match is a 404 with `No traces found`.
+- `query.serviceName` is optional. `query.durationMin` (`250ms`) and `query.attributes` (`{"error":"true"}`) are
+  compared with each span; a search with them found every trace that a full scan finds.
+- Jaeger keeps its newest `max_traces` traces in memory and does not report which time that covers.
 - The answer is OTLP JSON with hex ids. `infra/jaeger/sample-v3-traces.json` is a recording cut down to two traces.
 - Each app service writes a few root spans of its own (`CREATE`, `SELECT`) when it starts.
 - `client.address` on internal calls is one fixed container address, that of the proxy hop, for every service.
