@@ -2,56 +2,61 @@
 
 [![CI](https://github.com/abhijith2599/ai-incident-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/abhijith2599/ai-incident-copilot/actions/workflows/ci.yml)
 
-An open, measurable reference implementation of an AI SRE agent. It triages production incidents: it gathers
-metrics, logs and traces through MCP tools, diagnoses the likely root cause with cited evidence, and proposes a
-remediation that a human approves before it runs. The focus is doing this safely and measurably: server-side tool
-authorization, injection-resistance measured on agent behaviour, deterministic snapshot replay, and a CI eval gate.
+**An AI on-call engineer you can check.** When an alert fires, it gathers logs, metrics, traces and deploys through a
+locked-down MCP server, names the likely cause with evidence, and proposes a fix that a person approves first.
 
-Status: under construction (phase P0, foundations).
+The focus is doing this safely and measurably: permissions enforced on the server, every call in an audit log, real
+incidents recorded so that a run can be repeated exactly, and results compared with simple baselines.
+
+**Status:** the demo shop, the fault injector, the recordings and the MCP tool server work. The agent that uses them is
+next, then the approval flow, the web interface and the published evaluation.
+
+## How it fits together
+```mermaid
+flowchart LR
+    subgraph shop["Demo shop under load"]
+        G[gateway] --> O[orders] --> P[payments] --> I[inventory]
+        G --> I
+    end
+    F[Fault injector] -.->|breaks one thing| shop
+    shop --> T["Prometheus, Loki,<br/>Jaeger, Alertmanager"]
+    T -->|live| M
+    T -->|recorded| S[(Incident snapshots)] -->|replay| M
+    M["MCP server<br/>12 read-only tools"] --> A["AI agent or<br/>any MCP client"]
+    M --> D[(Audit log)]
+```
+
+## What works today
+| Part | What it does |
+|---|---|
+| Demo shop | Four FastAPI services with Postgres and Redis, constant load, OpenTelemetry logs, metrics and traces |
+| Fault injector | Breaks one thing at a time (bad deploy, wrong address, slow network), hidden among harmless deploys and restarts, and records the incident unattended |
+| Snapshots | One incident as Parquet and JSON files. The same tools read a snapshot or the live system |
+| MCP server | 12 read-only tools with compact answers. Signed tokens, a policy per role, rate limits and an audit row before any tool runs |
+
+### From an alert to its cause
+`backend/scripts/walk_tools.py` follows an alert with these tools and no language model. It shows that the tools give
+enough evidence, and it is a baseline for the agent. On the three practice recordings:
+
+| Alert | What the walk finds | Calls |
+|---|---|---|
+| High error rate | `payments` fails with `KeyError: -1` in `round_amount`, in a file its last deploy changed | 8 |
+| High error rate | `inventory` restarted without a deploy, and all 636 calls to `redis-upstream:16380` are refused | 6 |
+| High latency | `payments` waits 889 ms (p95) longer than `inventory` works, against 3 ms before; other calls are unchanged | 10 |
+
+The walk was improved on these recordings, so they never count as evaluation results.
 
 ## Setup
 See the [Windows setup guide](docs/setup-windows.md).
 
-## Snapshot format
-A snapshot is the telemetry around one incident, frozen on disk so that runs and evals can be repeated:
-```
-backend/snapshots/<incident_id>/
-  manifest.json    window, services, state of each source, row count and sha256 of each file
-  metrics.parquet  ts, service, metric, value, labels
-  logs.parquet     ts, service, level, message, trace_id, attributes
-  spans.parquet    trace_id, span_id, parent_span_id, service, operation, start, duration_ms, error, attributes
-  alerts.json      alerts that started in the window
-  deploys.json     deploy markers, each with its diff (none for a first deploy)
-```
-Export one from the running stack, from `backend/`, **while the alert is still firing** (Alertmanager drops
-resolved alerts):
-```
-uv run python scripts/export_snapshot.py --incident-id <id> --since <injector's started_at> --wait-after-alert 300 --require-all
-```
-- **Start:** the snapshot is centred on the start of the first gateway alert, never on the time the fault was
-  injected, which would give the answer's timing away. For the same reason the id carries only the UTC hour.
-- `--since` only skips alerts of an earlier run and is stored nowhere (default: the hour in the id). `--started-at`
-  is for incidents without a gateway alert: pass the time of the first visible symptom, never the injector's. It
-  is refused (exit code 2) while a gateway alert is firing.
-- `--wait-after-alert` reads the other sources no earlier than that many seconds after the start. The export warns
-  when the window holds less than two minutes after the start.
-- On the 8 GB laptop (`infra/lean-live.env`) Jaeger keeps 5,000 traces, about 38 minutes at the baseline load. The
-  export must finish within about 7 minutes of the alert, or the oldest traces of the window are gone; 300 seconds of
-  waiting fit.
-- All times are UTC. The window is 30 minutes either side of the start; when its end is clipped to the time of the
-  export, the manifest says `window_truncated: true`.
-- A source is all or nothing. If one of its queries fails twice, or metrics, logs or spans return no row at all, the
-  manifest marks the whole source `unavailable`, its file is absent and the log says why. The export still succeeds
-  unless `--require-all` is given.
-- Exit code 1 means nothing was written: no start was found, metrics, logs, spans and alerts are all unavailable,
-  the snapshot exists, it would leak the answer or the disk refused it.
-- Logs and traces are read in 10-minute slices of at most 20,000 lines and 4,999 traces per service. An overfull
-  slice keeps its newest lines. Diffs are cut at 64 KiB. Cuts and services without rows are logged as warnings.
-
 ## Numbers
-No numbers yet: every number here will come from a run with a manifest.
+Evaluation results will come from runs with a manifest; there are none yet. Measurements so far:
+[fault to snapshot](docs/benchmarks/fault-to-snapshot.md), [demo shop baseline](docs/benchmarks/shoplite-baseline.md),
+[memory](docs/benchmarks/ram.md).
 
-## Decisions
-Architecture decisions are in [docs/adr](docs/adr).
+## More
+- [Threat model](docs/threat-model.md): what the tool server defends against, and what it does not
+- [Snapshot format](docs/snapshot-format.md): what a recorded incident contains and how to export one
+- [Architecture decisions](docs/adr)
 
 Licensed under the [Apache License 2.0](LICENSE).
