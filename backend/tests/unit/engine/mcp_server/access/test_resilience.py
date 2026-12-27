@@ -10,6 +10,7 @@ import anyio
 import pytest
 
 from copilot.engine.mcp_server import middleware
+from copilot.engine.mcp_server.admission import MAX_CALLS_PER_SUBJECT
 from copilot.engine.mcp_server.answers import conclude
 from copilot.engine.mcp_server.contracts import AuditError, CallOutcome, Role, ToolCallRecord, evidence_id
 from copilot.engine.mcp_server.log_guard import describe
@@ -88,13 +89,13 @@ async def test_slow_audit_of_refusals_starves_nobody() -> None:
 async def test_call_cancelled_while_it_waits_is_recorded() -> None:
     async with serve(body=hang) as bench:
         async with anyio.create_task_group() as group:
-            for _ in range(6):
+            for _ in range(MAX_CALLS_PER_SUBJECT):  # two run, the rest wait
                 group.start_soon(bench.call, "log_errors", LOGS)
             await wait_until(lambda: len(bench.ran) >= 2)
             await anyio.sleep(0.3)
             group.cancel_scope.cancel()
-        await wait_until(lambda: len(bench.audit.results) == 6)
-        assert bench.audit.decisions == ["allowed"] * 6
+        await wait_until(lambda: len(bench.audit.results) == MAX_CALLS_PER_SUBJECT)
+        assert bench.audit.decisions == ["allowed"] * MAX_CALLS_PER_SUBJECT
         assert len(bench.ran) == 2
 
 
