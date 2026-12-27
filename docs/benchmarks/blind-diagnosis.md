@@ -20,13 +20,14 @@ and one run each say nothing about a success rate.
 | Wrong Redis address | Sonnet | **Pass:** port 16380 instead of 16379 since a restart; both deploys ruled out | 20 (1) | 26,461 | 37 s |
 | Wrong Redis address | Haiku | **Pass:** the same | 12 (2) | 14,003 | 27 s |
 | Slow network | Sonnet | **Pass:** delay on `payments` to `inventory-upstream:18204`, not in either service | 26 (1) | 30,257 | 47 s |
-| Slow network | Haiku | **Partial:** the same place, but "root cause: not confirmed" | 22 (0) | 23,897 | 48 s |
+| Slow network | Haiku | **Partial:** the same place, but it puts the wait before `inventory` starts; the trace shows it after | 22 (0) | 23,897 | 48 s |
 
-No run blamed a harmless deploy or restart as the cause, although every incident contains two of each. All 108 calls are
+No run blamed a harmless deploy or restart as the cause, although every incident contains some of them. All 108 calls are
 in the audit log, the 4 refused ones with their reason.
 
 ## Limits
 - The tools were improved on these same incidents, so they fit them better than they may fit new ones.
 - Both models are stronger than the free models planned for the agent.
-- The author of the tools wrote the criteria and judged the reports.
+- The author of the tools wrote the criteria and judged the reports. A second check agreed on five; it would also have
+  passed the partial one, which names the right connection and blames no service.
 - Every fault here is one clear cause in a small system.
