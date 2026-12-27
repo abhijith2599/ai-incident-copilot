@@ -98,8 +98,26 @@ def test_invisible_characters_do_not_hide_a_secret(hidden: str) -> None:
 
 def test_one_client_failing_on_two_addresses_is_two_causes() -> None:
     def refused(address: str, second: int) -> LogRecord:
-        text = FAILURE["exception"].rsplit("\n", 1)[0] + f"\nConnectionError: {address} refused."
+        text = (
+            FAILURE["exception"].rsplit("\n", 1)[0]
+            + f"\nConnectionError: Error 111 connecting to {address}. Connection refused."
+        )
         return record("unhandled_error", second, trace_id=f"{second:032x}", attributes={"exception": text})
 
     records = [refused("redis-upstream:16380", n) for n in range(3)] + [refused("payments-upstream:18103", 9)]
     assert [group.occurrences for group in group_errors(records)] == [3, 1]
+
+
+@pytest.mark.parametrize(
+    "value", ["'order:{}'", "stock:{}", "service.py:{}", "gateway:{}", "[::1]:{}", "12:30:{}"]
+)
+def test_numbers_after_a_colon_do_not_split_a_cause(value: str) -> None:
+    head = FAILURE["exception"].rsplit("\n", 1)[0]
+    records = [
+        record(
+            "unhandled_error", n, trace_id=f"{n:032x}", attributes={"exception": f"{head}\nKeyError: {text}"}
+        )
+        for n in range(20)
+        for text in [value.format(10_000 + n)]
+    ]
+    assert [group.occurrences for group in group_errors(records)] == [20]

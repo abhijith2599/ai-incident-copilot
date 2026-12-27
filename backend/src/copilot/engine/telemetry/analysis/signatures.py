@@ -28,8 +28,9 @@ _UPSTREAM_ATTRIBUTE: Final = "upstream"
 _STATUS_ATTRIBUTE: Final = "status"
 _STATUS_RE = re.compile(r"[1-5][0-9]{2}", re.ASCII)
 _MAX_NAME_CHARS: Final = 100
-# host:port, as in "connecting to redis-upstream:16380"
-_ADDRESS_RE = re.compile(r"\b[a-z][a-z0-9.-]{0,62}:[0-9]{2,5}\b")
+# The address of a failed connection, as in "Error 111 connecting to redis-upstream:16380". Only that: other
+# words with a number, such as an order id, would make a kind of every single line.
+_CONNECT_RE = re.compile(r"\bconnect(?:ing|ion)? to ([a-z][a-z0-9.-]{0,62}:[0-9]{2,5})\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -137,10 +138,10 @@ def stable_order(record: LogRecord) -> tuple[datetime, str, str, str, str]:
 
 
 def _exception_kind(record: LogRecord, traceback: Traceback) -> _Kind:
-    # The same exception raised at one place is one cause, whatever values its text holds. An address is the
-    # exception: one client function calls several services, and a changed port is often the cause itself.
+    # The same exception raised at one place is one cause, whatever values its text holds. The address
+    # of a failed connection is the exception: one client function calls several services.
     place = traceback.app_frames[0] if traceback.app_frames else normalise(traceback.line)
-    key = (record.level, traceback.type, place, *sorted(set(_ADDRESS_RE.findall(traceback.line))))
+    key = (record.level, traceback.type, place, *sorted(set(_CONNECT_RE.findall(traceback.line))))
     return _Kind(key, record.level, traceback.type, traceback.app_frames)
 
 

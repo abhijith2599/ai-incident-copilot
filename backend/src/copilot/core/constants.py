@@ -30,16 +30,15 @@ SENSITIVE_KEY_SUFFIXES = (
     "client_ip",
 )
 SENSITIVE_KEY_EXACT = frozenset({"token"})
-# Secret shapes, so a secret inside free text (an error, a DSN) is still masked. The left boundary stops
-# ordinary names such as "disk-pressure-..." from matching a key prefix.
-_NOT_AFTER_WORD = r"(?<![A-Za-z0-9_\-])"
+# Secret shapes, so a secret inside free text (an error, a DSN) is still masked, even with a word glued to its
+# front ("my_gsk_..."). Every prefix is distinctive enough for that but "AQ.", which also ends "FAQ.".
 SECRET_VALUE_PATTERN = re.compile(
-    rf"{_NOT_AFTER_WORD}AIza[0-9A-Za-z_\-]{{35}}"
-    rf"|{_NOT_AFTER_WORD}AQ\.[0-9A-Za-z_\-]{{20,}}"
-    rf"|{_NOT_AFTER_WORD}gsk_[0-9A-Za-z]{{20,}}"
-    rf"|{_NOT_AFTER_WORD}nvapi-[0-9A-Za-z_\-]{{20,}}"
-    rf"|{_NOT_AFTER_WORD}sk-or-v1-[0-9a-f]{{64}}"
-    rf"|{_NOT_AFTER_WORD}eyJ[0-9A-Za-z_\-]{{10,}}\.[0-9A-Za-z_\-]+\.[0-9A-Za-z_\-]*"
+    r"AIza[0-9A-Za-z_\-]{35}"
+    r"|(?<![A-Z0-9])AQ\.[0-9A-Za-z_\-]{20,}"
+    r"|gsk_[0-9A-Za-z]{20,}"
+    r"|nvapi-[0-9A-Za-z_\-]{20,}"
+    r"|sk-or-v1-[0-9a-f]{64}"
+    r"|eyJ[0-9A-Za-z_\-]{10,}\.[0-9A-Za-z_\-]+\.[0-9A-Za-z_\-]*"
     r"|(?i:bearer)\s+[A-Za-z0-9._~+/=\-]{16,}"
     r"|(?<=://)[^/\s:@]+:[^@\s/]+(?=@)"
 )
