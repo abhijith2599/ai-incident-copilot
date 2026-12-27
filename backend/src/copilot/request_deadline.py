@@ -15,6 +15,10 @@ REQUEST_DEADLINE_S: Final = 10.0
 WRITE_STALL_S: Final = 10.0
 
 
+class PipelinedRequestError(Exception):
+    """A client did not wait for its answer."""
+
+
 class RequestDeadlineProtocol(HttpToolsProtocol):
     """Closes a connection whose request is not complete in time, or whose answers are not read.
 
@@ -30,6 +34,16 @@ class RequestDeadlineProtocol(HttpToolsProtocol):
         """Start waiting for the first request."""
         super().connection_made(transport)
         self._watch()
+
+    def on_message_begin(self) -> None:
+        """End the connection when a request comes before the last answer has gone out.
+
+        Uvicorn would keep all such requests in memory, without a limit. No MCP client sends them.
+        """
+        if self.cycle is not None and not self.cycle.response_complete:
+            self.transport.abort()
+            raise PipelinedRequestError  # makes the parser drop the rest of what has arrived
+        super().on_message_begin()
 
     def on_message_complete(self) -> None:
         """A request has arrived in full."""

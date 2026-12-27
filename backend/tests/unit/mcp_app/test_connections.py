@@ -2,7 +2,6 @@
 
 import asyncio
 import contextlib
-import socket
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -19,7 +18,6 @@ from tests.unit.mcp_app.harness import WINDOW, Served, Store, settings_in
 
 DEADLINE_S = 1.0
 IDLE = MAX_CONNECTIONS + 6
-PIPELINED = 100_000
 HOST = "127.0.0.1:8100"
 HEALTH = f"GET /healthz HTTP/1.1\r\nHost: {HOST}\r\n\r\n".encode()
 HALF_HEADERS = f"POST /mcp HTTP/1.1\r\nHost: {HOST}\r\nContent-".encode()
@@ -151,16 +149,40 @@ async def test_an_answer_that_takes_longer_than_the_deadline_is_not_cut(tmp_path
 
 
 @pytest.mark.usefixtures("slow_tool")
-async def test_a_client_that_caught_up_with_reading_is_not_disconnected(tmp_path: Path) -> None:
+@pytest.mark.parametrize("catches_up", [True, False])
+async def test_only_a_client_that_stays_behind_with_reading_is_disconnected(
+    catches_up: bool, tmp_path: Path
+) -> None:
     async with listening(tmp_path) as (served, port, server):
         calling = asyncio.create_task(call(served, port))
         while not server.server_state.connections:  # noqa: ASYNC110  # uvicorn has no event
             await asyncio.sleep(0.01)
         (connection,) = server.server_state.connections
-        connection.pause_writing()  # as asyncio does when the send buffer is full, and has emptied again
-        connection.resume_writing()
+        connection.pause_writing()  # as asyncio does when the send buffer is full
+        if catches_up:
+            connection.resume_writing()
+            assert await calling == 200
+        else:
+            with pytest.raises(httpx2.RemoteProtocolError):
+                await calling
 
-        assert await calling == 200
+
+@pytest.mark.parametrize("requests", [2, 50_000])
+async def test_a_request_before_the_last_answer_ends_the_connection(requests: int, tmp_path: Path) -> None:
+    async with listening(tmp_path) as (_, port, server):
+        eager = await connect(port, HEALTH * requests)
+
+        assert await closed_by_server(eager, DEADLINE_S / 2)
+        assert len(server.server_state.tasks) <= 1
+        assert await healthy(port)
+
+
+async def test_requests_one_after_the_other_share_a_connection(tmp_path: Path) -> None:
+    async with listening(tmp_path) as (_, port, _):
+        reader, writer = await connect(port)
+        for _ in range(3):
+            writer.write(HEALTH)
+            assert (await reader.readuntil(b"}")).startswith(b"HTTP/1.1 200")
 
 
 async def test_a_refused_request_does_not_keep_its_connection_by_sending_on(tmp_path: Path) -> None:
@@ -179,26 +201,3 @@ async def test_a_connection_between_requests_is_closed(tmp_path: Path) -> None:
         await idle[0].readuntil(b'{"status":"ok"}')
 
         assert await closed_by_server(idle, DEADLINE_S + 1)
-
-
-async def test_a_client_that_reads_nothing_is_disconnected(tmp_path: Path) -> None:
-    async with listening(tmp_path) as (_, port, server):
-        deaf = socket.socket()
-        deaf.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
-        deaf.setblocking(False)
-        loop = asyncio.get_running_loop()
-        await loop.sock_connect(deaf, ("127.0.0.1", port))
-        # Far more answers than the socket buffers hold, so the server ends up waiting in a write.
-        sending = asyncio.create_task(loop.sock_sendall(deaf, HEALTH * PIPELINED))
-        try:
-            async with asyncio.timeout(60):
-                while not server.server_state.connections:  # noqa: ASYNC110  # uvicorn has no event
-                    await asyncio.sleep(0.01)
-                # Without reading: that would let the server write again.
-                while server.server_state.connections:  # noqa: ASYNC110
-                    await asyncio.sleep(0.1)
-        finally:
-            sending.cancel()
-            with contextlib.suppress(asyncio.CancelledError, OSError):
-                await sending
-            deaf.close()
