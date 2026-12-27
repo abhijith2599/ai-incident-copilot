@@ -26,6 +26,8 @@ x-shoplite-app: &shoplite-app
 # The tool server and its migration: no env_file, so no provider key can reach them.
 x-mcp-hardening: &mcp-hardening
   image: copilot-mcp:latest
+  # The observed shop is on the default network only, so it cannot open a connection to the tool server.
+  networks: [tools]
   profiles: [core]
   logging: *default-logging
   read_only: true
@@ -54,6 +56,7 @@ services:
   postgres:
     <<: *restart
     image: paradedb/paradedb:0.28.3-pg17
+    networks: [default, tools]
     profiles: [core]
     logging: *default-logging
     environment:
@@ -87,6 +90,8 @@ services:
       dockerfile: infra/api.Dockerfile
       target: api
     profiles: [core]
+    # `tools` as well: the agent reaches the tool server there, as http://mcp:8100.
+    networks: [default, tools]
     logging: *default-logging
     env_file:
       - path: ../.env
@@ -334,6 +339,7 @@ services:
   prometheus:
     <<: *restart
     image: prom/prometheus:v3.17.0
+    networks: [default, tools]
     profiles: [observability, lean-live]
     logging: *default-logging
     mem_limit: ${PROM_MEM:-300m}
@@ -354,6 +360,7 @@ services:
   alertmanager:
     <<: *restart
     image: prom/alertmanager:v0.35.1
+    networks: [default, tools]
     profiles: [observability, lean-live]
     logging: *default-logging
     mem_limit: 64m
@@ -374,6 +381,7 @@ services:
   loki:
     <<: *restart
     image: grafana/loki:3.7.11
+    networks: [default, tools]
     profiles: [observability, lean-live]
     logging: *default-logging
     mem_limit: ${LOKI_MEM:-300m}
@@ -388,6 +396,7 @@ services:
   jaeger:
     <<: *restart
     image: jaegertracing/jaeger:2.23.0
+    networks: [default, tools]
     profiles: [observability, lean-live]
     logging: *default-logging
     mem_limit: ${JAEGER_MEM:-600m}
@@ -403,6 +412,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+networks:
+  # The tool server and what it, or its caller, needs. Never a service of the observed shop.
+  tools:
 
 volumes:
   pgdata:
