@@ -38,6 +38,7 @@ from copilot.engine.mcp_server.tool_call import current_call
 from copilot.engine.mcp_server.tools import SERVER_INSTRUCTIONS, register_tools
 from copilot.engine.telemetry.live.provider import LiveProvider
 from copilot.engine.telemetry.sources.bundle import TelemetrySources
+from copilot.request_deadline import RequestDeadlineProtocol
 
 MCP_PATH: Final = "/mcp"
 MCP_PORT: Final = 8100
@@ -164,16 +165,9 @@ def _manage_resources(
     app.router.lifespan_context = lifespan
 
 
-def main() -> int:
-    """Serve until stopped; return 1 when the server cannot be set up."""
-    settings = get_settings()
-    configure_logging(settings, "mcp")
-    try:
-        app = create_mcp_app(settings)
-    except AppError as exc:
-        log.error("mcp_startup_failed", code=exc.code, error=exc.detail)
-        return 1
-    uvicorn.run(
+def server_config(app: Starlette, settings: Settings) -> uvicorn.Config:
+    """How uvicorn serves the app."""
+    return uvicorn.Config(
         app,
         host=settings.mcp_host,
         port=MCP_PORT,
@@ -182,8 +176,23 @@ def main() -> int:
         server_header=False,
         limit_concurrency=MAX_CONNECTIONS,
         timeout_graceful_shutdown=SHUTDOWN_TIMEOUT_S,
+        http=RequestDeadlineProtocol,
+        ws="none",  # an upgraded connection would leave the protocol, and with it the deadline
     )
-    return 0
+
+
+def main() -> int:
+    """Serve until stopped; return 1 when the server cannot be set up or started."""
+    settings = get_settings()
+    configure_logging(settings, "mcp")
+    try:
+        app = create_mcp_app(settings)
+    except AppError as exc:
+        log.error("mcp_startup_failed", code=exc.code, error=exc.detail)
+        return 1
+    server = uvicorn.Server(server_config(app, settings))
+    server.run()
+    return 0 if server.started else 1
 
 
 if __name__ == "__main__":
