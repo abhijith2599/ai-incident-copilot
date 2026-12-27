@@ -6,6 +6,7 @@ from copilot.engine.telemetry import TelemetryProvider, TraceQuery, UnavailableR
 from copilot.engine.telemetry.limits import MAX_SPANS_PER_TRACE
 from tests.unit.engine.telemetry.contract.conftest import Serve
 from tests.unit.engine.telemetry.contract.scenario import (
+    END,
     FULL,
     SERVICES,
     Scenario,
@@ -122,3 +123,18 @@ async def test_huge_trace_is_answered_with_true_counts(serve: Serve, is_chain: b
     [summary] = result.items
     assert (summary.span_count, len(summary.spans), summary.error) == (HUGE, MAX_SPANS_PER_TRACE, True)
     assert (summary.spans_by_service, result.truncated) == ({"gateway": HUGE}, True)
+
+
+@pytest.mark.parametrize("starts", [50, 1795])
+async def test_filters_look_at_spans_that_start_much_later(serve: Serve, starts: float) -> None:
+    """The failing span begins in another minute than the trace, or after the end of the window."""
+    root, call, *_ = trace("1", starts, 40_000)
+    late = call.model_copy(update={"start": at(starts + 30), "duration_ms": 9_000, "error": True})
+    provider = serve(Scenario(spans=[*trace("2", 600, 100), root, late]))
+    asked = window(starts - 45, min(starts + 5, (END - at(0)).total_seconds()))
+    for query in (TraceQuery(errors_only=True), TraceQuery(min_duration_ms=30_000), TraceQuery()):
+        result = await provider.traces("gateway", asked, query)
+        assert [summary.trace_id[0] for summary in result.items] == ["1"]
+        assert (result.total, result.truncated) == (1, False)
+    after = await provider.traces("gateway", window(starts + 1, starts + 5), TraceQuery(errors_only=True))
+    assert (after.status, after.items) == ("ok", [])

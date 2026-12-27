@@ -9,7 +9,13 @@ from typing import Annotated, Final, NamedTuple
 from pydantic import BaseModel, StringConstraints, ValidationError
 
 from copilot.core.logging import get_logger
-from copilot.engine.telemetry.limits import MAX_DIFF_BYTES, SERVICE_NAME_PATTERN, TRUNCATION_MARK
+from copilot.engine.telemetry.analysis.deploys import select_deploys
+from copilot.engine.telemetry.limits import (
+    COMMIT_SHA_PATTERN,
+    MAX_DIFF_BYTES,
+    SERVICE_NAME_PATTERN,
+    TRUNCATION_MARK,
+)
 from copilot.engine.telemetry.models import DeployMarker, TimeWindow, UtcDatetime
 from copilot.engine.telemetry.sources.errors import source_error
 from copilot.engine.telemetry.sources.result import Fetched
@@ -17,15 +23,14 @@ from copilot.engine.telemetry.sources.result import Fetched
 SOURCE_NAME: Final = "deploys"
 TAG_PREFIX: Final = "refs/tags/deploy/"
 DEFAULT_TIMEOUT_S: Final = 10.0
-SHA_PATTERN: Final = r"^[0-9a-f]{7,64}$"
-_SHA_RE = re.compile(SHA_PATTERN)
+_SHA_RE = re.compile(COMMIT_SHA_PATTERN)
 # "*" reads the tagged commit. NUL separates the fields because a tag message can hold any other character.
 _TAG_FORMAT: Final = "%(refname)%00%(*objectname)%00%(*subject)%00%(contents)%00"
 # The user's git config must not change the diff or run a helper program.
 _DIFF_FLAGS: Final = ("--no-ext-diff", "--no-textconv", "--no-color")
 
 log = get_logger(__name__)
-Sha = Annotated[str, StringConstraints(pattern=SHA_PATTERN)]
+Sha = Annotated[str, StringConstraints(pattern=COMMIT_SHA_PATTERN)]
 
 
 class _TagMessage(BaseModel):
@@ -52,11 +57,13 @@ class GitTagDeploySource:
         self._timeout_s = timeout_s
 
     async def deploys(self, window: TimeWindow) -> list[DeployMarker]:
-        """Deploys in `window` (end exclusive), oldest first. Tags with a malformed message are skipped."""
+        """Deploys in `window` (end exclusive), oldest first."""
+        return select_deploys(await self.history(), window)
+
+    async def history(self) -> list[DeployMarker]:
+        """Every deploy ever made, in no particular order. Tags with a malformed message are skipped."""
         output = await self._git("for-each-ref", f"--format={_TAG_FORMAT}", TAG_PREFIX)
-        markers = [marker for tag in _split_tags(_decode(output)) if (marker := _to_marker(tag))]
-        inside = [marker for marker in markers if window.start <= marker.deployed_at < window.end]
-        return sorted(inside, key=lambda marker: marker.deployed_at)
+        return [marker for tag in _split_tags(_decode(output)) if (marker := _to_marker(tag))]
 
     async def diff(self, previous_sha: str, sha: str) -> Fetched[str]:
         """The change between two commits as one item of at most `MAX_DIFF_BYTES` bytes."""

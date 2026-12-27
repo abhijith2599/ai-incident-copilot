@@ -32,6 +32,31 @@ def test_edge_shows_both_sides_of_the_call() -> None:
     assert (edge.first_seen, edge.last_seen) == (at(0), at(60))
 
 
+def test_failures_outside_the_sample_change_neither_rates_nor_durations() -> None:
+    graph = ServiceGraph()
+    graph.add(checkout())
+    graph.add_failure(checkout(500, seconds=60, error=True))
+    [edge] = graph.edges(SERVICES, SERVICES)
+    assert (edge.calls, edge.errors, edge.unsampled_errors) == (1, 0, 1)
+    assert (edge.caller_p95_ms, edge.callee_p95_ms) == (910, 10)
+    assert (edge.first_seen, edge.last_seen) == (at(0), at(60))
+
+
+def test_edge_that_only_failed_outside_the_sample_is_shown_without_rates() -> None:
+    graph = ServiceGraph()
+    graph.add_failure(checkout(error=True))
+    [edge] = graph.edges(SERVICES, SERVICES)
+    assert (edge.calls, edge.errors, edge.unsampled_errors) == (0, 0, 1)
+    assert (edge.caller_p95_ms, edge.callee_p95_ms) == (None, None)
+    good = ServiceGraph()
+    good.add_failure(checkout())
+    assert good.edges(SERVICES, SERVICES) == []
+
+
+def test_complete_graph_does_not_mention_a_sample() -> None:
+    assert edges(checkout(error=True))[0].unsampled_errors is None
+
+
 def test_databases_are_targets_without_a_callee() -> None:
     spans = [
         span("1", service="orders"),

@@ -5,6 +5,7 @@ from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import datetime
 from functools import wraps
+from itertools import pairwise
 from typing import Any
 
 from copilot.engine.telemetry.models import QueryResult, TimeWindow, UnavailableReason
@@ -65,3 +66,10 @@ def require_traced(service: str) -> None:
 def if_clipped(covered: TimeWindow, requested: TimeWindow) -> TimeWindow | None:
     """What a result reports as its window: nothing when the request was covered in full."""
     return None if covered == requested else covered
+
+
+def split(window: TimeWindow, count: int) -> list[TimeWindow]:
+    """`window` cut into `count` parts of equal length."""
+    width = (window.end - window.start) / count
+    edges = [*(window.start + width * n for n in range(count)), window.end]
+    return [TimeWindow(start=start, end=end) for start, end in pairwise(edges) if end > start]

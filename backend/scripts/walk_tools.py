@@ -21,7 +21,17 @@ from copilot.engine.mcp_server.tools import run_tool
 from copilot.engine.telemetry.models import Alert, TimeWindow
 from copilot.engine.telemetry.provider import TelemetryProvider
 from copilot.engine.telemetry.snapshot.provider import SnapshotProvider
-from scripts.walk_reading import MARGIN, CostlyStep, Json, Rise, costliest_step, edge_to, find_rise, iso
+from scripts.walk_reading import (
+    MARGIN,
+    CostlyStep,
+    Json,
+    Rise,
+    costliest_step,
+    edge_to,
+    failed_calls,
+    find_rise,
+    iso,
+)
 
 MAX_WALK_CHARS: Final = 24_000
 MAX_HOPS: Final = 6
@@ -129,7 +139,7 @@ async def _follow_failures(steps: Walk, service: str, focus: Focus) -> str | Non
             graph = await steps.ask(ToolName.SERVICE_GRAPH, **focus.since(MARGIN))
             edges = graph.get("edges", [])
         edge = edge_to(edges, service, blamed)
-        if edge is None or not edge["errors"] or not edge.get("callee"):
+        if edge is None or not failed_calls(edge) or not edge.get("callee"):
             steps.evidence.append(f"{service} blames {blamed}, but no traced call confirms it")
             return None
         steps.evidence.append(f"{service} blames {blamed}, where {edge['callee']} answers")
@@ -139,10 +149,10 @@ async def _follow_failures(steps: Walk, service: str, focus: Focus) -> str | Non
 
 def _note_failing_addresses(steps: Walk, service: str, edges: Iterable[Json]) -> None:
     for edge in edges:
-        if edge["caller"] == service and edge["errors"] and edge.get("target"):
+        failures = failed_calls(edge)
+        if edge["caller"] == service and failures and edge.get("target"):
             steps.evidence.append(
-                f"{service} -> {edge['target']}: {edge['errors']} of {edge['calls']} calls fail, "
-                f"first used {edge['first_seen']}"
+                f"{service} -> {edge['target']}: {failures}, first used {edge['first_seen']}"
             )
 
 

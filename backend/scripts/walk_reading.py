@@ -93,3 +93,15 @@ def _at(clock: str, near: datetime) -> datetime:
     """The full time of a `HH:MM:SS` within half a day of `near`."""
     at = datetime.combine(near.date(), datetime.strptime(clock, "%H:%M:%S").time(), UTC)
     return min((at + timedelta(days=days) for days in (-1, 0, 1)), key=lambda moment: abs(moment - near))
+
+
+def failed_calls(edge: Json) -> str | None:
+    """How many calls on an edge fail, in words; None when none does.
+
+    A live graph that read only a sample may know failures from outside it.
+    """
+    unsampled = edge.get("unsampled_errors")
+    if not edge["errors"] and not unsampled:
+        return None
+    sampled = f"{edge['errors']} of {edge['calls']} calls fail"
+    return f"{sampled} and {unsampled} more outside the sample" if unsampled else sampled

@@ -16,6 +16,7 @@ from pydantic import (
 
 from copilot.engine.telemetry.limits import (
     INCIDENT_ID_PATTERN,
+    MAX_CONTAINS_CHARS,
     MAX_LOGS,
     MAX_MESSAGE_CHARS,
     MAX_TRACES,
@@ -110,7 +111,7 @@ class LogQuery(FrozenModel):
     """
 
     min_level: LogLevel | None = None
-    contains: str | None = None
+    contains: str | None = Field(default=None, max_length=MAX_CONTAINS_CHARS)
     limit: int = Field(default=200, ge=1, le=MAX_LOGS)
 
 

@@ -27,6 +27,7 @@ class Edge(Part):
     target: str | None = None
     calls: int
     errors: int
+    unsampled_errors: int | None = None
     caller_p95_ms: Milliseconds | None = None
     callee_p95_ms: Milliseconds | None = None
     first_seen: Moment
@@ -65,7 +66,7 @@ def _compose(result: QueryResult[ServiceEdge], args: WindowArgs) -> ServiceGraph
 
 
 def _weight(edge: ServiceEdge) -> tuple[int, float]:
-    return -edge.errors, (edge.callee_p95_ms or 0) - (edge.caller_p95_ms or 0)
+    return -edge.errors - (edge.unsampled_errors or 0), (edge.callee_p95_ms or 0) - (edge.caller_p95_ms or 0)
 
 
 def _edge(edge: ServiceEdge) -> Edge:
@@ -75,6 +76,7 @@ def _edge(edge: ServiceEdge) -> Edge:
         target=clean_name(edge.target) if edge.target else None,
         calls=edge.calls,
         errors=edge.errors,
+        unsampled_errors=edge.unsampled_errors,
         caller_p95_ms=edge.caller_p95_ms,
         callee_p95_ms=edge.callee_p95_ms,
         first_seen=edge.first_seen,

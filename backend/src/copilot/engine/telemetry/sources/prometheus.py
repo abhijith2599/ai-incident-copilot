@@ -1,7 +1,8 @@
 """Prometheus range queries."""
 
 import math
-from typing import Final, Literal
+from datetime import datetime
+from typing import Final, Literal, NamedTuple
 
 import httpx
 from pydantic import BaseModel, Field
@@ -15,7 +16,19 @@ from copilot.engine.telemetry.sources.timestamps import UnixSeconds, from_unix_s
 QUERY_RANGE_PATH: Final = "/api/v1/query_range"
 
 
+FIRING: Final = 'ALERTS{alertstate="firing"}'
+_OWN_LABELS: Final = frozenset({"__name__", "alertstate"})  # added by Prometheus to those of the alert
+
+
+class FiringAlert(NamedTuple):
+    """An alert by its labels, and the evaluation times at which it was firing, oldest first."""
+
+    labels: dict[str, str]
+    times: list[datetime]
+
+
 class _Series(BaseModel):
+    metric: dict[str, str]
     values: list[tuple[UnixSeconds, float]]
 
 
@@ -43,19 +56,32 @@ class PrometheusSource:
         NaN and infinite samples are dropped: they mean "no value here" (for example 0/0 without traffic). The
         window cap and the minimum step keep the result under `MAX_POINTS`, so it is never truncated.
         """
+        series = await self._matrix(promql, window.start, window.end, max(step_s, MIN_STEP_S))
+        if len(series) > 1:
+            raise source_error("prometheus", f"expected one series, got {len(series)}")
+        return _to_points(series[0], window) if series else []
+
+    async def firing(self, start: datetime, end: datetime) -> list[FiringAlert]:
+        """Every alert that fired from `start` to `end`, resolved ones included, in steps of `MIN_STEP_S`."""
+        return [
+            FiringAlert(
+                {name: value for name, value in series.metric.items() if name not in _OWN_LABELS},
+                [from_unix_seconds(ts) for ts, _ in series.values],
+            )
+            for series in await self._matrix(FIRING, start, end, MIN_STEP_S)
+        ]
+
+    async def _matrix(self, promql: str, start: datetime, end: datetime, step_s: int) -> list[_Series]:
         params: QueryParams = {
             "query": promql,
-            "start": to_rfc3339(window.start),
-            "end": to_rfc3339(window.end),
-            "step": max(step_s, MIN_STEP_S),
+            "start": to_rfc3339(start),
+            "end": to_rfc3339(end),
+            "step": step_s,
         }
         response = await self._backend.get(QUERY_RANGE_PATH, params, _Response)
         if response.status != "success" or response.data is None:
             raise source_error("prometheus", f"query failed ({response.error_type or 'no data'})")
-        series = response.data.result
-        if len(series) > 1:
-            raise source_error("prometheus", f"expected one series, got {len(series)}")
-        return _to_points(series[0], window) if series else []
+        return response.data.result
 
 
 def _to_points(series: _Series, window: TimeWindow) -> list[MetricPoint]:

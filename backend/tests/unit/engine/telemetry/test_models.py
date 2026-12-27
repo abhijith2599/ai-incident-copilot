@@ -12,7 +12,7 @@ from copilot.engine.telemetry import (
     TraceQuery,
     UnavailableReason,
 )
-from copilot.engine.telemetry.limits import MAX_MESSAGE_CHARS
+from copilot.engine.telemetry.limits import MAX_CONTAINS_CHARS, MAX_MESSAGE_CHARS
 
 T0 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
 
@@ -48,6 +48,12 @@ def test_log_query_limit_capped() -> None:
     assert LogQuery(limit=500).limit == 500
     with pytest.raises(ValidationError):
         LogQuery(limit=501)
+
+
+def test_log_query_text_capped() -> None:
+    assert LogQuery(contains="x" * MAX_CONTAINS_CHARS).contains
+    with pytest.raises(ValidationError):
+        LogQuery(contains="x" * (MAX_CONTAINS_CHARS + 1))
 
 
 def test_trace_query_limit_capped() -> None:

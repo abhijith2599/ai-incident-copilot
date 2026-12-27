@@ -3,9 +3,12 @@
 import base64
 import binascii
 import string
-from typing import Annotated, Any, Final
+from collections.abc import Callable, Iterable, Mapping
+from functools import partial
+from typing import Annotated, Any, Final, NotRequired
 
 from pydantic import AfterValidator, BaseModel, Field
+from typing_extensions import TypedDict
 
 from copilot.engine.telemetry.models import Span
 from copilot.engine.telemetry.sources.timestamps import UnixNs, from_unix_ns
@@ -14,9 +17,12 @@ NS_PER_MS: Final = 1_000_000
 SERVICE_ATTRIBUTE: Final = "service.name"
 UNKNOWN_SERVICE: Final = "unknown_service"  # the OpenTelemetry default when a resource has no name
 _ERROR_CODES: Final = frozenset({2, "2", "STATUS_CODE_ERROR"})
+_SCALARS: Final = frozenset({"stringValue", "boolValue", "doubleValue", "bytesValue"})
 _TRACE_ID_BYTES: Final = 16
 _SPAN_ID_BYTES: Final = 8
 _HEX_DIGITS: Final = frozenset(string.hexdigits)
+# Decides on a span from its name and a function that looks up one attribute.
+SpanTest = Callable[[str, Callable[[str], Any]], bool]
 
 
 def _hex_id(value: str, size: int) -> str:
@@ -46,38 +52,9 @@ def _parent_id(value: str) -> str | None:
     return parent if parent.strip("0") else None
 
 
-class _AnyValue(BaseModel):
-    """An OTLP value: exactly one of the fields is set."""
-
-    string_value: str | None = Field(default=None, alias="stringValue")
-    bool_value: bool | None = Field(default=None, alias="boolValue")
-    int_value: int | None = Field(default=None, alias="intValue")  # 64-bit integers arrive as strings
-    double_value: float | None = Field(default=None, alias="doubleValue")
-    bytes_value: str | None = Field(default=None, alias="bytesValue")
-    array_value: "_ArrayValue | None" = Field(default=None, alias="arrayValue")
-    kvlist_value: "_KeyValueList | None" = Field(default=None, alias="kvlistValue")
-
-    def plain(self) -> Any:  # the attribute decides the type
-        """The Python value."""
-        if self.array_value is not None:
-            return [item.plain() for item in self.array_value.values]
-        if self.kvlist_value is not None:
-            return _attributes(self.kvlist_value.values)
-        scalars = (self.string_value, self.bool_value, self.int_value, self.double_value, self.bytes_value)
-        return next((value for value in scalars if value is not None), None)
-
-
-class _KeyValue(BaseModel):
+class _KeyValue(TypedDict):
     key: str
-    value: _AnyValue = Field(default_factory=_AnyValue)
-
-
-class _ArrayValue(BaseModel):
-    values: list[_AnyValue] = Field(default_factory=list)
-
-
-class _KeyValueList(BaseModel):
-    values: list[_KeyValue] = Field(default_factory=list)
+    value: NotRequired[dict[str, Any]]  # an OTLP value: exactly one of its fields is set
 
 
 class _Resource(BaseModel):
@@ -115,13 +92,24 @@ class TracesData(BaseModel):
 
     resource_spans: list[_ResourceSpans] = Field(default_factory=list, alias="resourceSpans")
 
-    def flatten(self) -> list[Span]:
-        """Every span, with the service taken from its resource."""
+    def trace_ids(self) -> list[str]:
+        """The id of every trace, in order of appearance."""
+        spans = (span for group in self.resource_spans for scope in group.scope_spans for span in scope.spans)
+        return list(dict.fromkeys(span.trace_id for span in spans))
+
+    def flatten(self, *, is_dropped: SpanTest | None = None) -> list[Span]:
+        """Every span, with the service taken from its resource.
+
+        Attributes are most of the data, and converting them most of the work, so spans for which
+        `is_dropped(name, attributes)` holds are left out before that.
+        """
         spans: list[Span] = []
         for group in self.resource_spans:
             resource = _attributes(group.resource.attributes)
             service = str(resource.get(SERVICE_ATTRIBUTE) or UNKNOWN_SERVICE)
-            spans.extend(_to_span(service, span) for scope in group.scope_spans for span in scope.spans)
+            for span in (span for scope in group.scope_spans for span in scope.spans):
+                if is_dropped is None or not is_dropped(span.name, partial(_attribute, span.attributes)):
+                    spans.append(_to_span(service, span))
         return spans
 
 
@@ -139,5 +127,22 @@ def _to_span(service: str, span: _Span) -> Span:
     )
 
 
-def _attributes(pairs: list[_KeyValue]) -> dict[str, Any]:
-    return {pair.key: pair.value.plain() for pair in pairs}
+def _attributes(pairs: Iterable[_KeyValue]) -> dict[str, Any]:
+    return {pair["key"]: _plain(pair.get("value", {})) for pair in pairs}
+
+
+def _attribute(pairs: Iterable[_KeyValue], key: str) -> Any:  # the attribute decides the type
+    return next((_plain(pair.get("value", {})) for pair in pairs if pair["key"] == key), None)
+
+
+def _plain(value: Mapping[str, Any]) -> Any:  # the kind decides the type
+    """The Python value of an OTLP value; None for an empty or unknown one."""
+    raw: Any
+    kind, raw = next(iter(value.items()), ("", None))
+    if kind == "intValue":
+        return int(raw)  # 64-bit integers arrive as strings
+    if kind == "arrayValue":
+        return [_plain(item) for item in raw.get("values", [])]
+    if kind == "kvlistValue":
+        return _attributes(raw.get("values", []))
+    return raw if kind in _SCALARS else None

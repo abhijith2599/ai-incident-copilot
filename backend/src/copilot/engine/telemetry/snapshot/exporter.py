@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_vali
 from copilot.core.logging import get_logger
 from copilot.engine.telemetry.limits import MIN_STEP_S, SERVICE_NAME_PATTERN
 from copilot.engine.telemetry.models import Alert, IncidentId, TimeWindow, UtcDatetime
+from copilot.engine.telemetry.service_names import APP_SERVICES
 from copilot.engine.telemetry.snapshot.anchor import hour_of, resolve_start
 from copilot.engine.telemetry.snapshot.collectors import (
     CollectScope,
@@ -37,7 +38,6 @@ from copilot.engine.telemetry.snapshot.writer import write_snapshot
 from copilot.engine.telemetry.sources import TelemetrySourceError, TelemetrySources, started_in
 from copilot.engine.telemetry.sources.timestamps import utc_now
 
-APP_SERVICES: Final = ("gateway", "orders", "payments", "inventory")
 DEFAULT_WINDOW_MINUTES: Final = 30
 MAX_WINDOW_MINUTES: Final = 60  # either side of the start, so the whole window stays within `MAX_WINDOW`
 MAX_WAIT_S: Final = MAX_WINDOW_MINUTES * 60

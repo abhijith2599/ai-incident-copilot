@@ -9,13 +9,13 @@ from structlog.testing import capture_logs
 
 from copilot.engine.telemetry.limits import MAX_DIFF_BYTES
 from copilot.engine.telemetry.models import LogQuery, MetricName, TraceQuery
+from copilot.engine.telemetry.service_names import APP_SERVICES
 from copilot.engine.telemetry.snapshot import collectors
 from copilot.engine.telemetry.snapshot.errors import (
     ExportFailedError,
     IncompleteExportError,
     SnapshotExistsError,
 )
-from copilot.engine.telemetry.snapshot.exporter import APP_SERVICES
 from copilot.engine.telemetry.snapshot.provider import SnapshotProvider
 from copilot.engine.telemetry.sources.timestamps import to_unix_ns
 from tests.unit.engine.telemetry.fake_stack import CHILD, ROOT, SAMPLES, FakeStack

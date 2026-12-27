@@ -27,7 +27,7 @@ WHERE service = ? AND ts >= ? AND ts < ?
 """
 
 # params: those of MATCHING_LINES, limit
-SEARCH_LOGS: Final = f"{MATCHING_LINES}ORDER BY ts, message, trace_id, attributes LIMIT ?"
+SEARCH_LOGS: Final = f"{MATCHING_LINES}ORDER BY ts, message, coalesce(trace_id, ''), attributes LIMIT ?"
 
 # params: file, service, start, end, level spellings
 LINES_AT_LEVELS: Final = """

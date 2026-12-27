@@ -1,9 +1,10 @@
 """What a trace summary says, whichever backend the spans came from."""
 
 from collections import Counter
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Final
 
 from copilot.engine.telemetry.analysis.calls import calls_of, distinct, names_proxy, target_of
@@ -18,8 +19,14 @@ STATEMENT_ATTRIBUTE: Final = "db.statement"
 
 def is_noise(span: Span) -> bool:
     """Whether a span only shows framework or connection-pool housekeeping."""
-    statement = str(span.attributes.get(STATEMENT_ATTRIBUTE, ""))
-    return span.operation.endswith(NOISE_OPERATION_SUFFIXES) or statement.startswith(NOISE_STATEMENT)
+    return is_noise_operation(span.operation, span.attributes.get)
+
+
+def is_noise_operation(operation: str, attribute: Callable[[str], object]) -> bool:
+    """The rule of `is_noise` for a span that is not converted yet; `attribute` looks one up by name."""
+    if operation.endswith(NOISE_OPERATION_SUFFIXES):
+        return True
+    return str(attribute(STATEMENT_ATTRIBUTE) or "").startswith(NOISE_STATEMENT)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +69,11 @@ def matches(trace: TraceSummary, query: TraceQuery) -> bool:
     """Whether a trace passes the filters of `query`."""
     is_slow_enough = query.min_duration_ms is None or trace.duration_ms >= query.min_duration_ms
     return is_slow_enough and (trace.error or not query.errors_only)
+
+
+def slowest_first(trace: TraceSummary) -> tuple[float, datetime, str]:
+    """Sort key: the longest trace first, then the oldest."""
+    return -trace.duration_ms, trace.start, trace.trace_id
 
 
 def is_trimmed(trace: TraceSummary) -> bool:

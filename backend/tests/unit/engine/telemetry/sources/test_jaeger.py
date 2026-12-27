@@ -7,7 +7,7 @@ import httpx
 import pytest
 import respx
 
-from copilot.engine.telemetry.models import TimeWindow
+from copilot.engine.telemetry.models import TimeWindow, TraceQuery
 from copilot.engine.telemetry.sources import Fetched, JaegerSource, TelemetrySourceError
 
 BASE = "http://jaeger.test"
@@ -193,3 +193,56 @@ async def test_jaeger_rejects_bad_arguments(source: JaegerSource, window: TimeWi
         await source.spans("a&query.searchDepth=1", window, 10)
     with pytest.raises(ValueError, match="limit"):
         await source.spans("gateway", window, 0)
+
+
+async def test_jaeger_search_passes_filters_and_no_service(
+    source: JaegerSource, window: TimeWindow, respx_mock: respx.MockRouter
+) -> None:
+    route = respx_mock.get(URL).respond(json=body(gateway=[otlp_span()]))
+    await source.search(window, 10, TraceQuery(min_duration_ms=250, errors_only=True))
+    params = route.calls.last.request.url.params
+    assert params["query.durationMin"] == "250ms"
+    assert params["query.attributes"] == '{"error":"true"}'
+    assert (params["query.searchDepth"], "query.serviceName" in params) == ("11", False)
+    await source.search(window, 10, TraceQuery())
+    assert "query.durationMin" not in route.calls.last.request.url.params
+
+
+async def test_jaeger_reads_one_trace(source: JaegerSource, respx_mock: respx.MockRouter) -> None:
+    respx_mock.get(f"{URL}/{TRACE}").respond(json=body(gateway=[otlp_span()]))
+    assert [span.span_id for span in await source.trace(TRACE)] == [ROOT]
+    missing = {"error": {"httpCode": 404, "message": "No traces found"}}
+    respx_mock.get(f"{URL}/{'9' * 32}").respond(404, json=missing)
+    assert await source.trace("9" * 32) == []
+    with pytest.raises(ValueError, match="trace id"):
+        await source.trace("../services")
+
+
+async def test_jaeger_search_leaves_out_noise(
+    source: JaegerSource, window: TimeWindow, respx_mock: respx.MockRouter
+) -> None:
+    reset = {"key": "db.statement", "value": {"stringValue": "SELECT pg_advisory_unlock_all();"}}
+    noise = [
+        otlp_span(span_id="1" * 16, name="GET /x http send"),
+        otlp_span(span_id="2" * 16, attributes=[reset]),
+    ]
+    respx_mock.get(URL).respond(json=body(gateway=[*noise, otlp_span()]))
+    assert [span.span_id for span in (await source.search(window, 10, TraceQuery())).items] == [ROOT]
+    assert len((await source.spans("gateway", window, 10)).items) == 3
+
+
+async def test_jaeger_malformed_attribute_is_an_error(
+    source: JaegerSource, window: TimeWindow, respx_mock: respx.MockRouter
+) -> None:
+    broken = {"key": "n", "value": {"intValue": "many"}}
+    respx_mock.get(URL).respond(json=body(gateway=[otlp_span(attributes=[broken])]))
+    with pytest.raises(TelemetrySourceError, match="attribute"):
+        await source.spans("gateway", window, 10)
+
+
+async def test_jaeger_cut_search_is_truncated_even_if_only_noise_was_returned(
+    source: JaegerSource, window: TimeWindow, respx_mock: respx.MockRouter
+) -> None:
+    noise = [otlp_span(f"{n:032x}", name="GET /x http send") for n in range(1, 4)]
+    respx_mock.get(URL).respond(json=body(gateway=noise))
+    assert await source.search(window, 2, TraceQuery()) == Fetched([], truncated=True)
