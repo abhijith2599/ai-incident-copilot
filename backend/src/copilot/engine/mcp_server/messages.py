@@ -38,3 +38,7 @@ class SetupMessages:
 
     KEY_FILE = Message(code="mcp.key_file", text="The signing key files are not usable.")
     POLICY_FILE = Message(code="mcp.policy_file", text="The policy file is not valid.")
+    AUDIT_UNREACHABLE = Message(
+        code="mcp.audit_unreachable",
+        text="The audit table cannot be read. Check the database and run `alembic upgrade head`.",
+    )

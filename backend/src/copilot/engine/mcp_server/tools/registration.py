@@ -17,7 +17,14 @@ from pydantic import Field
 from pydantic.fields import FieldInfo
 
 from copilot.core.logging import get_logger
-from copilot.engine.mcp_server.contracts import CATALOGUE, Caller, ProviderResolver, ToolArguments, ToolName
+from copilot.engine.mcp_server.contracts import (
+    CATALOGUE,
+    Caller,
+    ProviderResolver,
+    ProviderUnavailableError,
+    ToolArguments,
+    ToolName,
+)
 from copilot.engine.mcp_server.tools.answer import Unavailable
 from copilot.engine.mcp_server.tools.catalogue import run_tool
 from copilot.engine.mcp_server.tools.descriptions import DESCRIPTIONS, PARAMETERS, UNAVAILABLE_NOTE
@@ -81,6 +88,8 @@ def register_tools(
                 result = await run_tool(provider, name, call.arguments, call.services)
         except TimeoutError:
             log.warning("tool_timed_out", tool=name.value)
+            result = Unavailable(reason=UnavailableReason.SOURCE_UNAVAILABLE)
+        except ProviderUnavailableError:
             result = Unavailable(reason=UnavailableReason.SOURCE_UNAVAILABLE)
         call.report.unavailable = result.status == "unavailable"
         call.report.truncated = result.truncated

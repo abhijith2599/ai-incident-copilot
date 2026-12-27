@@ -158,6 +158,8 @@ async def test_guard_ignores_operators_of_the_session(filled: AsyncConnection) -
         ("role", "'admin'"),
         ("scope", "'snapshot:../etc'"),
         ("scope", "E'live\\n'"),
+        # Full-width digits, which a locale can count as digits.
+        ("scope", "E'snapshot:inc-\\uff12\\uff10\\uff12\\uff1612\\uff10\\uff11T100000Z-0a1b2c'"),
         ("subject", "'a b'"),
         ("jti", "repeat('a', 65)"),
         ("decision", "'maybe'"),

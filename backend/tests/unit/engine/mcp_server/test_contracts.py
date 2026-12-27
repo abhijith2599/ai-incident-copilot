@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 import yaml
-from pydantic import ValidationError
+from pydantic import TypeAdapter, ValidationError
 
 from copilot.engine.mcp_server.contracts import (
     CATALOGUE,
@@ -23,6 +23,7 @@ from copilot.engine.mcp_server.contracts import (
     TraceArgs,
     evidence_id,
 )
+from copilot.engine.telemetry import IncidentId
 
 POLICY_FILE = Path(__file__).parents[4] / "config" / "mcp" / "policy.yaml"
 INCIDENT = "inc-20261225T190000Z-313dd0"
@@ -203,3 +204,13 @@ def test_unprintable_arguments_still_leave_a_record() -> None:
         nested = [nested]
     assert refused("x", nested).rejected is not None
     assert refused("x", 10**5000).rejected is not None
+
+
+FULL_WIDTH = "inc-\uff12\uff10\uff12\uff1612\uff10\uff11T100000Z-0a1b2c"  # digits that are not ASCII
+
+
+def test_incident_ids_take_ascii_digits_only() -> None:
+    with pytest.raises(ValidationError):
+        Caller(subject="x", role=Role.AGENT, scope=f"snapshot:{FULL_WIDTH}", jti="1")
+    with pytest.raises(ValidationError):
+        TypeAdapter(IncidentId).validate_python(FULL_WIDTH)

@@ -42,7 +42,10 @@ uv run --directory backend pre-commit install --hook-type pre-commit --hook-type
 ```
 
 ## 5. Start the infrastructure
+The tool server (`mcp`, port 8100) checks tokens with a key pair that each laptop creates once, before the first
+start. The command also prints a token.
 ```powershell
+uv run --directory backend python scripts/mint_token.py --role agent
 docker compose -f infra/compose.yaml --profile core up -d --wait
 ```
 All services should report healthy.

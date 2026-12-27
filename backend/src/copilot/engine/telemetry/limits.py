@@ -18,6 +18,7 @@ MAX_APP_FRAMES = 2
 MAX_EXAMPLE_CHARS = 300
 TRUNCATION_MARK = "…"
 SERVICE_NAME_PATTERN = r"^[a-z][a-z0-9-]{0,40}$"
-INCIDENT_ID_PATTERN = r"^inc-\d{8}T\d{6}Z-[0-9a-f]{6}$"
+# [0-9], not \d, which also takes the digits of other scripts.
+INCIDENT_ID_PATTERN = r"^inc-[0-9]{8}T[0-9]{6}Z-[0-9a-f]{6}$"
 COMMIT_SHA_PATTERN = r"^[0-9a-f]{7,64}$"
 TRACE_ID_PATTERN = r"^[0-9a-f]{32}$"

@@ -41,7 +41,10 @@ class AuditWriter:
         return False
 
     async def finish(self, call: ToolCallRecord, result: CallResult, seat: Seat) -> None:
-        """Add the outcome. A failure is only logged, because the tool has already run."""
+        """Add the outcome. A failure is only logged, because the tool has already run.
+
+        So while Postgres is paused, an answered call can be left without an outcome; this is accepted.
+        """
         for _ in range(FINISH_ATTEMPTS):
             error = await _settle(self._start(self._audit.finish(call.id, result), seat))
             if error is None:

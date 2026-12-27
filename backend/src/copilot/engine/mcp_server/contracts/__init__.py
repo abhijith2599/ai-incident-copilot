@@ -36,6 +36,7 @@ from copilot.engine.mcp_server.contracts.policy import (
 )
 from copilot.engine.mcp_server.contracts.resolver import (
     ProviderResolver,
+    ProviderUnavailableError,
 )
 from copilot.engine.mcp_server.contracts.tools import (
     CATALOGUE,
@@ -83,6 +84,7 @@ __all__ = [
     "Policy",
     "PolicyEngine",
     "ProviderResolver",
+    "ProviderUnavailableError",
     "RateLimit",
     "RateLimiter",
     "RateVerdict",

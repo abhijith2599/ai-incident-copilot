@@ -11,7 +11,8 @@ from typing import Final, Self
 # Together below the 15 connections of the pool; the rest is for a write that is tried again.
 MAX_CALLS: Final = 10
 MAX_REFUSALS: Final = 3
-MAX_CALLS_PER_SUBJECT: Final = 8
+# Small, so that three subjects that send all they can still leave a seat for a fourth.
+MAX_CALLS_PER_SUBJECT: Final = 3
 MAX_REFUSALS_PER_SUBJECT: Final = 2
 
 

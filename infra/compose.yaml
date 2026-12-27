@@ -1,4 +1,5 @@
-# Core services: docker compose -f infra/compose.yaml --profile core up -d --wait
+# Core services: uv run --directory backend python scripts/mint_token.py --role agent   (once: the key pair)
+#                docker compose -f infra/compose.yaml --profile core up -d --wait
 # ShopLite demo:  docker compose -f infra/compose.yaml --profile demo up -d --build --wait
 # Telemetry:      docker compose -f infra/compose.yaml --profile observability up -d --wait
 name: copilot
@@ -23,6 +24,23 @@ x-shoplite-app: &shoplite-app
   logging: *filelog-logging
   mem_limit: 128m
 
+# The tool server and its migration: no env_file, so no provider key can reach them.
+x-mcp-hardening: &mcp-hardening
+  image: copilot-mcp:latest
+  # Away from the default network of the observed shop: defence in depth, not isolation. Docker Desktop lets
+  # a container reach the ports published on the host's loopback, so the token and the connection limits of
+  # the server are what protects it.
+  networks: [tools]
+  profiles: [core]
+  logging: *default-logging
+  read_only: true
+  tmpfs: ["/tmp:size=256m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+
+x-mcp-database-url: &mcp-database-url
+  DATABASE_URL: ${MCP_DATABASE_URL:-postgresql+asyncpg://copilot:copilot@postgres:5432/copilot}
+
 x-shoplite-env: &shoplite-env
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
   OTEL_EXPORTER_OTLP_PROTOCOL: grpc
@@ -41,6 +59,8 @@ services:
   postgres:
     <<: *restart
     image: paradedb/paradedb:0.28.3-pg17
+    # Not on the shop's network: it holds the audit log. The host port is still reachable through Docker Desktop.
+    networks: [tools]
     profiles: [core]
     logging: *default-logging
     environment:
@@ -72,7 +92,10 @@ services:
     build:
       context: ..
       dockerfile: infra/api.Dockerfile
+      target: api
     profiles: [core]
+    # `tools` as well: the agent reaches the tool server there, as http://mcp:8100.
+    networks: [default, tools]
     logging: *default-logging
     env_file:
       - path: ../.env
@@ -90,6 +113,59 @@ services:
       timeout: 3s
       retries: 10
       start_period: 10s
+
+  # Applies the database migrations once, before the tool server starts.
+  migrate:
+    <<: *mcp-hardening
+    pull_policy: never  # built by `mcp`
+    restart: "no"
+    mem_limit: 256m
+    working_dir: /app
+    command: ["alembic", "upgrade", "head"]
+    environment: *mcp-database-url
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  # In `core` with the database it records into, not in the demo profiles, which run the observed system.
+  # Before the first start, create the key pair: uv run --directory backend python scripts/mint_token.py --role agent
+  mcp:
+    <<: [*restart, *mcp-hardening]
+    build:
+      context: ..
+      dockerfile: infra/api.Dockerfile
+      target: mcp
+    mem_limit: ${MCP_MEM:-512m}
+    pids_limit: 128
+    # On a busy laptop Python takes more than the default 10 s to exit, and the process would be killed.
+    stop_grace_period: 30s
+    environment:
+      <<: *mcp-database-url
+      PROMETHEUS_URL: http://prometheus:9090
+      LOKI_URL: http://loki:3100
+      JAEGER_URL: http://jaeger:16686
+      ALERTMANAGER_URL: http://alertmanager:9093
+      # The live provider must know how far back the backends remember (infra/lean-live.env shortens it).
+      PROM_RETENTION: ${PROM_RETENTION:-24h}
+      LOKI_RETENTION: ${LOKI_RETENTION:-24h}
+      # Two queries run at a time, so this stays well inside mem_limit.
+      DUCKDB_MEMORY_LIMIT: 160MB
+    ports: ["127.0.0.1:8100:8100"]
+    volumes:
+      # The folder of the public key alone: the private one, beside that folder, signs tokens and never enters
+      # a container. A folder, because Docker would make one in place of a missing file.
+      - ${MCP_PUBLIC_KEY_DIR:-../data/mcp-keys/public}:/run/mcp/public:ro
+      - ${MCP_SNAPSHOT_DIR:-../backend/snapshots}:/data/snapshots:ro
+      - ${MCP_DEPLOY_REPO:-../data/shoplite-deploy-repo}:/data/deploy-repo:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8100/readyz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+      start_interval: 1s
 
   # Upstream URLs use the neutral *-upstream aliases, so telemetry never names Toxiproxy.
   gateway:
@@ -264,6 +340,7 @@ services:
   prometheus:
     <<: *restart
     image: prom/prometheus:v3.17.0
+    networks: [default, tools]
     profiles: [observability, lean-live]
     logging: *default-logging
     mem_limit: ${PROM_MEM:-300m}
@@ -284,6 +361,7 @@ services:
   alertmanager:
     <<: *restart
     image: prom/alertmanager:v0.35.1
+    networks: [default, tools]
     profiles: [observability, lean-live]
     logging: *default-logging
     mem_limit: 64m
@@ -304,6 +382,7 @@ services:
   loki:
     <<: *restart
     image: grafana/loki:3.7.11
+    networks: [default, tools]
     profiles: [observability, lean-live]
     logging: *default-logging
     mem_limit: ${LOKI_MEM:-300m}
@@ -318,6 +397,7 @@ services:
   jaeger:
     <<: *restart
     image: jaegertracing/jaeger:2.23.0
+    networks: [default, tools]
     profiles: [observability, lean-live]
     logging: *default-logging
     mem_limit: ${JAEGER_MEM:-600m}
@@ -333,6 +413,10 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+networks:
+  # The tool server, its database and what else it, or its caller, needs. No service of the observed shop.
+  tools:
 
 volumes:
   pgdata:

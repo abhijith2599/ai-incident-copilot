@@ -4,7 +4,7 @@ import asyncio
 from typing import Any, Final
 from uuid import UUID
 
-from sqlalchemy import Insert, Update, insert, update
+from sqlalchemy import Insert, Update, insert, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from copilot.engine.mcp_server.audit.models import ToolCall
@@ -39,6 +39,11 @@ class PostgresAuditLog:
     async def finish(self, call_id: UUID, result: CallResult) -> None:
         """Add the outcome; raise `AuditError` for an unknown, refused or finished call too."""
         await self._write("finish", _completion(call_id, result))
+
+    async def check(self) -> None:
+        """Raise unless the table can be read in time: the database is up and migrated."""
+        async with asyncio.timeout(self._deadline_s), self._sessions() as session:
+            await session.execute(select(ToolCall.id).limit(1))
 
     async def close(self) -> None:
         """Wait for writes still running, then cancel the rest. Call before closing the database.
