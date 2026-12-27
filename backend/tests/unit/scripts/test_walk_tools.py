@@ -1,11 +1,16 @@
 """The walk finds its way through two small incidents that share no name or time with a recorded one."""
 
+import json
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from copilot.engine.mcp_server.contracts import ToolName
 from copilot.engine.telemetry import Alert, LogLevel, MetricName, MetricPoint, Span
-from scripts.walk_tools import MAX_WALK_CHARS, Walk, direct_caller, walk
+from scripts.walk_reading import Rise
+from scripts.walk_tools import MAX_WALK_CHARS, Focus, Walk, _follow_failures, direct_caller, walk
 from tests.unit.engine.telemetry.analysis.builders import http_to, traceback_text
 from tests.unit.engine.telemetry.contract.scenario import (
     DIFF,
@@ -129,3 +134,31 @@ async def test_an_unavailable_metric_ends_the_walk(tmp_path: Path) -> None:
     steps, evidence = await walk_through(Scenario(), "GatewayHighErrorRate", tmp_path)
     assert steps.component is None
     assert "no_such_series" in evidence
+
+
+COUNTS: list[tuple[dict[str, int], str | None]] = [
+    ({"calls": 9, "errors": 0}, None),
+    ({"calls": 9, "errors": 2}, "2 of 9 calls fail"),
+    ({"calls": 0, "errors": 0, "unsampled_errors": 4}, "0 of 0 calls fail and 4 more outside the sample"),
+]
+
+
+@pytest.mark.parametrize(("counts", "failures"), COUNTS)
+async def test_failures_outside_the_sample_of_a_live_graph_are_followed(
+    counts: dict[str, int], failures: str | None
+) -> None:
+    edge = {"caller": "front", "callee": "back", "target": "back:80", "first_seen": "12:00", **counts}
+    own = {"example": "KeyError", "app_frames": ["a.py:1 f"], "occurrences": 4, "first_seen": "12:00"}
+    answers: dict[str | None, Any] = {
+        "front": {"groups": [{"upstream": "back"}]},
+        "back": {"groups": [own]},
+        None: {"edges": [edge, edge | {"caller": "back", "target": "cache:1"}]},
+    }
+
+    async def ask(tool: ToolName, arguments: dict[str, Any]) -> str:
+        return json.dumps(answers[arguments.get("service")])
+
+    steps = Walk(ask)
+    found = await _follow_failures(steps, "front", Focus(Rise(at(0), 0, 1), at(60)))
+    assert found == steps.component == (failures and "back")
+    assert failures is None or f"back -> cache:1: {failures}, first used 12:00" in steps.evidence
