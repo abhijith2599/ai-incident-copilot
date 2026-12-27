@@ -4,6 +4,7 @@ import asyncio
 from collections import Counter
 from pathlib import Path
 
+import pytest
 from mcp.shared.exceptions import MCPError
 from sqlalchemy import text
 
@@ -13,6 +14,7 @@ from copilot.engine.mcp_server.auth import ensure_key_pair
 from copilot.mcp_app import create_mcp_app
 from tests.unit.mcp_app.harness import WINDOW, Served, Store, settings_in
 
+pytestmark = pytest.mark.integration
 SUBJECTS = ("triage", "review", "editor")
 CALLS_EACH = 40
 
