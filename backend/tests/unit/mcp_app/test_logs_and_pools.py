@@ -1,6 +1,7 @@
 """What the host adds around the access checks: scrubbed server errors and the audit log's own pool."""
 
 import logging
+import socket
 from collections.abc import Callable
 from pathlib import Path
 
@@ -61,3 +62,18 @@ async def test_the_audit_log_has_its_own_pool_and_is_closed_first(monkeypatch: p
     assert writing.engine.pool is not probing.engine.pool
     assert writing.engine.pool.size() + 10 >= MAX_CALLS + MAX_REFUSALS  # type: ignore[attr-defined]  # QueuePool
     assert closed == ["audit", "database", "database"]
+
+
+def test_22_asyncio_reports_no_exception_text(tmp_path: Path, written_logs: Callable[[], str]) -> None:
+    create_mcp_app(settings_in(tmp_path), Store().as_store())
+    error = socket.gaierror(11001, "getaddrinfo failed for db.internal.example")
+    message = f"Future exception was never retrieved\nfuture: <Future finished exception={error!r}>"
+    logging.getLogger("asyncio").error(
+        message,
+        exc_info=error,
+    )
+
+    logs = written_logs()
+    assert "db.internal.example" not in logs
+    assert "Future exception was never retrieved" in logs
+    assert "gaierror" in logs
