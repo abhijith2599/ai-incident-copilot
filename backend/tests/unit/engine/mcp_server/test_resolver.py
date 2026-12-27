@@ -109,3 +109,28 @@ async def test_live_data_comes_from_the_live_provider_if_there_is_one() -> None:
     assert await resolver(live=live).resolve(caller()) is live
     with pytest.raises(ProviderUnavailableError):
         await resolver().resolve(caller())
+
+
+async def test_an_opening_that_runs_is_never_evicted(opener: Opener) -> None:
+    under_test = resolver(capacity=1)
+    opener.gate.clear()
+    waiting = [asyncio.create_task(under_test.resolve(caller(number))) for number in (1, 2, 1)]
+    await asyncio.sleep(0.05)
+    opener.gate.set()
+    await asyncio.gather(*waiting)
+
+    assert sorted(opener.opened) == [incident(1), incident(2)]
+
+
+async def test_a_late_failure_leaves_the_newer_opening(opener: Opener) -> None:
+    under_test = resolver()
+    opener.broken.add(incident(1))
+    failed = asyncio.create_task(under_test._load(incident(1)))
+    await asyncio.wait({failed})
+    opener.broken.clear()
+    await under_test.resolve(caller(1))
+
+    under_test._settle(incident(1), failed)
+    await under_test.resolve(caller(1))
+
+    assert opener.opened == [incident(1)] * 2

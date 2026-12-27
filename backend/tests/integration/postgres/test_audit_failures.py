@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator, Awaitable
 import pytest
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import ProgrammingError
 
 from copilot.core.config import get_settings
 from copilot.core.db import Database, create_database
@@ -130,3 +131,12 @@ async def test_outcome_is_stored_after_the_caller_is_cancelled(database: Databas
     await log.close()
 
     assert (await read_calls(database))[call.id][1] == ok_result()
+
+
+async def test_an_unmigrated_database_does_not_pass_the_check(empty_database: str) -> None:
+    database = create_database(get_settings())
+    try:
+        with pytest.raises(ProgrammingError):
+            await PostgresAuditLog(database.sessions).check()
+    finally:
+        await database.close()
