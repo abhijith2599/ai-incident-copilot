@@ -53,6 +53,7 @@ class Scenario:
     alerts: list[Alert] = field(default_factory=list)
     deploys: list[DeployMarker] = field(default_factory=list)
     diff: str = ""
+    outage: TimeWindow | None = None  # when nothing was collected; only live backends can tell
 
 
 def at(seconds: float) -> datetime:

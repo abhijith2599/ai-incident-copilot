@@ -40,7 +40,8 @@ The metric tools use the queries in `backend/config/telemetry/metrics.yaml`; eac
 - `GET /api/v3/traces` with `query.serviceName`, `query.startTimeMin`, `query.startTimeMax` (RFC 3339) and
   `query.searchDepth` (at most 10,000 and at most `max_traces`). No match is a 404 with `No traces found`.
 - `query.serviceName` is optional. `query.durationMin` (`250ms`) and `query.attributes` (`{"error":"true"}`) are
-  compared with each span; a search with them found every trace that a full scan finds.
+  compared with the same span as the time range. A trace whose failing span starts after the range is not found, so
+  `LiveProvider` searches one minute past the end of a window.
 - Jaeger keeps its newest `max_traces` traces in memory and does not report which time that covers.
 - The answer is OTLP JSON with hex ids. `infra/jaeger/sample-v3-traces.json` is a recording cut down to two traces.
 - Each app service writes a few root spans of its own (`CREATE`, `SELECT`) when it starts.
@@ -48,4 +49,14 @@ The metric tools use the queries in `backend/config/telemetry/metrics.yaml`; eac
 
 ## Alertmanager (`:9093`)
 `GET /api/v2/alerts?active=true` returns `GatewayHighErrorRate` (`symptom="error_rate"`) and `GatewayHighLatency`
-(`symptom="latency"`), always with `service="gateway"` and `severity="page"`.
+(`symptom="latency"`), always with `service="gateway"` and `severity="page"`. It forgets
+an alert once it is resolved; `LiveProvider` reads those from the `ALERTS` series of Prometheus, whose times are up to
+15 s late.
+
+## What counts as recorded
+- `PROM_RETENTION` and `LOKI_RETENTION` in `.env` tell the copilot how far back the two remember. They must equal the
+  values the stack was started with.
+- An empty window is only quiet if something was recorded in it: a sample of `up{job="otel-collector"}` for metrics,
+  alerts and spans, a line of any service for logs. Otherwise the answer is `outside_coverage`.
+- Loki filters by the raw text, and secrets are sorted out afterwards. A search that has to read more than 5,000 lines
+  is `truncated`, also when all of them only matched inside a masked secret.

@@ -57,7 +57,8 @@ async def test_cut_slice_is_reported(monkeypatch: pytest.MonkeyPatch) -> None:
 async def test_budget_leaves_an_even_sample(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(scan, "MAX_FETCHED_TRACES", 700)
     found, done = await scanned(FakeJaeger(1920), minutes=32)
-    assert (len(found), done.truncated) == (720, True)
+    assert done.truncated
+    assert 720 <= len(found) <= 732  # both ends of a search are included
     quarters = Counter(int(trace_id, 16) // 480 for trace_id in found)
     assert set(quarters) == {0, 1, 2, 3}
     assert max(quarters.values()) <= 2 * min(quarters.values())
@@ -98,7 +99,7 @@ async def test_deadline_returns_what_was_read(quick: int) -> None:
     soon = asyncio.get_running_loop().time() + 0.2
     late = TraceScan(SlowJaeger(600, quick), window, TraceQuery(), deadline=soon)
     if quick:
-        assert len([spans async for spans in late.traces()]) == 60 * quick
+        assert 60 * quick <= len([spans async for spans in late.traces()]) <= 61 * quick
         assert late.truncated
     else:
         with pytest.raises(NoAnswerError):
@@ -134,7 +135,7 @@ async def test_forgotten_time_is_not_reported_as_quiet() -> None:
     window = TimeWindow(start=START, end=START + timedelta(minutes=20))
     held = await held_part(jaeger, window)
     assert held.end == window.end
-    assert at(600) - scan.COVERAGE_PRECISION <= held.start <= at(600)
+    assert held.start == at(600)
     recent = TimeWindow(start=at(700), end=at(800))
     assert await held_part(jaeger, recent) == recent
     with pytest.raises(NoAnswerError) as caught:

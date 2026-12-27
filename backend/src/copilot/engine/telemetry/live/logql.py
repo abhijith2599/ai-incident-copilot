@@ -5,7 +5,8 @@ from collections.abc import Iterable
 from functools import partial
 from typing import Final
 
-from copilot.engine.telemetry.analysis.tracebacks import EXCEPTION_ATTRIBUTE, exception_text
+from copilot.engine.telemetry.analysis.search import matching
+from copilot.engine.telemetry.analysis.tracebacks import EXCEPTION_ATTRIBUTE
 from copilot.engine.telemetry.levels import LEVEL_ALIASES, levels_from
 from copilot.engine.telemetry.models import LogLevel, LogQuery, LogRecord
 from copilot.engine.telemetry.sources.loki import LEVEL_LABELS, LineFilter
@@ -39,14 +40,13 @@ def signature_filter(minimum: LogLevel, deadline: float | None = None) -> LineFi
 def is_match(query: LogQuery, record: LogRecord) -> bool:
     """Whether a line passes `query`.
 
-    Loki has already filtered. This check settles what only the parsed record can tell: `contains` applies to
-    the message after its cap, not to text the caller will never see.
+    Loki has already filtered by the raw text. This check settles what only the parsed record can tell: which
+    part of it the caller may see, without the text beyond the cap and without secrets.
     """
     order = list(LogLevel)
     if query.min_level and order.index(record.level) < order.index(query.min_level):
         return False
-    needle = (query.contains or "").lower()
-    return needle in record.message.lower() or needle in exception_text(record).lower()
+    return any(matching([record], query.contains))
 
 
 def _contains_stage(text: str | None) -> str:

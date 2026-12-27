@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Self
 
 import httpx
@@ -18,7 +19,7 @@ from copilot.engine.telemetry.sources.prometheus import PrometheusSource
 
 @dataclass(frozen=True, slots=True)
 class TelemetrySources:
-    """The five clients plus the PromQL template of every metric."""
+    """The five clients, the PromQL template of every metric and how long two backends keep data."""
 
     prometheus: PrometheusSource
     loki: LokiSource
@@ -26,6 +27,8 @@ class TelemetrySources:
     alertmanager: AlertmanagerSource
     deploys: GitTagDeploySource
     metric_queries: Mapping[MetricName, str]
+    metric_retention: timedelta
+    log_retention: timedelta
 
     @classmethod
     def from_settings(cls, settings: Settings, client: httpx.AsyncClient) -> Self:
@@ -37,4 +40,6 @@ class TelemetrySources:
             alertmanager=AlertmanagerSource(client, str(settings.alertmanager_url)),
             deploys=GitTagDeploySource(settings.deploy_repo, settings.telemetry_timeout_s),
             metric_queries=load_metric_queries(settings.metric_queries_file),
+            metric_retention=settings.prom_retention,
+            log_retention=settings.loki_retention,
         )

@@ -9,10 +9,9 @@ from typing import Annotated, Final, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
-from copilot.engine.telemetry.limits import SERVICE_NAME_PATTERN
+from copilot.engine.telemetry.limits import MAX_CONTAINS_CHARS, SERVICE_NAME_PATTERN
 from copilot.engine.telemetry.models import TimeWindow, UtcDatetime
 
-MAX_CONTAINS_CHARS: Final = 200
 MAX_MIN_DURATION_MS: Final = 600_000
 
 

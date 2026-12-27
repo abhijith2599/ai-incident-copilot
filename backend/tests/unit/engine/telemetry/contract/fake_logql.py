@@ -8,13 +8,15 @@ from typing import Any
 
 import httpx
 
-from copilot.engine.telemetry import LogRecord
+from copilot.engine.telemetry import LogRecord, TimeWindow
 from copilot.engine.telemetry.live.logql import SLIM_STAGES
 from copilot.engine.telemetry.sources.timestamps import to_unix_ns
+from tests.unit.engine.telemetry.contract.scenario import Scenario
 from tests.unit.engine.telemetry.sources.fake_loki import Entry, streams
 
 _LITERAL = r'"(?:[^"\\]|\\.)*"'
-_SELECTOR = re.compile(rf"\{{service_name=({_LITERAL})\}}")
+_SELECTOR = re.compile(rf"\{{service_name=~?({_LITERAL})\}}")
+_SERVICES = re.compile(r'\{service_name=~"([a-z|-]+)"\}')
 _TEMPLATE = re.compile(rf" \| label_format copilot_hit=({_LITERAL}) \| copilot_hit=\"1\" \| drop copilot_hit")
 _CONDITION = re.compile(
     rf"\{{\{{if or \(contains ({_LITERAL}) \(lower __line__\)\) "
@@ -25,9 +27,13 @@ _LEVELS = re.compile(r" \| (\(.*\))")
 _TERM = re.compile(rf"(\w+)(=~|!~)({_LITERAL})")
 
 
-def loki_answer(records: Sequence[LogRecord], request: httpx.Request) -> httpx.Response:
+def loki_answer(scenario: Scenario, request: httpx.Request) -> httpx.Response:
     """Answer a range query, or an instant query that counts lines per level."""
-    params = request.url.params
+    records, params = scenario.logs, request.url.params
+    if (asked := _SERVICES.fullmatch(params["query"])) and "|" in asked[1]:
+        # Some service of a running system always logs something.
+        is_off = scenario.outage is not None and is_inside(scenario.outage, params)
+        return httpx.Response(200, json=streams([] if is_off else [Entry(int(params["start"]), "alive")]))
     if request.url.path.endswith("/query_range"):
         start, end = int(params["start"]), int(params["end"])
         found = [entry for entry in select(records, params["query"]) if start <= entry.ns < end]
@@ -72,6 +78,10 @@ def select(records: Sequence[LogRecord], logql: str) -> list[Entry]:
     return entries
 
 
+def is_inside(outage: TimeWindow, params: Mapping[str, str]) -> bool:
+    return to_unix_ns(outage.start) <= int(params["start"]) and int(params["end"]) <= to_unix_ns(outage.end)
+
+
 def _slim(label: tuple[str, str]) -> tuple[str, str]:
     name, value = label
     return (name, re.sub(r"(?m)^    .*\n", "", value)) if name == "exception" else label
@@ -90,8 +100,11 @@ def _holds(expression: str, labels: Mapping[str, str]) -> bool:
 
 
 def _entry(record: LogRecord) -> Entry:
-    labels: dict[str, Any] = {**record.attributes, "service_name": record.service}
-    labels |= {"severity_text": record.level.value.lower(), "detected_level": record.level.value.lower()}
+    """The raw entry; an attribute named like a level label replaces it, and None leaves the label out."""
+    level = record.level.value.lower()
+    labels: dict[str, Any] = {"severity_text": level, "detected_level": level, **record.attributes}
+    labels = {name: value for name, value in labels.items() if value is not None}
+    labels["service_name"] = record.service
     if record.trace_id:
         labels["trace_id"] = record.trace_id
     return Entry(to_unix_ns(record.ts), record.message, tuple(sorted(labels.items())))

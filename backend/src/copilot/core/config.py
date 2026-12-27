@@ -3,6 +3,7 @@
 This is the only module that reads configuration. Everything else calls `get_settings()`.
 """
 
+from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
@@ -22,6 +23,7 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from copilot.core.constants import DEFAULT_LOG_RETENTION_DAYS, DEFAULT_NOISY_LOGGERS, LogLevelName
+from copilot.core.durations import parse_retention
 from copilot.core.paths import (
     ANSWER_DIRS,
     DEPLOY_REPO_DIR,
@@ -40,6 +42,7 @@ LogLevel = Annotated[
     LogLevelName,
     BeforeValidator(lambda value: value.upper() if isinstance(value, str) else value),
 ]
+Retention = Annotated[timedelta, BeforeValidator(parse_retention)]
 OFFLINE_MODE_ERROR = "{mode} mode cannot call live LLMs; set ALLOW_LIVE_LLM=false"
 SNAPSHOT_DIR_ERROR = "SNAPSHOT_DIR must not be, contain or lie inside {protected}"
 
@@ -85,6 +88,9 @@ class Settings(BaseSettings):
     loki_url: HttpUrl = HttpUrl("http://127.0.0.1:3100")
     jaeger_url: HttpUrl = HttpUrl("http://127.0.0.1:16686")
     alertmanager_url: HttpUrl = HttpUrl("http://127.0.0.1:9093")
+    # How far back the stack remembers. The names and the notation (2h, 7d) are those of infra/compose.yaml.
+    prom_retention: Retention = timedelta(hours=24)
+    loki_retention: Retention = timedelta(hours=24)
     telemetry_timeout_s: PositiveFloat = 10.0
     metric_queries_file: Path = BACKEND_ROOT / "config" / "telemetry" / "metrics.yaml"
     # In a linked worktree this is the main checkout's copy, where the stack writes it.

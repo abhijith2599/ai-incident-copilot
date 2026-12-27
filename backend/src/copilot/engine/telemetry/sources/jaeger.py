@@ -63,8 +63,9 @@ class JaegerSource:
 
         Framework noise is left out, and with it traces that hold nothing else.
 
-        Jaeger compares each span with the filters, so the result can hold traces that do not match as a
-        whole, but it misses none that does. The limit of `query` itself is not used.
+        Jaeger compares the time and every filter with one and the same span. So the result can hold traces
+        that do not match as a whole, and it misses a trace whose slow or failing span starts outside
+        `window`: `live.scan` searches past the end for those. The limit of `query` itself is not used.
         """
         filters: dict[str, str | int] = {}
         if query.min_duration_ms is not None:

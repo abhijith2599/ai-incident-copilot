@@ -35,6 +35,17 @@ async def test_alerts_overlap_the_window(provider: TelemetryProvider) -> None:
     assert (await provider.alerts(window(0, 300))).items == []
 
 
+async def test_alert_that_is_over_is_still_known(serve: Serve) -> None:
+    [firing] = incident().alerts
+    over = firing.model_copy(update={"starts_at": at(60), "ends_at": at(240), "status": "resolved"})
+    provider = serve(Scenario(alerts=[over, firing]))
+    times = [(a.status, a.starts_at, a.ends_at) for a in (await provider.alerts(FULL)).items]
+    assert times == [("resolved", at(60), at(240)), ("firing", at(300), None)]
+    [past] = (await provider.alerts(window(90, 200))).items
+    assert (past.name, past.labels, past.ends_at) == (over.name, over.labels, at(240))
+    assert (await provider.alerts(window(240, 300))).items == []
+
+
 async def test_deploys_in_the_window_oldest_first(provider: TelemetryProvider) -> None:
     assert [d.deployed_at for d in (await provider.deploys(FULL)).items] == [at(10), at(120)]
     assert len((await provider.deploys(window(10, 120), "payments")).items) == 1

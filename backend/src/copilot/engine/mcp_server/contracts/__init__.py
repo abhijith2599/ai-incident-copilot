@@ -39,7 +39,6 @@ from copilot.engine.mcp_server.contracts.resolver import (
 )
 from copilot.engine.mcp_server.contracts.tools import (
     CATALOGUE,
-    MAX_CONTAINS_CHARS,
     MAX_MIN_DURATION_MS,
     CommitSha,
     DeploysArgs,
@@ -55,6 +54,7 @@ from copilot.engine.mcp_server.contracts.tools import (
     TraceId,
     WindowArgs,
 )
+from copilot.engine.telemetry.limits import MAX_CONTAINS_CHARS
 
 __all__ = [
     "CATALOGUE",

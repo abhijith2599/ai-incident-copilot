@@ -4,6 +4,7 @@ import asyncio
 import math
 from collections import Counter
 from collections.abc import Callable, Iterable
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
 from datetime import timedelta
 from operator import attrgetter
@@ -182,6 +183,12 @@ class LokiSource:
                 cursor.skip_instant()
         kept = records[:max_lines]
         return Fetched(kept[::-1] if newest else kept, truncated=is_cut or len(records) > max_lines)
+
+    async def has_lines(self, services: AbstractSet[str], window: TimeWindow) -> bool:
+        """Whether any of `services` wrote a line in `window` (end exclusive)."""
+        names = "|".join(sorted(map(require_service_name, services)))
+        cursor = _Cursor(to_unix_ns(window.start), to_unix_ns(window.end), newest=True)
+        return bool(await self._page(f'{{{_SERVICE_LABEL}=~"{names}"}}', cursor, 1))
 
     async def count_by_level(self, service: str, window: TimeWindow) -> Counter[LogLevel]:
         """How many lines `service` wrote at each level in `window` (end exclusive).

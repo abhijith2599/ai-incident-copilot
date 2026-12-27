@@ -7,6 +7,7 @@ from copilot.engine.telemetry import LogLevel, LogQuery
 from copilot.engine.telemetry.limits import MAX_MESSAGE_CHARS
 from copilot.engine.telemetry.live.logql import is_match, line_filter
 from tests.unit.engine.telemetry.analysis.builders import record
+from tests.unit.engine.telemetry.contract.fake_logql import select
 from tests.unit.engine.telemetry.contract.scenario import HOSTILE
 
 
@@ -31,7 +32,28 @@ def test_characters_outside_the_basic_plane_are_not_escaped() -> None:
 
 
 def test_match_ignores_text_beyond_the_message_cap() -> None:
-    long = record("x" * MAX_MESSAGE_CHARS + "needle")
+    long = record("xx " * MAX_MESSAGE_CHARS + "needle")
     assert not is_match(LogQuery(contains="needle"), long)
     assert is_match(LogQuery(contains="XX", min_level=LogLevel.ERROR), long)
     assert not is_match(LogQuery(min_level=LogLevel.ERROR), record("slow", level=LogLevel.WARN))
+
+
+@pytest.mark.parametrize(
+    ("logged", "detected", "level"),
+    [
+        ("info", "error", LogLevel.INFO),
+        ("Warning", "info", LogLevel.WARN),
+        ("notice", "error", LogLevel.ERROR),
+        (None, "warn", LogLevel.WARN),
+        (None, "unknown", LogLevel.INFO),
+        (None, None, LogLevel.INFO),
+    ],
+)
+def test_loki_reads_the_level_like_the_client(
+    logged: str | None, detected: str | None, level: LogLevel
+) -> None:
+    line = record("x", attributes={"severity_text": logged, "detected_level": detected})
+    for minimum in LogLevel:
+        logql = '{service_name="payments"}' + line_filter(LogQuery(min_level=minimum)).logql
+        is_wanted = list(LogLevel).index(level) >= list(LogLevel).index(minimum)
+        assert len(select([line], logql)) == is_wanted, minimum
