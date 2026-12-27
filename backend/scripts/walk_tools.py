@@ -27,6 +27,7 @@ from scripts.walk_reading import (
     Json,
     Rise,
     costliest_step,
+    earlier_time_between,
     edge_to,
     failed_calls,
     find_rise,
@@ -36,6 +37,7 @@ from scripts.walk_reading import (
 
 MAX_WALK_CHARS: Final = 24_000
 MAX_HOPS: Final = 6
+MIN_CALLS: Final = 20  # below that, one stray request is the p95
 MAX_SLOW_STEPS: Final = 3  # different ones to look into
 BEFORE: Final = timedelta(minutes=10)
 AFTER: Final = timedelta(minutes=3)
@@ -190,7 +192,10 @@ async def _follow_time(steps: Walk, service: str, focus: Focus, alert: Alert) ->
 
 async def _costly_step(steps: Walk, slow: Json, focus: Focus) -> CostlyStep | None:
     trace = await steps.ask(ToolName.GET_TRACE, trace_id=slow["trace_id"])
-    step = costliest_step(trace.get("spans", []))
+    if "spans" not in trace:
+        steps.evidence.append(f"trace {slow['trace_id']} is unknown: {trace['reason']}")
+        return None
+    step = costliest_step(trace["spans"])
     added_ms = max(slow["duration_ms"] - focus.rise.before, focus.rise.size)
     if step is None or step.own_ms < added_ms * EXPLAINING_SHARE:
         steps.evidence.append(f"no single step explains the slow trace {slow['trace_id']}")
@@ -216,12 +221,11 @@ async def _confirm_slow_call(steps: Walk, step: CostlyStep, focus: Focus) -> str
     graph = await steps.ask(ToolName.SERVICE_GRAPH, **focus.since(MARGIN))
     earlier = await steps.ask(ToolName.SERVICE_GRAPH, **focus.before())
     edge = edge_to(graph.get("edges", []), step.service, step.target or "")
-    old = edge_to(earlier.get("edges", []), step.service, step.target or "")
-    is_unknown = old is None and ("edges" not in earlier or "omitted_edges" in earlier)
-    if edge is None or is_unknown:
-        steps.evidence.append(f"{name}: the service graph can't confirm it")
+    then = earlier_time_between(earlier, step.service, step.target or "")
+    if edge is None or then is None or edge["calls"] < MIN_CALLS:
+        steps.evidence.append(f"{name}: too little is known about its calls to blame it")
         return None
-    then, now = time_between(old), time_between(edge)
+    now = time_between(edge)
     steps.evidence.append(
         f"{name}: p95 between both sides {then} ms before, {now} ms after, {edge['calls']} calls"
     )

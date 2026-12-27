@@ -71,6 +71,18 @@ def call(digit: str, seconds: float, ms: float, error: bool, callee_ms: float = 
     ]
 
 
+def renumbered(spans: list[Span], number: int) -> list[Span]:
+    """The same request as another trace."""
+    return [span.model_copy(update={"trace_id": f"{number:032x}"}) for span in spans]
+
+
+def requests(ms: float, seconds: float = ONSET_S + 5, count: int = 30) -> list[Span]:
+    """Many requests of `ms`, one a second."""
+    first = 1_000 + int(seconds) * 100
+    each = [renumbered(call("1", seconds + n, ms, error=False), first + n) for n in range(count)]
+    return [span for request in each for span in request]
+
+
 async def walk_through(scenario: Scenario, name: str, folder: Path) -> tuple[Walk, str]:
     steps = await walk(direct_caller(snapshot_provider(scenario, folder)), alert(name))
     return steps, "\n".join(steps.evidence)
@@ -99,18 +111,13 @@ async def test_failures_lead_to_the_code_and_its_deploy(tmp_path: Path) -> None:
 
 async def test_slowness_without_failures_leads_to_the_call(tmp_path: Path) -> None:
     scenario = Scenario(
-        spans=call("1", ONSET_S + 5, 700, error=False),
+        spans=[*requests(10, 60), *requests(700)],
         metrics={("gateway", MetricName.LATENCY_P95): rising(0.7)},
     )
     steps, evidence = await walk_through(scenario, "GatewayHighLatency", tmp_path)
     assert steps.component == "gateway -> payments-upstream:18103"
     assert "p95 between both sides 0 ms before, 695.0 ms after" in evidence
     assert "no deploy of payments" in evidence
-
-
-def renumbered(spans: list[Span], number: int) -> list[Span]:
-    """The same request as another trace."""
-    return [span.model_copy(update={"trace_id": f"{number:032x}"}) for span in spans]
 
 
 def to_orders(spans: list[Span], number: int) -> list[Span]:
@@ -128,7 +135,7 @@ def to_orders(spans: list[Span], number: int) -> list[Span]:
 async def test_a_stray_slow_request_does_not_hide_the_slow_call(outliers: int, tmp_path: Path) -> None:
     timeouts = [to_orders(call("2", ONSET_S + n, 2_000, error=True), 100 + n) for n in range(outliers)]
     normal = [to_orders(call("3", ONSET_S + n / 2, 10, error=False), 200 + n) for n in range(200)]
-    slow = call("1", ONSET_S + 5, 700, error=False)
+    slow = [*requests(10, 60), *requests(700)]
     scenario = Scenario(
         spans=[*slow, *(span for spans in [*timeouts, *normal] for span in spans)],
         metrics={("gateway", MetricName.LATENCY_P95): rising(0.7)},
@@ -152,7 +159,7 @@ async def test_a_stray_pause_in_the_alerted_service_does_not_hide_the_slow_call(
     pause = [
         span.model_copy(update={"duration_ms": 1_500}) for span in call("4", ONSET_S + 3, 9, error=False)[:1]
     ]
-    slow = call("1", ONSET_S + 5, 700, error=False)
+    slow = [*requests(10, 60), *requests(700)]
     steps, _ = await walk_through(
         latency_scenario(timeout, *normal, pause, slow), "GatewayHighLatency", tmp_path
     )
@@ -245,23 +252,41 @@ async def test_failures_outside_the_sample_of_a_live_graph_are_followed(
     assert failures is None or f"back -> cache:1: {failures}, first used 12:00" in steps.evidence
 
 
-@pytest.mark.parametrize(
-    ("earlier", "is_blamed"),
-    [
-        ({"edges": []}, True),
-        ({"edges": [], "omitted_edges": 3}, False),
-        ({"status": "unavailable", "reason": "outside_coverage"}, False),
-    ],
-)
-async def test_a_call_counts_as_new_only_when_the_earlier_graph_is_complete(
-    earlier: dict[str, Any], is_blamed: bool
-) -> None:
-    now = {"caller": "front", "callee": "back", "target": "back:80", "calls": 9, "caller_p95_ms": 900}
+NEW = {"caller": "front", "callee": "back", "target": "back:80", "calls": 90, "caller_p95_ms": 900}
+OTHER = NEW | {"callee": "side", "target": "side:80", "caller_p95_ms": 9}
+SLOW_CALLS: list[tuple[str, dict[str, Any], dict[str, Any], bool]] = [
+    ("new address", {"edges": [OTHER]}, {}, True),
+    ("few calls", {"edges": [OTHER]}, {"calls": 19}, False),
+    ("no earlier traffic", {"edges": []}, {}, False),
+    ("only others had traffic", {"edges": [OTHER | {"caller": "side"}]}, {}, False),
+    ("earlier graph is a sample", {"edges": [OTHER], "truncated": True}, {}, False),
+    ("earlier graph is unknown", {"status": "unavailable", "reason": "outside_coverage"}, {}, False),
+    ("always slow", {"edges": [NEW]}, {}, False),
+]
 
+
+@pytest.mark.parametrize(
+    ("earlier", "changed", "is_blamed"),
+    [case[1:] for case in SLOW_CALLS],
+    ids=[case[0] for case in SLOW_CALLS],
+)
+async def test_a_slow_call_is_blamed_only_with_enough_calls_and_a_comparable_past(
+    earlier: dict[str, Any], changed: dict[str, Any], is_blamed: bool
+) -> None:
     async def ask(tool: ToolName, arguments: dict[str, Any]) -> str:
         is_later = arguments["end"] == iso(at(ONSET_S + 60))
-        return json.dumps({"edges": [now]} if is_later else earlier)
+        return json.dumps({"edges": [NEW | changed]} if is_later else earlier)
 
     focus = Focus(Rise(at(ONSET_S), 0, 900), at(ONSET_S + 60))
-    found = await _confirm_slow_call(Walk(ask), CostlyStep("front", 900, "back:80"), focus)
+    steps = Walk(ask)
+    found = await _confirm_slow_call(steps, CostlyStep("front", 900, "back:80"), focus)
     assert found == ("back" if is_blamed else None)
+    assert steps.component == ("front -> back:80" if is_blamed else None)
+
+
+async def test_one_slow_request_to_a_rare_address_is_not_blamed(tmp_path: Path) -> None:
+    busy = [to_orders(call("3", 60 + 4 * n, 10, error=False), 200 + n) for n in range(150)]
+    stray = call("1", ONSET_S + 5, 900, error=False)
+    steps, evidence = await walk_through(latency_scenario(*busy, stray), "GatewayHighLatency", tmp_path)
+    assert steps.component is None
+    assert "too little is known" in evidence
