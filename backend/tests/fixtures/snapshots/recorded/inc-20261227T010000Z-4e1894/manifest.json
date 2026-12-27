@@ -1,0 +1,50 @@
+{
+  "incident_id": "inc-20261227T010000Z-4e1894",
+  "started_at": "2026-12-27T01:36:50.040000Z",
+  "window": {
+    "start": "2026-12-27T01:21:50.040000Z",
+    "end": "2026-12-27T01:41:54.034023Z"
+  },
+  "window_truncated": true,
+  "origin": "shoplite",
+  "services": [
+    "gateway",
+    "orders",
+    "payments",
+    "inventory",
+    "shoplite-postgres",
+    "shoplite-redis"
+  ],
+  "exported_at": "2026-12-27T01:41:54.034023Z",
+  "exporter_commit": "a0d315b1acf19c8483e53c5a98f256fa24178e76",
+  "schema_version": 1,
+  "sources": {
+    "metrics": "ok",
+    "logs": "ok",
+    "spans": "ok",
+    "alerts": "ok",
+    "deploys": "ok"
+  },
+  "files": {
+    "metrics.parquet": {
+      "rows": 1701,
+      "sha256": "0161de3376f366a97b5d0fafbe989291d3e566c8ecde98174aa8c43d8bcf92c5"
+    },
+    "logs.parquet": {
+      "rows": 13132,
+      "sha256": "8952cd88eab9bd5d71ea4ce1e436e68ad6481de4b9131a380a0ff6c56ad0c8ca"
+    },
+    "spans.parquet": {
+      "rows": 56585,
+      "sha256": "ed070da618cad0b9d85cd09bccbf1133537bfd4d0ba735310fc164273cb4b260"
+    },
+    "alerts.json": {
+      "rows": 1,
+      "sha256": "c8b9cf3ef42b084e2eb3bb46b22088ff937044197dbe6bfc6a97ff86e639d96d"
+    },
+    "deploys.json": {
+      "rows": 2,
+      "sha256": "7a2ed072eed2542757ba76c9fddc62ef1c0c7267c3d5b44f6f0eb3de668c741c"
+    }
+  }
+}

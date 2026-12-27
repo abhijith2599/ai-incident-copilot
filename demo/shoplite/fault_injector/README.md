@@ -74,6 +74,10 @@ and services name the guilty event in 24-28 % of the cases, and chance is 25 %. 
 usually takes (86-127 s) reach 36-67 %: that is real evidence, and it is no use against slowness, where it always names a
 harmless event.
 
+A guesser that is trained on labelled cases combines such rules and does better than each of them. **Every published
+evaluation (P6) must report a learned pattern guesser as a baseline** next to the agent: only the part above it shows that
+the agent reads the evidence.
+
 **Limits.** The gateway is never at fault, only next to it. After a bad deploy, the broken service gets no harmless
 release: it would contain the defect too.
 

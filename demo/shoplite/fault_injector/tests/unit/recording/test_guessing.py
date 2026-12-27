@@ -5,7 +5,8 @@ names the event that is the fault. Nothing after the alert can be its cause, so 
 earlier events, here 25 %. The alert follows the fault by 86 to 127 s, as measured.
 
 Over 1,500 seeds, rules about patterns win 24 to 28 % of the bad deploys and bad Redis URLs. Rules that know
-the usual delay of the alert win 36 to 67 %.
+the usual delay of the alert win 36 to 67 %. A guesser that learns from labelled cases does better
+than any single rule, so evaluations (P6) must report one next to the agent, as a baseline.
 """
 
 import random

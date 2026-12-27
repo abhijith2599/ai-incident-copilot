@@ -71,6 +71,13 @@ def test_does_not_start_while_the_shop_is_not_quiet(studio: Studio, problem: str
     assert studio.now - NOW <= timedelta(minutes=91)
 
 
+def test_a_changing_number_does_not_fill_the_log(studio: Studio, monkeypatch: pytest.MonkeyPatch) -> None:
+    slower = iter(range(200, 1000))
+    monkeypatch.setattr(studio.telemetry, "checkout_p95_ms", lambda _start, _end: next(slower))
+    assert not studio.recorder.record(LATENCY, attempts=1)
+    assert len([report for report in studio.reports if "waiting" in report]) == 1
+
+
 def test_refuses_local_changes(studio: Studio) -> None:
     studio.exporter.dirty = "the checkout has local changes"
     with pytest.raises(RefusedError):

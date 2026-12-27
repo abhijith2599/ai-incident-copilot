@@ -18,10 +18,13 @@ from copilot.engine.telemetry.snapshot.format import (
     sha256_of,
 )
 from scripts.check_recording import main
+from scripts.check_snapshot_leakage import RECORDED_DIR
+from scripts.check_snapshot_leakage import main as check_leakage
 
 ALERT = datetime(2026, 12, 26, 18, 0, tzinfo=UTC)
 START, END, FAULT = ALERT - timedelta(minutes=15), ALERT + timedelta(minutes=5), ALERT - timedelta(minutes=2)
 INCIDENT = "inc-20261226T180000Z-0a1b2c"
+REPO_ROOT = Path(__file__).resolve().parents[4]
 SHA_BEFORE, SHA_AFTER = "a" * 40, "b" * 40
 Change = Callable[[dict[str, Any]], object]
 
@@ -137,3 +140,11 @@ def test_every_gate_reports_its_problem(
     change(recording)
     assert _check(tmp_path, recording, "redis-old", 'payment["total"]') == 1
     assert expected in capsys.readouterr().out
+
+
+def test_the_committed_recording_passes_and_never_counts_in_scores() -> None:
+    (snapshot,) = RECORDED_DIR.glob("inc-*")
+    truth = REPO_ROOT / "evals" / "ground_truth" / f"{snapshot.name}.json"
+    assert main(["--ground-truth", str(truth), "--symptom", "error_rate", str(snapshot)]) == 0
+    assert check_leakage(["--ground-truth", str(truth), str(snapshot)]) == 0
+    assert json.loads(truth.read_text(encoding="utf-8"))["counts_in_scores"] is False

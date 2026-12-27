@@ -1,5 +1,6 @@
 """One recording from the quiet period to the checked snapshot."""
 
+import re
 import shutil
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -25,6 +26,7 @@ from fault_injector.recording.telemetry import Telemetry
 
 QUIET_TIMEOUT: Final = timedelta(minutes=90)
 QUIET_POLL_S: Final = 30.0
+NUMBER: Final = re.compile(r"\d+")
 ALERT_TIMEOUT: Final = timedelta(minutes=8)
 ALERT_POLL_S: Final = 5.0
 RECOVER_ATTEMPTS: Final = 5
@@ -174,9 +176,11 @@ class Recorder:
         while problems := self.quiet.problems():
             if self.ctx.now() > deadline:
                 raise InjectorError(f"the shop did not become quiet: {', '.join(problems)}")
-            if (text := ", ".join(problems)) != last:
+            text = ", ".join(problems)
+            # Numbers move all the time and would fill the log.
+            if (kind := NUMBER.sub("", text)) != last:
                 self.report(f"{case.name}: waiting: {text}")
-                last = text
+                last = kind
             self.host.sleep(QUIET_POLL_S)
 
     def _require_calm(self, begin: datetime) -> None:
