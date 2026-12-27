@@ -33,6 +33,13 @@ untrusted: whoever can send a request to the shop can put text into its logs.
 | Browser on the same machine | Host and Origin are checked; the port listens on 127.0.0.1 only |
 | Break-out from the process | Container without root, capabilities, write access, provider keys or answers |
 
+## How it was tested
+Before the server was merged, an independent reviewer attacked the built container over HTTP with a real database:
+forged tokens, contradicting headers, old protocol versions, injections, floods, cancelled calls and a stopped database.
+No call ran without an audit row, and no secret or forbidden tool leaked. The attacks did find two ways to take the
+server down without a token, silent connections and requests sent without waiting for answers. Both are fixed, were
+attacked again and have tests.
+
 ## Known limits
 - **Prompt injection is reduced, not solved.** The marker helps only if the model respects it. Tools that change
   something will need a person's approval, whatever the model says.

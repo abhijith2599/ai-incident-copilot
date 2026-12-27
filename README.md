@@ -44,14 +44,23 @@ enough evidence, and it is a baseline for the agent. On the three practice recor
 | High error rate | `inventory` restarted without a deploy, and all 636 calls to `redis-upstream:16380` are refused | 6 |
 | High latency | `payments` waits 889 ms (p95) longer than `inventory` works, against 3 ms before; other calls are unchanged | 10 |
 
-The walk was improved on these recordings, so they never count as evaluation results.
+The walk was improved on these recordings, so they never count as evaluation results. Two language models that got only
+the alert and the tools also found the faulty part in all six runs and explained the cause in five:
+[blind diagnosis](docs/benchmarks/blind-diagnosis.md).
+
+### Any MCP client, with limits
+Claude Code with an `external` token on live data: one call is answered, one is refused, and both are in the audit log
+(a real session, question shortened).
+
+![Claude Code asks for latency and gets it, then is refused a service it may not see](docs/images/mcp-client.gif)
 
 ## Setup
 See the [Windows setup guide](docs/setup-windows.md).
 
 ## Numbers
 Evaluation results will come from runs with a manifest; there are none yet. Measurements so far:
-[fault to snapshot](docs/benchmarks/fault-to-snapshot.md), [demo shop baseline](docs/benchmarks/shoplite-baseline.md),
+[fault to snapshot](docs/benchmarks/fault-to-snapshot.md), [blind diagnosis](docs/benchmarks/blind-diagnosis.md),
+[demo shop baseline](docs/benchmarks/shoplite-baseline.md),
 [memory](docs/benchmarks/ram.md).
 
 ## More
