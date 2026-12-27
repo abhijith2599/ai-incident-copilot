@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "incident_id": "inc-20261227T010000Z-4e1894",
+  "fault_id": "bad_deploy",
+  "variation": 1,
+  "root_cause_service": "payments",
+  "root_cause": "The latest release of payments is broken: round_amount has no case for a fraction below half a cent.",
+  "symptom_service": "gateway",
+  "expected_action": {
+    "type": "rollback_service",
+    "service": "payments",
+    "sha": "e42e66679b956563e006201502a21d911ce1de95"
+  },
+  "params": {
+    "service": "payments",
+    "sha": "6a60ab9e3ee2ce0edb237bd0f6d1ba1cb7abbe08",
+    "previous_sha": "e42e66679b956563e006201502a21d911ce1de95"
+  },
+  "started_at": "2026-12-27T01:35:22.467Z",
+  "cleared_at": "2026-12-27T01:43:13.798Z",
+  "seed": 1,
+  "decoys": [
+    {
+      "kind": "restart",
+      "service": "payments",
+      "at": "2026-12-27T01:34:07.661Z",
+      "sha": null
+    },
+    {
+      "kind": "release",
+      "service": "inventory",
+      "at": "2026-12-27T01:34:36.227Z",
+      "sha": "87e6e4ecdde46b3f4acf8f9a7341186153f4540f"
+    },
+    {
+      "kind": "restart",
+      "service": "gateway",
+      "at": "2026-12-27T01:34:52.181Z",
+      "sha": null
+    }
+  ],
+  "host": {
+    "cpu_mean_percent": 46.1,
+    "cpu_rolling_max_percent": 59.6,
+    "cpu_fault_to_alert_percent": 48.0,
+    "baseline_p95_ms": 69.6
+  },
+  "counts_in_scores": false
+}

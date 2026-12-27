@@ -31,6 +31,9 @@ backend/data/
 backend/snapshots/
 # Labels of imported public datasets (the datasets themselves live in backend/data/).
 evals/ground_truth/external/
+# Answers stay private, except that of the recording CI uses, which never counts in scores.
+evals/ground_truth/inc-*.json
+!evals/ground_truth/inc-20261227T010000Z-4e1894.json
 
 # Secrets: never commit real keys. Copy .env.example to .env and fill it in.
 .env
