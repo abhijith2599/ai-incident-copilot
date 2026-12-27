@@ -26,7 +26,7 @@ untrusted: whoever can send a request to the shop can put text into its logs.
 | Reading another incident | The data source is part of the token, never an argument |
 | Seeing a hidden service | Services outside the role are removed from lists, graphs, traces and addresses |
 | Query injection | Arguments are typed; text is only ever matched literally |
-| Floods | Rate limit per subject, limits on calls in flight, on the request size and on the time per call |
+| Floods | Rate limit per subject; limits on calls in flight, request size and time per call; connections that send or read too slowly are closed |
 | Leaking secrets | Text is cleaned of invisible characters and terminal codes, then masked, then cut, in that order. Server logs carry no exception text |
 | Prompt injection through logs | Every answer is marked as untrusted data, hidden characters are removed, and code hidden in a diff is made visible |
 | Denying a call afterwards | The audit row is written before the tool runs; the database refuses to change or delete it |
@@ -39,6 +39,10 @@ untrusted: whoever can send a request to the shop can put text into its logs.
 - Free text of a visible service can mention a hidden one, so a role that must not learn about a service should not read
   the logs of its callers.
 - A token can't be revoked before it expires.
+- **The compose stack is a local demo, not a production network.** On Docker Desktop a container can reach ports that
+  are published on the host's 127.0.0.1, so the shop could still open a connection to the tool server or, with the
+  default local password, to its database. The token protects the tools; a real deployment also needs its own network,
+  its own database password and a login that can only add audit rows.
 - The rate limit lives in the process: a second instance would have its own.
 - If the database stops while a tool runs, the answer is still returned and its outcome is missing from the audit log.
 - Masking knows common key formats and passwords in addresses. A secret in another form passes.
