@@ -9,8 +9,16 @@ import pytest
 
 from copilot.engine.mcp_server.contracts import ToolName
 from copilot.engine.telemetry import Alert, LogLevel, MetricName, MetricPoint, Span
-from scripts.walk_reading import Rise
-from scripts.walk_tools import MAX_WALK_CHARS, Focus, Walk, _follow_failures, direct_caller, walk
+from scripts.walk_reading import CostlyStep, Rise, iso
+from scripts.walk_tools import (
+    MAX_WALK_CHARS,
+    Focus,
+    Walk,
+    _confirm_slow_call,
+    _follow_failures,
+    direct_caller,
+    walk,
+)
 from tests.unit.engine.telemetry.analysis.builders import http_to, traceback_text
 from tests.unit.engine.telemetry.contract.scenario import (
     DIFF,
@@ -63,6 +71,18 @@ def call(digit: str, seconds: float, ms: float, error: bool, callee_ms: float = 
     ]
 
 
+def renumbered(spans: list[Span], number: int) -> list[Span]:
+    """The same request as another trace."""
+    return [span.model_copy(update={"trace_id": f"{number:032x}"}) for span in spans]
+
+
+def requests(ms: float, seconds: float = ONSET_S + 5, count: int = 30) -> list[Span]:
+    """Many requests of `ms`, one a second."""
+    first = 1_000 + int(seconds) * 100
+    each = [renumbered(call("1", seconds + n, ms, error=False), first + n) for n in range(count)]
+    return [span for request in each for span in request]
+
+
 async def walk_through(scenario: Scenario, name: str, folder: Path) -> tuple[Walk, str]:
     steps = await walk(direct_caller(snapshot_provider(scenario, folder)), alert(name))
     return steps, "\n".join(steps.evidence)
@@ -91,13 +111,81 @@ async def test_failures_lead_to_the_code_and_its_deploy(tmp_path: Path) -> None:
 
 async def test_slowness_without_failures_leads_to_the_call(tmp_path: Path) -> None:
     scenario = Scenario(
-        spans=call("1", ONSET_S + 5, 700, error=False),
+        spans=[*requests(10, 60), *requests(700)],
         metrics={("gateway", MetricName.LATENCY_P95): rising(0.7)},
     )
     steps, evidence = await walk_through(scenario, "GatewayHighLatency", tmp_path)
     assert steps.component == "gateway -> payments-upstream:18103"
-    assert "p95 700.0 ms at the caller, 5.0 ms at payments" in evidence
+    assert "p95 between both sides 5.0 ms before, 695.0 ms after" in evidence
     assert "no deploy of payments" in evidence
+
+
+def to_orders(spans: list[Span], number: int) -> list[Span]:
+    """The same request as another trace, but `gateway` calls orders."""
+
+    def moved(span: Span) -> Span:
+        ids = {"trace_id": f"{number:032x}", "service": span.service.replace("payments", "orders")}
+        attributes = span.attributes | (http_to("orders-upstream:18102") if span.attributes else {})
+        return span.model_copy(update=ids | {"attributes": attributes})
+
+    return [moved(span) for span in spans]
+
+
+@pytest.mark.parametrize("outliers", [1, 6])
+async def test_a_stray_slow_request_does_not_hide_the_slow_call(outliers: int, tmp_path: Path) -> None:
+    timeouts = [to_orders(call("2", ONSET_S + n, 2_000, error=True), 100 + n) for n in range(outliers)]
+    normal = [to_orders(call("3", ONSET_S + n / 2, 10, error=False), 200 + n) for n in range(200)]
+    slow = [*requests(10, 60), *requests(700)]
+    scenario = Scenario(
+        spans=[*slow, *(span for spans in [*timeouts, *normal] for span in spans)],
+        metrics={("gateway", MetricName.LATENCY_P95): rising(0.7)},
+    )
+    steps, evidence = await walk_through(scenario, "GatewayHighLatency", tmp_path)
+    assert steps.component == "gateway -> payments-upstream:18103"
+    assert "gateway -> orders-upstream:18102: ruled out" in evidence
+    shown = [name for name, _ in steps.calls]
+    assert len(shown) == len(set(shown)), "asked twice"
+    assert sum(name.startswith("get_trace") for name in shown) == 2, "one trace for each slow call"
+
+
+def latency_scenario(*requests: list[Span], high: float = 0.7, low: float = 0) -> Scenario:
+    spans = [span for request in requests for span in request]
+    return Scenario(spans=spans, metrics={("gateway", MetricName.LATENCY_P95): rising(high, low)})
+
+
+async def test_a_stray_pause_in_the_alerted_service_does_not_hide_the_slow_call(tmp_path: Path) -> None:
+    timeout = to_orders(call("2", ONSET_S + 1, 2_000, error=True), 100)
+    normal = [to_orders(call("3", ONSET_S + n / 2, 10, error=False), 200 + n) for n in range(200)]
+    pause = [
+        span.model_copy(update={"duration_ms": 1_500}) for span in call("4", ONSET_S + 3, 9, error=False)[:1]
+    ]
+    slow = [*requests(10, 60), *requests(700)]
+    steps, _ = await walk_through(
+        latency_scenario(timeout, *normal, pause, slow), "GatewayHighLatency", tmp_path
+    )
+    assert steps.component == "gateway -> payments-upstream:18103"
+
+
+async def test_a_pause_in_the_alerted_service_alone_proves_nothing(tmp_path: Path) -> None:
+    pause = call("4", ONSET_S + 3, 9, error=False)[:1]
+    pause = [span.model_copy(update={"duration_ms": 1_500}) for span in pause]
+    steps, evidence = await walk_through(latency_scenario(pause), "GatewayHighLatency", tmp_path)
+    assert steps.component is None
+    assert "only the alert itself says" in evidence
+
+
+@pytest.mark.parametrize(
+    ("before_ms", "component"), [(700, None), (20, "gateway -> payments-upstream:18103")]
+)
+async def test_a_call_that_was_always_slow_is_not_blamed(
+    before_ms: float, component: str | None, tmp_path: Path
+) -> None:
+    earlier = [renumbered(call("5", 60 + 10 * n, before_ms, error=False), 300 + n) for n in range(40)]
+    later = [renumbered(call("6", ONSET_S + 5 + n, 760, error=False), 400 + n) for n in range(40)]
+    scenario = latency_scenario(*earlier, *later, high=1.5, low=0.7)
+    steps, evidence = await walk_through(scenario, "GatewayHighLatency", tmp_path)
+    assert steps.component == component
+    assert ("ruled out" in evidence) == (component is None)
 
 
 async def test_no_evidence_gives_no_component(tmp_path: Path) -> None:
@@ -162,3 +250,43 @@ async def test_failures_outside_the_sample_of_a_live_graph_are_followed(
     found = await _follow_failures(steps, "front", Focus(Rise(at(0), 0, 1), at(60)))
     assert found == steps.component == (failures and "back")
     assert failures is None or f"back -> cache:1: {failures}, first used 12:00" in steps.evidence
+
+
+NEW = {"caller": "front", "callee": "back", "target": "back:80", "calls": 90, "caller_p95_ms": 900}
+OTHER = NEW | {"callee": "side", "target": "side:80", "caller_p95_ms": 9}
+SLOW_CALLS: list[tuple[str, dict[str, Any], dict[str, Any], bool]] = [
+    ("new address", {"edges": [OTHER]}, {}, True),
+    ("few calls", {"edges": [OTHER]}, {"calls": 19}, False),
+    ("no earlier traffic", {"edges": []}, {}, False),
+    ("only others had traffic", {"edges": [OTHER | {"caller": "side"}]}, {}, False),
+    ("earlier graph is a sample", {"edges": [OTHER], "truncated": True}, {}, False),
+    ("earlier graph is unknown", {"status": "unavailable", "reason": "outside_coverage"}, {}, False),
+    ("always slow", {"edges": [NEW]}, {}, False),
+]
+
+
+@pytest.mark.parametrize(
+    ("earlier", "changed", "is_blamed"),
+    [case[1:] for case in SLOW_CALLS],
+    ids=[case[0] for case in SLOW_CALLS],
+)
+async def test_a_slow_call_is_blamed_only_with_enough_calls_and_a_comparable_past(
+    earlier: dict[str, Any], changed: dict[str, Any], is_blamed: bool
+) -> None:
+    async def ask(tool: ToolName, arguments: dict[str, Any]) -> str:
+        is_later = arguments["end"] == iso(at(ONSET_S + 60))
+        return json.dumps({"edges": [NEW | changed]} if is_later else earlier)
+
+    focus = Focus(Rise(at(ONSET_S), 0, 900), at(ONSET_S + 60))
+    steps = Walk(ask)
+    found = await _confirm_slow_call(steps, CostlyStep("front", 900, "back:80"), focus)
+    assert found == ("back" if is_blamed else None)
+    assert steps.component == ("front -> back:80" if is_blamed else None)
+
+
+async def test_one_slow_request_to_a_rare_address_is_not_blamed(tmp_path: Path) -> None:
+    busy = [to_orders(call("3", 60 + 4 * n, 10, error=False), 200 + n) for n in range(150)]
+    stray = call("1", ONSET_S + 5, 900, error=False)
+    steps, evidence = await walk_through(latency_scenario(*busy, stray), "GatewayHighLatency", tmp_path)
+    assert steps.component is None
+    assert "too little is known" in evidence

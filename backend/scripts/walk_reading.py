@@ -73,6 +73,24 @@ def edge_to(edges: Iterable[Json], caller: str, address: str) -> Json | None:
     return next((edge for edge in hits if edge.get("target", "").startswith(address)), None)
 
 
+def time_between(edge: Json) -> float:
+    """The p95 at the caller that the called service does not account for."""
+    return round(float(edge.get("caller_p95_ms", 0) - edge.get("callee_p95_ms", 0)), 1)
+
+
+def earlier_time_between(graph: Json, caller: str, address: str) -> float | None:
+    """`time_between` in an earlier graph: 0 for a call that is new since, None when that can't be told.
+
+    Missing is not new: the graph may be a sample, or the caller may have had no traffic at all.
+    """
+    edges = graph.get("edges", [])
+    edge = edge_to(edges, caller, address)
+    if edge is not None:
+        return time_between(edge)
+    was_busy = any(other["caller"] == caller for other in edges)
+    return 0 if was_busy and not graph.get("truncated") else None
+
+
 def iso(moment: datetime) -> str:
     """A time as a tool argument."""
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")

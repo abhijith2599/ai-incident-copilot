@@ -27,14 +27,18 @@ from scripts.walk_reading import (
     Json,
     Rise,
     costliest_step,
+    earlier_time_between,
     edge_to,
     failed_calls,
     find_rise,
     iso,
+    time_between,
 )
 
 MAX_WALK_CHARS: Final = 24_000
 MAX_HOPS: Final = 6
+MIN_CALLS: Final = 20  # below that, one stray request is the p95
+MAX_SLOW_STEPS: Final = 3  # different ones to look into
 BEFORE: Final = timedelta(minutes=10)
 AFTER: Final = timedelta(minutes=3)
 DEPLOY_LOOKBACK: Final = timedelta(minutes=15)
@@ -52,6 +56,7 @@ class Walk:
     calls: list[tuple[str, int]] = field(default_factory=list)
     evidence: list[str] = field(default_factory=list)
     component: str | None = None
+    _answers: dict[str, Json] = field(default_factory=dict)
 
     @property
     def chars(self) -> int:
@@ -59,12 +64,13 @@ class Walk:
         return sum(size for _, size in self.calls)
 
     async def ask(self, tool: ToolName, **arguments: Any) -> Json:
-        """Call a tool and note the size of its answer."""
-        text = await self.call(tool, arguments)
-        shown = " ".join(f"{name}={value}" for name, value in arguments.items())
-        self.calls.append((f"{tool.value} {shown}", len(text)))
-        answer: Json = json.loads(text)
-        return answer
+        """Call a tool and note the size of its answer. The same question is asked only once."""
+        shown = f"{tool.value} " + " ".join(f"{name}={value}" for name, value in arguments.items())
+        if shown not in self._answers:
+            text = await self.call(tool, arguments)
+            self.calls.append((shown, len(text)))
+            self._answers[shown] = json.loads(text)
+        return self._answers[shown]
 
 
 @dataclass(frozen=True)
@@ -77,6 +83,10 @@ class Focus:
     def since(self, before: timedelta) -> Json:
         """A window, as tool arguments, that starts `before` the onset."""
         return {"start": iso(self.rise.onset - before), "end": iso(self.end)}
+
+    def before(self) -> Json:
+        """The time before the problem, without the minutes in which the metric may lag behind."""
+        return {"start": iso(self.rise.onset - BEFORE), "end": iso(self.rise.onset - MARGIN)}
 
 
 async def walk(call: ToolCaller, alert: Alert) -> Walk:
@@ -157,42 +167,72 @@ def _note_failing_addresses(steps: Walk, service: str, edges: Iterable[Json]) ->
 
 
 async def _follow_time(steps: Walk, service: str, focus: Focus, alert: Alert) -> str | None:
-    """Without failures, find the step that takes the time and check that it is not only that one request."""
+    """Without failures, find what takes the time.
+
+    The slowest requests may be stray ones. So a call counts only when it became slower for all requests, and
+    time in a service's own code counts only when no call does.
+    """
     answer = await steps.ask(ToolName.SLOW_TRACES, service=service, **focus.since(MARGIN))
-    if not answer.get("traces"):
+    looked_at: list[tuple[str, str | None]] = []
+    for slow in answer.get("traces", []):
+        gap = slow.get("widest_gap") or {}
+        if (gap.get("caller"), gap.get("target")) in looked_at:
+            continue
+        step = await _costly_step(steps, slow, focus)
+        if step is None or (step.service, step.target) in looked_at:
+            continue
+        looked_at.append((step.service, step.target))
+        if step.target is not None and (callee := await _confirm_slow_call(steps, step, focus)):
+            return callee
+        if len(looked_at) == MAX_SLOW_STEPS:
+            break
+    own = next((name for name, target in looked_at if target is None), None)
+    return None if own is None else await _confirm_own_time(steps, own, service, alert)
+
+
+async def _costly_step(steps: Walk, slow: Json, focus: Focus) -> CostlyStep | None:
+    trace = await steps.ask(ToolName.GET_TRACE, trace_id=slow["trace_id"])
+    if "spans" not in trace:
+        steps.evidence.append(f"trace {slow['trace_id']} is unknown: {trace['reason']}")
         return None
-    slowest = answer["traces"][0]
-    trace = await steps.ask(ToolName.GET_TRACE, trace_id=slowest["trace_id"])
-    step = costliest_step(trace.get("spans", []))
-    added_ms = slowest["duration_ms"] - focus.rise.before
+    step = costliest_step(trace["spans"])
+    added_ms = max(slow["duration_ms"] - focus.rise.before, focus.rise.size)
     if step is None or step.own_ms < added_ms * EXPLAINING_SHARE:
-        steps.evidence.append("no single step explains the slowest trace")
+        steps.evidence.append(f"no single step explains the slow trace {slow['trace_id']}")
         return None
-    if step.target is not None:
-        return await _confirm_slow_call(steps, step, focus)
-    steps.evidence.append(f"slowest trace: {step.service} spends {step.own_ms} ms in its own code")
-    if await _confirm_rise(steps, ToolName.LATENCY_P95, step.service, alert) is None:
+    did = "spends {} ms in its own code" if step.target is None else f"loses {{}} ms calling {step.target}"
+    steps.evidence.append(f"slow trace: {step.service} {did.format(step.own_ms)}")
+    return step
+
+
+async def _confirm_own_time(steps: Walk, service: str, alerted: str, alert: Alert) -> str | None:
+    if service == alerted:
+        steps.evidence.append(f"only the alert itself says that {service} is slow in general")
         return None
-    steps.component = step.service
-    return step.service
+    if await _confirm_rise(steps, ToolName.LATENCY_P95, service, alert) is None:
+        return None
+    steps.component = service
+    return service
 
 
 async def _confirm_slow_call(steps: Walk, step: CostlyStep, focus: Focus) -> str | None:
-    """A slow call counts when the time between both sides explains most of the rise for all requests."""
-    target = step.target or ""
-    steps.evidence.append(f"slowest trace: {step.service} loses {step.own_ms} ms calling {target}")
+    """A slow call counts when the time between its two sides grew by most of the rise, for all requests."""
+    name = f"{step.service} -> {step.target}"
     graph = await steps.ask(ToolName.SERVICE_GRAPH, **focus.since(MARGIN))
-    edge = edge_to(graph.get("edges", []), step.service, target)
-    if edge is None:
+    earlier = await steps.ask(ToolName.SERVICE_GRAPH, **focus.before())
+    edge = edge_to(graph.get("edges", []), step.service, step.target or "")
+    then = earlier_time_between(earlier, step.service, step.target or "")
+    if edge is None or then is None or edge["calls"] < MIN_CALLS:
+        steps.evidence.append(f"{name}: too little is known about its calls to blame it")
         return None
-    caller_ms, callee_ms = edge.get("caller_p95_ms", 0), edge.get("callee_p95_ms", 0)
+    now = time_between(edge)
     steps.evidence.append(
-        f"all {edge['calls']} calls on it: p95 {caller_ms} ms at the caller, "
-        f"{callee_ms} ms at {edge.get('callee', 'the other side')}, {edge['errors']} errors"
+        f"{name}: p95 between both sides {then} ms before, {now} ms after, {edge['calls']} calls"
     )
-    if caller_ms - callee_ms < focus.rise.size * EXPLAINING_SHARE:
+    if now - then < focus.rise.size * EXPLAINING_SHARE:
+        steps.evidence.append(f"{name}: ruled out, that does not explain the rise")
         return None
-    steps.component = f"{step.service} -> {target}"
+    steps.component = name
     callee: str = edge.get("callee", step.service)
     return callee
 
