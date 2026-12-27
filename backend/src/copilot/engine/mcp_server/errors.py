@@ -14,3 +14,9 @@ class PolicyFileError(AppError):
     """The policy file cannot be read or contains a mistake."""
 
     message = SetupMessages.POLICY_FILE
+
+
+class AuditUnreachableError(AppError):
+    """The audit table cannot be read at start, so no call could be recorded."""
+
+    message = SetupMessages.AUDIT_UNREACHABLE

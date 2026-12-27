@@ -24,6 +24,9 @@ GUARDED_LOGGERS: Final = (
 )
 
 
+# The HTTP server logs what escapes the application. A failed start or stop arrives as traceback text.
+SERVER_LOGGER: Final = "uvicorn.error"
+_TRACEBACK: Final = "Traceback (most recent call last)"
 _MAX_CAUSES: Final = 10  # causes can form a circle
 
 
@@ -31,6 +34,11 @@ def guard_sdk_logs() -> None:
     """Replace tracebacks in SDK logs by the error type and place. Safe to call repeatedly."""
     for name in GUARDED_LOGGERS:
         logging.getLogger(name).addFilter(_drop_exception_text)
+
+
+def guard_server_logs() -> None:
+    """Keep exception text out of the HTTP server's logs. Safe to call repeatedly."""
+    logging.getLogger(SERVER_LOGGER).addFilter(_scrub_server_record)
 
 
 def describe(error: BaseException) -> str:
@@ -45,11 +53,22 @@ def describe(error: BaseException) -> str:
 def _drop_exception_text(record: logging.LogRecord) -> bool:
     if record.levelno < logging.WARNING:
         return False  # these quote request bodies and the text of tool errors
+    _replace_exception_text(record)
+    return True
+
+
+def _scrub_server_record(record: logging.LogRecord) -> bool:
+    if _TRACEBACK in record.getMessage():
+        record.msg, record.args = "the application failed to start or stop", None
+    _replace_exception_text(record)
+    return True
+
+
+def _replace_exception_text(record: logging.LogRecord) -> None:
     if isinstance(record.exc_info, tuple) and record.exc_info[1] is not None:
         record.msg = f"{record.getMessage()} ({describe(record.exc_info[1])})"
         record.args = None
         record.exc_info = record.exc_text = None
-    return True
 
 
 def _innermost(trace: TracebackType | None) -> str:

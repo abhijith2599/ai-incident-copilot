@@ -96,6 +96,8 @@ class Settings(BaseSettings):
     # In a linked worktree this is the main checkout's copy, where the stack writes it.
     deploy_repo: Path = Field(default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / DEPLOY_REPO_DIR)
 
+    # Compose sets 0.0.0.0; the port is fixed, because the server accepts only the hosts it was built for.
+    mcp_host: str = "127.0.0.1"
     mcp_policy_file: Path = BACKEND_ROOT / "config" / "mcp" / "policy.yaml"
     # The server reads the public key; only scripts/mint_token.py reads the private one.
     mcp_public_key_file: Path = Field(

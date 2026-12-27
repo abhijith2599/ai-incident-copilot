@@ -1,13 +1,16 @@
-"""Fail when a compose file exposes eval answers or fault state to a container.
+"""Fail when a compose file exposes eval answers, fault state or signing keys to a container.
 
 Usage: python scripts/check_no_ground_truth_mounts.py [COMPOSE_FILE ...]
 With no arguments it checks every infra/compose*.y*ml at the repo root. Exit code 1 on findings.
 
 A bind source is rejected when it is, contains or lies inside `evals/` or `backend/data/`, so a mounted
 parent directory is caught too. The fault injector's runtime state is closed to every service but the ones it
-acts on. Constructs that pull configuration from elsewhere are findings, because they cannot be checked.
+acts on. Of the signing keys only the public key file may be mounted. The tool server and its migration must
+also get no `env_file` and no variable that names a key, so provider keys and the private key stay out.
+Constructs that pull configuration from elsewhere are findings, because they cannot be checked.
 """
 
+import re
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -22,12 +25,23 @@ from copilot.core.compose_files import (
     load_compose,
     resolve_source,
 )
-from copilot.core.paths import ANSWER_DIRS, FAULT_STATE_DIR, is_same_branch, protected_paths
+from copilot.core.paths import (
+    ANSWER_DIRS,
+    FAULT_STATE_DIR,
+    MCP_KEY_DIR,
+    is_same_branch,
+    path_parts,
+    protected_paths,
+)
 
 FORBIDDEN = "ground_truth"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # Only the services the fault injector acts on may see its state; every other service is closed to it.
 FAULT_STATE_SERVICES = frozenset({"gateway", "orders", "payments", "inventory", "toxiproxy"})
+
+PUBLIC_KEY_FILE = f"{MCP_KEY_DIR}/public.pem"
+SEALED_SERVICES = frozenset({"mcp", "migrate"})
+_KEY_NAME = re.compile(r"API_KEY|PRIVATE_KEY|SECRET_KEY", re.IGNORECASE)
 
 # Compose documents are untyped YAML, hence `Any` for their nodes.
 
@@ -63,6 +77,9 @@ def exposes_protected_path(
     if resolved is None:
         return "cannot be verified"
     protected = [*ANSWER_DIRS, *([] if may_read_fault_state else [FAULT_STATE_DIR])]
+    public_keys = [path_parts(path) for _, path in protected_paths(repo_root, PUBLIC_KEY_FILE)]
+    if path_parts(resolved) not in public_keys:
+        protected.append(MCP_KEY_DIR)
     for relative, path in protected_paths(repo_root, *protected):
         if is_same_branch(resolved, path):
             return f"exposes {relative}"
@@ -100,12 +117,26 @@ def shared_sources(document: dict[str, Any]) -> Iterator[tuple[str, str]]:
                 yield f"{section} {name}", interpolate(str(entry["file"]))
 
 
+def key_variables(service: dict[str, Any]) -> Iterator[str]:
+    """Yield every way a service could be handed a key through its environment."""
+    if service.get("env_file"):
+        yield "env_file"
+    environment = service.get("environment") or {}
+    if isinstance(environment, dict):
+        environment = [f"{name}={value}" for name, value in environment.items()]
+    for entry in map(str, environment):
+        if _KEY_NAME.search(entry):
+            yield f"environment {entry.partition('=')[0]}"
+
+
 def _service_findings(document: dict[str, Any], compose_dir: Path, repo_root: Path) -> Iterator[str]:
     for name, service in (document.get("services") or {}).items():
         service = service or {}
         allowed = name in FAULT_STATE_SERVICES
         if "volumes_from" in service:
             yield f"{name}:volumes_from ({NOT_VERIFIABLE})"
+        if name in SEALED_SERVICES:
+            yield from (f"{name}:{way} (may carry a key)" for way in key_variables(service))
         for text, source in host_paths(service):
             reason = source and exposes_protected_path(
                 source, compose_dir, repo_root, may_read_fault_state=allowed
