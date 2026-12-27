@@ -87,6 +87,11 @@ def test_redact_masks_provider_keys_inside_text(secret: str) -> None:
     assert redact({"error": f"bad key {secret} sent"}) == {"error": f"bad key {REDACTED} sent"}
 
 
+@pytest.mark.parametrize("glue", ["my_", "KEY-", "x"])
+def test_redact_masks_a_key_with_a_word_glued_to_it(glue: str) -> None:
+    assert redact({"error": f"{glue}{FAKE_GEMINI_KEY}"}) == {"error": f"{glue}{REDACTED}"}
+
+
 def test_redact_masks_dsn_password_and_bearer_tokens() -> None:
     event = {
         "dsn": "postgresql://copilot:hunter2@db:5432/copilot",
@@ -100,7 +105,12 @@ def test_redact_masks_dsn_password_and_bearer_tokens() -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["disk-pressure-on-node-worker-01", "task-reconcile-orders-nightly-batch", "risk-score-recalc-job"],
+    [
+        "disk-pressure-on-node-worker-01",
+        "task-reconcile-orders-nightly-batch",
+        "risk-score-recalc-job",
+        "FAQ.how-to-restart-the-orders-service",
+    ],
 )
 def test_redact_keeps_incident_names_that_look_like_keys(text: str) -> None:
     assert redact({"alert_name": text}) == {"alert_name": text}
@@ -215,3 +225,8 @@ def test_database_error_detail_is_cut_from_tracebacks(
     assert trace.count("DETAIL: [REDACTED]") == 2
     assert "The above exception was the direct cause" in trace
     assert "[SQL: INSERT INTO t]" in trace
+
+
+@pytest.mark.parametrize("glue", ["my_", "KEY-", "x"])
+def test_redact_masks_a_login_token_with_a_word_glued_to_it(glue: str) -> None:
+    assert redact({"error": f"{glue}{FAKE_JWT} refused"}) == {"error": f"{glue}{REDACTED} refused"}

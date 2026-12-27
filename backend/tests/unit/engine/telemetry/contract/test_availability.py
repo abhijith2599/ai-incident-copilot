@@ -21,6 +21,7 @@ Ask = Callable[[TelemetryProvider, str, TimeWindow], Awaitable[QueryResult[Any]]
 BY_SERVICE: dict[str, tuple[str, Ask]] = {
     "metric_range": ("metrics", lambda p, s, w: p.metric_range(s, MetricName.ERROR_RATE, w)),
     "search_logs": ("logs", lambda p, s, w: p.search_logs(s, w, LogQuery())),
+    "log_examples": ("logs", lambda p, s, w: p.log_examples(s, w, LogQuery())),
     "process_starts": ("logs", lambda p, s, w: p.process_starts(s, w)),
     "error_signatures": ("logs", lambda p, s, w: p.error_signatures(s, w)),
     "traces": ("spans", lambda p, s, w: p.traces(s, w, TraceQuery())),

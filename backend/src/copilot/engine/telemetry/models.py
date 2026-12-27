@@ -33,14 +33,15 @@ def _to_utc(value: datetime) -> datetime:
         raise ValueError("date out of range") from exc
 
 
-def _truncate_message(value: str) -> str:
+def cap_message(value: str) -> str:
+    """`value` cut to the cap for messages. The mark at the end tells the masking that a word may be half."""
     if len(value) <= MAX_MESSAGE_CHARS:
         return value
     return value[: MAX_MESSAGE_CHARS - len(TRUNCATION_MARK)] + TRUNCATION_MARK
 
 
 UtcDatetime = Annotated[AwareDatetime, AfterValidator(_to_utc)]
-LogMessage = Annotated[str, AfterValidator(_truncate_message)]
+LogMessage = Annotated[str, AfterValidator(cap_message)]
 Attributes = dict[str, Any]
 
 
@@ -104,8 +105,8 @@ class TimeWindow(FrozenModel):
 class LogQuery(FrozenModel):
     """Filters for `search_logs`.
 
-    `min_level` keeps that level and everything above it. `contains` is literal and also looks in the
-    exception text.
+    `min_level` keeps that level and everything above it. `contains` is literal, also looks in the
+    exception text, and never finds a masked secret.
     """
 
     min_level: LogLevel | None = None

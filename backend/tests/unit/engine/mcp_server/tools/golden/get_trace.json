@@ -1,0 +1,45 @@
+{
+  "status": "ok",
+  "untrusted": true,
+  "truncated": false,
+  "trace_id": "33333333333333333333333333333333",
+  "start": "2026-12-01T10:03:20Z",
+  "duration_ms": 200.0,
+  "span_count": 4,
+  "spans": [
+    {
+      "depth": 0,
+      "service": "gateway",
+      "op": "gateway 0",
+      "at_ms": 0.0,
+      "ms": 200.0,
+      "error": "failed"
+    },
+    {
+      "depth": 1,
+      "service": "gateway",
+      "op": "gateway 1",
+      "at_ms": 1.0,
+      "ms": 199.0,
+      "error": "failed",
+      "target": "orders-upstream:18102"
+    },
+    {
+      "depth": 2,
+      "service": "orders",
+      "op": "orders 2",
+      "at_ms": 2.0,
+      "ms": 20.0,
+      "error": "failed"
+    },
+    {
+      "depth": 3,
+      "service": "orders",
+      "op": "orders 3",
+      "at_ms": 3.0,
+      "ms": 5.0,
+      "error": "failed",
+      "target": "redis-upstream:16379"
+    }
+  ]
+}
