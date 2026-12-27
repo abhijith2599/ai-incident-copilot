@@ -25,6 +25,7 @@ class FakeCompose:
         self.live = {service: self.configured(service) for service in Service}
         self.recreated: list[Service] = []
         self.next_start = CONTAINER_START
+        self.started = dict.fromkeys(Service, CONTAINER_START - timedelta(hours=1))
         self.built: list[str] = []
         self.events: list[str] = []
         self.error: BaseException | None = None
@@ -50,7 +51,10 @@ class FakeCompose:
         self.built.append(image)
         self.events.append(f"build {service}")
 
-    def recreate(self, service: Service, changing: Collection[str]) -> Container:
+    def container(self, service: Service) -> Container:
+        return Container(settings=self.live[service], is_running=True, started_at=self.started[service])
+
+    def recreate(self, service: Service, changing: Collection[str], force: bool = False) -> Container:
         self.recreated.append(service)
         self.events.append(f"recreate {service}")
         self.live[service] = self.configured(service)
@@ -58,6 +62,7 @@ class FakeCompose:
             error, self.error = self.error, None
             raise error
         started_at, self.next_start = self.next_start, self.next_start + timedelta(seconds=1)
+        self.started[service] = started_at
         return Container(settings=self.live[service], is_running=True, started_at=started_at)
 
 

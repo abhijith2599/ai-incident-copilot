@@ -6,6 +6,7 @@ license = "Apache-2.0"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "httpx>=0.29.0",
+    "psutil>=7.2.2",
     "pydantic>=2.14.4",
 ]
 
@@ -15,6 +16,7 @@ dev = [
     "pytest>=9.2.0",
     "respx>=0.23.1",
     "ruff>=0.17.6",
+    "types-psutil>=7.2.2.20261223",
 ]
 
 [build-system]

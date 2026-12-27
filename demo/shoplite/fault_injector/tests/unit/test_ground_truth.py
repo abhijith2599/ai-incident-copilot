@@ -4,9 +4,18 @@ from pathlib import Path
 
 import pytest
 
-from fault_injector.constants import FaultId
+from fault_injector.constants import DecoyKind, FaultId, Service
 from fault_injector.errors import InjectorError
-from fault_injector.ground_truth import GroundTruth, close, read_ground_truth, write_ground_truth
+from fault_injector.ground_truth import (
+    Circumstances,
+    Decoy,
+    GroundTruth,
+    HostLoad,
+    add_circumstances,
+    close,
+    read_ground_truth,
+    write_ground_truth,
+)
 
 INCIDENT = "inc-20261225T160000Z-0a1b2c"
 STARTED = datetime(2026, 12, 25, 16, 42, 7, 123456, tzinfo=UTC)
@@ -37,6 +46,25 @@ def test_started_at_is_utc_with_z(tmp_path: Path) -> None:
     assert record["cleared_at"] is None
     assert record["schema_version"] == 1
     assert record["symptom_service"] == "gateway"
+
+
+def test_circumstances_are_added_and_old_records_still_load(tmp_path: Path) -> None:
+    path = write_ground_truth(tmp_path, _truth())
+    old = json.loads(path.read_text("utf-8"))
+    for name in ("seed", "decoys", "host", "counts_in_scores"):
+        del old[name]
+    path.write_text(json.dumps(old), "utf-8")
+    assert read_ground_truth(path).counts_in_scores
+    decoy = Decoy(kind=DecoyKind.RELEASE, service=Service.ORDERS, at=STARTED, sha="ab12")
+    host = HostLoad(
+        cpu_mean_percent=21.5, cpu_rolling_max_percent=60, cpu_fault_to_alert_percent=30, baseline_p95_ms=70
+    )
+    add_circumstances(path, Circumstances(seed=7, decoys=(decoy,), host=host, counts_in_scores=False))
+    assert not read_ground_truth(path).counts_in_scores
+    truth = read_ground_truth(path)
+    assert (truth.seed, truth.started_at) == (7, _truth().started_at.replace(microsecond=123000))
+    assert truth.host == host
+    assert [(d.kind, d.service, d.sha) for d in truth.decoys] == [("release", "orders", "ab12")]
 
 
 def test_refuses_overwrite(tmp_path: Path) -> None:

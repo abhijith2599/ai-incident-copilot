@@ -62,7 +62,7 @@ def test_the_users_git_config_has_no_influence(tmp_path: Path, monkeypatch: pyte
 
 
 def test_sync_commits_only_when_the_source_changed(repo: DeployRepo, tmp_path: Path) -> None:
-    repo.commit_file("uv.lock", "three\n", "ordinary change", AT)
+    repo.commit_files({"uv.lock": "three\n"}, "ordinary change", AT)
     repo.sync(tmp_path / "source", AT)
     assert [commit.subject for commit in repo.commits()] == ["ordinary change", "release: baseline"]
     (tmp_path / "source/src/shoplite/__init__.py").write_text('"""New."""\n', encoding="utf-8")
@@ -95,16 +95,22 @@ def test_deploys_are_per_service_newest_first(repo: DeployRepo) -> None:
     assert repo.last_deploy(Service.GATEWAY) is None
 
 
-def test_unreverted_follows_repeated_changes(repo: DeployRepo) -> None:
-    messages = frozenset({"tidy lock"})
-    first = repo.commit_file("uv.lock", "a\n", "tidy lock", AT)
-    repo.commit_file(".python-version", "b\n", "ordinary change", AT)
-    assert repo.unreverted(messages) == [first]
-    repo.revert(first, AT)
-    assert repo.unreverted(messages) == []
+def test_undo_reverses_a_commit_under_the_given_message(repo: DeployRepo) -> None:
+    first = repo.commit_files({"uv.lock": "a\n"}, "tidy lock", AT)
+    repo.commit_files({".python-version": "b\n"}, "ordinary change", AT)
+    announced: list[str] = []
+
+    def announce(sha: str) -> None:
+        assert repo.head() != sha
+        announced.append(sha)
+
+    undone_by = repo.undo(first, "tidy again", AT, announce)
+    assert announced == [undone_by] == [repo.head()]
+    assert repo.commits()[0].subject == "tidy again"
     assert (repo.path / "uv.lock").read_text("utf-8") == "one\ntwo\n"
-    second = repo.commit_file("uv.lock", "a\n", "tidy lock", AT)
-    assert repo.unreverted(messages) == [second]
+    assert (repo.path / ".python-version").read_text("utf-8") == "b\n"
+    assert first not in repo.git("log", "-1", "--format=%B")
+    assert repo.git("status", "--porcelain") == ""
 
 
 def test_shoplite_source_is_complete() -> None:

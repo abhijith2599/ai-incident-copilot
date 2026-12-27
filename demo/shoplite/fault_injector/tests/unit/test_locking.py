@@ -1,9 +1,11 @@
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
+import fault_injector
 from fault_injector.errors import BusyError
 from fault_injector.locking import exclusive_lock
 
@@ -27,8 +29,11 @@ def test_lock_can_be_taken_again_after_release(tmp_path: Path) -> None:
 
 def test_lock_ends_with_the_process_that_held_it(tmp_path: Path) -> None:
     lock = tmp_path / "lock"
-    command = [sys.executable, "-c", HOLDER, str(lock)]
-    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True) as holder:  # noqa: S603 - this interpreter
+    # On Windows a virtual environment's python.exe starts the real one, which would survive the kill.
+    python = getattr(sys, "_base_executable", sys.executable)
+    env = {**os.environ, "PYTHONPATH": str(Path(fault_injector.__file__).parents[1])}
+    command = [python, "-c", HOLDER, str(lock)]
+    with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env) as holder:  # noqa: S603 - this interpreter
         assert holder.stdout is not None
         assert holder.stdout.readline().strip() == "held"
         with pytest.raises(BusyError), exclusive_lock(lock):

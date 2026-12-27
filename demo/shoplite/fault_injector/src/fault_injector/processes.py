@@ -60,5 +60,5 @@ def run(args: Sequence[str], env: Mapping[str, str], timeout_s: float, cwd: Path
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise InjectorError(f"{name} did not finish: {type(exc).__name__}") from exc
     if process.returncode != 0:
-        raise InjectorError(f"{name} failed: {errors.strip()[-STDERR_TAIL:]}")
+        raise InjectorError(f"{name} failed: {(errors.strip() or output.strip())[-STDERR_TAIL:]}")
     return output

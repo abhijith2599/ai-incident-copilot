@@ -27,17 +27,18 @@ def repo(tmp_path: Path) -> DeployRepo:
 @pytest.mark.parametrize("variation", VARIATIONS)
 def test_every_patch_applies_to_one_service_only(repo: DeployRepo, variation: int) -> None:
     chosen = VARIATIONS[variation]
-    sha = repo.commit_patch(PATCHES / f"bad_deploy_v{variation}.patch", chosen.message, NOW)
+    sha = repo.commit_patch(PATCHES / f"bad_deploy_v{variation}.patch", "change", NOW, announce=print)
     changed = repo.git("diff", "--name-only", f"{sha}~1", sha).split()
     assert changed == [f"src/shoplite/{chosen.service}/service.py"]
     ast.parse((repo.path / changed[0]).read_text("utf-8"))
 
 
 @pytest.mark.parametrize("variation", VARIATIONS)
-def test_patch_and_message_are_neutral(variation: int) -> None:
+def test_patch_is_neutral(variation: int) -> None:
     lines = (PATCHES / f"bad_deploy_v{variation}.patch").read_text("utf-8").splitlines()
     added = [line for line in lines if line.startswith("+")]
-    assert not [text for text in (VARIATIONS[variation].message, *added) if HINTS.search(text)]
+    assert not [text for text in added if HINTS.search(text)]
+    assert all(any(marker in line for line in added) for marker in VARIATIONS[variation].markers)
 
 
 def _round_amount(service_file: Path, constants: dict[str, object]) -> Callable[[Decimal], Decimal]:
@@ -52,7 +53,7 @@ def _round_amount(service_file: Path, constants: dict[str, object]) -> Callable[
 
 @pytest.mark.parametrize(("variation", "failing"), [(1, 11), (2, 3)])
 def test_share_of_products_that_cannot_be_bought(repo: DeployRepo, variation: int, failing: int) -> None:
-    repo.commit_patch(PATCHES / f"bad_deploy_v{variation}.patch", "change", NOW)
+    repo.commit_patch(PATCHES / f"bad_deploy_v{variation}.patch", "change", NOW, announce=print)
     constants = runpy.run_path(str(repo.path / "src/shoplite/common/constants.py"))
     round_amount = _round_amount(repo.path / "src/shoplite/payments/service.py", constants)
     results = []
