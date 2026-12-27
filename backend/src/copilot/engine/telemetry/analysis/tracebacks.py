@@ -6,8 +6,8 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Final
 
-from copilot.engine.telemetry.limits import MAX_APP_FRAMES, MAX_MESSAGE_CHARS
-from copilot.engine.telemetry.models import LogRecord
+from copilot.engine.telemetry.limits import MAX_APP_FRAMES
+from copilot.engine.telemetry.models import LogRecord, cap_message
 
 EXCEPTION_ATTRIBUTE: Final = "exception"
 APP_PACKAGES: Final = frozenset({"shoplite"})  # installed next to the libraries, so the path alone can't tell
@@ -87,7 +87,7 @@ def _raised(line: str, app_frames: Sequence[str]) -> Traceback | None:
     match = _TYPE_RE.match(line)
     if match is None or line[match.end() : match.end() + 1] not in ("", ":"):
         return None
-    return Traceback(match[0], line[:MAX_MESSAGE_CHARS], tuple(app_frames[: -MAX_APP_FRAMES - 1 : -1]))
+    return Traceback(match[0], cap_message(line), tuple(app_frames[: -MAX_APP_FRAMES - 1 : -1]))
 
 
 def _app_path(file: str) -> str | None:

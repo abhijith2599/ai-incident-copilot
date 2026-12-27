@@ -2,15 +2,16 @@
 
 import json
 from collections import Counter, defaultdict
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from datetime import UTC, datetime
 from itertools import groupby
 from operator import itemgetter
 from typing import Any
 
+from copilot.engine.telemetry.analysis.search import matching
 from copilot.engine.telemetry.analysis.traces import TraceTotals, summarise
 from copilot.engine.telemetry.levels import LEVEL_ALIASES, levels_from, to_level
-from copilot.engine.telemetry.models import LogLevel, LogRecord, MetricPoint, Span, TraceSummary
+from copilot.engine.telemetry.models import LogLevel, LogQuery, LogRecord, MetricPoint, Span, TraceSummary
 
 Row = tuple[Any, ...]
 
@@ -19,6 +20,14 @@ def level_spellings(minimum: LogLevel) -> list[str]:
     """Every raw spelling in the files that normalises to `minimum` or to a more severe level."""
     levels = levels_from(minimum)
     return [*levels, *(raw for raw, canonical in LEVEL_ALIASES.items() if canonical in levels)]
+
+
+def log_filters(
+    query: LogQuery,
+) -> tuple[list[str] | None, list[str] | None, str | None, str | None, str | None]:
+    """The filter parameters of `queries.MATCHING_LINES`."""
+    levels = level_spellings(query.min_level) if query.min_level else None
+    return levels, levels, query.contains, query.contains, query.contains
 
 
 def _utc(value: datetime) -> datetime:
@@ -45,6 +54,11 @@ def to_log_record(row: Row) -> LogRecord:
         trace_id=row[4],
         attributes=_attributes(row[5]),
     )
+
+
+def to_matching_records(found: Iterable[Row], query: LogQuery) -> Iterator[LogRecord]:
+    """Map the rows of `queries.MATCHING_LINES`, without those that match only in a masked secret."""
+    return matching(map(to_log_record, found), query.contains)
 
 
 def to_level_counts(found: Iterable[Row]) -> Counter[LogLevel]:

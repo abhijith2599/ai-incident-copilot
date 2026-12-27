@@ -1,0 +1,11 @@
+{
+  "status": "ok",
+  "untrusted": true,
+  "truncated": false,
+  "service": "payments",
+  "commit": "b2b2b2b",
+  "files": [
+    "pricing.py"
+  ],
+  "diff": "diff --git a/pricing.py b/pricing.py\n--- a/pricing.py\n+++ b/pricing.py\n@@ -1 +1 @@\n-a\n+b\n"
+}

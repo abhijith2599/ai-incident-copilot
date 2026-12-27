@@ -1,6 +1,7 @@
 """The service graph: calls added up per caller, callee and address."""
 
 import math
+import re
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from collections.abc import Set as AbstractSet
@@ -52,13 +53,19 @@ class ServiceGraph:
         ]
 
 
+def is_address_of(target: str, services: AbstractSet[str]) -> bool:
+    """Whether `target` (a host, port or URL) belongs to one of `services`, going by its first host label."""
+    host = target.strip().rpartition("://")[2].partition("/")[0].rpartition("@")[2]
+    label = re.split(r"[.:]", host.lower(), maxsplit=1)[0]
+    return label.removesuffix(_ALIAS_SUFFIX) in services
+
+
 def _is_visible(
     callee: str | None, target: str | None, allowed: AbstractSet[str], hidden: AbstractSet[str]
 ) -> bool:
     if callee is not None:
         return callee in allowed
-    host = (target or "").partition(":")[0]
-    return host.removesuffix(_ALIAS_SUFFIX) not in hidden
+    return not is_address_of(target or "", hidden)
 
 
 def _edge(key: _EdgeKey, calls: Sequence[Call]) -> ServiceEdge:

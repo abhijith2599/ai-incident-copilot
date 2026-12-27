@@ -3,7 +3,7 @@ from collections.abc import Set as AbstractSet
 import pytest
 
 from copilot.engine.telemetry import ServiceEdge, Span
-from copilot.engine.telemetry.analysis.graph import ServiceGraph
+from copilot.engine.telemetry.analysis.graph import ServiceGraph, is_address_of
 from tests.unit.engine.telemetry.analysis.builders import at, http_to, postgres_at, redis_at, span
 
 SERVICES = frozenset({"gateway", "orders", "payments", "shoplite-redis"})
@@ -103,3 +103,12 @@ def test_lost_call_stays_unresolved_when_several_services_share_the_address() ->
     lost = checkout(error=True)[:2]
     found = edges(call("orders"), call("payments"), lost)
     assert [(edge.callee, edge.calls) for edge in found] == [(None, 1), ("orders", 1), ("payments", 1)]
+
+
+@pytest.mark.parametrize(
+    "target",
+    ["orders", "Orders:80", "orders-upstream:18102", "http://ORDERS-upstream:1/x", "u:p@orders.shop.local:1"],
+)
+def test_an_address_is_recognised_however_it_is_written(target: str) -> None:
+    assert is_address_of(target, frozenset({"orders"}))
+    assert not is_address_of(target, frozenset({"payments", "order"}))

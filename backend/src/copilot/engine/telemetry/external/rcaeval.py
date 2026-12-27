@@ -143,7 +143,8 @@ def _read_events(case_dir: Path, window: TimeWindow, memory_limit: str) -> tuple
     bounds = [window.start, window.end]
     connection = duckdb.connect(":memory:", config={"memory_limit": memory_limit})
     try:
-        logs_params = [MAX_MESSAGE_CHARS, str(case_dir / "logs.parquet"), *bounds]
+        # One character too many, so that the reader of the snapshot sees that the text was cut and marks it.
+        logs_params = [MAX_MESSAGE_CHARS + 1, str(case_dir / "logs.parquet"), *bounds]
         logs = connection.sql(_LOGS_SQL, params=logs_params).to_arrow_table()
         traces = str(case_dir / "traces.parquet")
         spans_params = [traces, traces, *bounds]

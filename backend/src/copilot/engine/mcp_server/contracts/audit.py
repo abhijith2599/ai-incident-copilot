@@ -36,7 +36,11 @@ class RejectedInput(BaseModel):
 
 
 class ToolCallRecord(BaseModel):
-    """One attempted call, written before the tool runs."""
+    """One attempted call, written before the tool runs.
+
+    An allowed call without an outcome may not have run: the server can stop, or give up on a slow insert,
+    between the two writes.
+    """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -87,7 +91,11 @@ class AuditError(Exception):
 
 
 class AuditLog(Protocol):
-    """Where calls are recorded."""
+    """Where calls are recorded.
+
+    An `allowed` call without an outcome doesn't prove the tool ran: a late commit or a cancel during
+    `record` leaves one.
+    """
 
     async def record(self, call: ToolCallRecord) -> None:
         """Store the call before it runs; raise `AuditError` if that fails or is slow, so it is refused."""

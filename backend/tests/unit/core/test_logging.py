@@ -20,6 +20,7 @@ from copilot.core.logging import (
 FAKE_GEMINI_KEY = "AIza" + "x" * 35
 FAKE_GOOGLE_AQ_KEY = "AQ." + "z" * 45
 FAKE_OPENROUTER_KEY = "sk-or-v1-" + "a" * 64
+FAKE_JWT = "eyJ" + "a" * 20 + ".eyJ" + "b" * 20 + "." + "c" * 20
 
 
 class Credentials(BaseModel):
@@ -81,9 +82,14 @@ def test_redact_keeps_ordinary_field_names(key: str) -> None:
     assert redact({key: 5}) == {key: 5}
 
 
-@pytest.mark.parametrize("secret", [FAKE_GEMINI_KEY, FAKE_GOOGLE_AQ_KEY, FAKE_OPENROUTER_KEY])
+@pytest.mark.parametrize("secret", [FAKE_GEMINI_KEY, FAKE_GOOGLE_AQ_KEY, FAKE_OPENROUTER_KEY, FAKE_JWT])
 def test_redact_masks_provider_keys_inside_text(secret: str) -> None:
     assert redact({"error": f"bad key {secret} sent"}) == {"error": f"bad key {REDACTED} sent"}
+
+
+@pytest.mark.parametrize("glue", ["my_", "KEY-", "x"])
+def test_redact_masks_a_key_with_a_word_glued_to_it(glue: str) -> None:
+    assert redact({"error": f"{glue}{FAKE_GEMINI_KEY}"}) == {"error": f"{glue}{REDACTED}"}
 
 
 def test_redact_masks_dsn_password_and_bearer_tokens() -> None:
@@ -99,7 +105,12 @@ def test_redact_masks_dsn_password_and_bearer_tokens() -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["disk-pressure-on-node-worker-01", "task-reconcile-orders-nightly-batch", "risk-score-recalc-job"],
+    [
+        "disk-pressure-on-node-worker-01",
+        "task-reconcile-orders-nightly-batch",
+        "risk-score-recalc-job",
+        "FAQ.how-to-restart-the-orders-service",
+    ],
 )
 def test_redact_keeps_incident_names_that_look_like_keys(text: str) -> None:
     assert redact({"alert_name": text}) == {"alert_name": text}
@@ -188,3 +199,34 @@ def test_rotating_file_handler_when_log_dir_is_set(tmp_path: Path) -> None:
     assert [f.name for f in files] == ["copilot-api.log"]
     assert "written_to_file" in files[0].read_text(encoding="utf-8")
     assert len(our_handlers()) == 2
+
+
+ROW_DETAIL = "DETAIL:  Failing row contains (1, first-secret,\nsecond-secret)."
+
+
+@pytest.mark.parametrize("use_stdlib", [False, True], ids=["structlog", "stdlib"])
+def test_database_error_detail_is_cut_from_tracebacks(
+    capsys: pytest.CaptureFixture[str], use_stdlib: bool
+) -> None:
+    configure_logging(settings())
+    log = logging.getLogger("db") if use_stdlib else get_logger("db")
+
+    try:
+        try:
+            raise ValueError(f"row refused\n{ROW_DETAIL}")
+        except ValueError as cause:
+            raise RuntimeError(f"wrapped\n{ROW_DETAIL}\n[SQL: INSERT INTO t]") from cause
+    except RuntimeError:
+        log.exception("write_failed")
+
+    [line] = json_lines(capsys.readouterr().out)
+    trace = str(line["exception"])
+    assert "secret" not in trace
+    assert trace.count("DETAIL: [REDACTED]") == 2
+    assert "The above exception was the direct cause" in trace
+    assert "[SQL: INSERT INTO t]" in trace
+
+
+@pytest.mark.parametrize("glue", ["my_", "KEY-", "x"])
+def test_redact_masks_a_login_token_with_a_word_glued_to_it(glue: str) -> None:
+    assert redact({"error": f"{glue}{FAKE_JWT} refused"}) == {"error": f"{glue}{REDACTED} refused"}

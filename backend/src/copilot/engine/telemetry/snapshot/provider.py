@@ -1,11 +1,12 @@
 """`SnapshotProvider`: answers telemetry queries from a snapshot directory using DuckDB over Parquet."""
 
 import re
+from collections import Counter
 from collections.abc import Iterator
 from collections.abc import Set as AbstractSet
 from datetime import datetime
 from functools import partial
-from itertools import groupby
+from itertools import groupby, islice
 from operator import itemgetter
 from pathlib import Path
 from typing import Final, Self
@@ -22,12 +23,13 @@ from copilot.engine.telemetry.analysis.answers import (
     require_traced,
 )
 from copilot.engine.telemetry.analysis.deploys import find_deploy, select_deploys, split_diff
+from copilot.engine.telemetry.analysis.examples import pick_examples
 from copilot.engine.telemetry.analysis.graph import ServiceGraph
 from copilot.engine.telemetry.analysis.series import resample
 from copilot.engine.telemetry.analysis.signatures import MIN_SIGNATURE_LEVEL, error_report
 from copilot.engine.telemetry.analysis.starts import find_process_starts
 from copilot.engine.telemetry.analysis.traces import NOISE_OPERATION_SUFFIXES, NOISE_STATEMENT, is_trimmed
-from copilot.engine.telemetry.evidence import CommitDiff, ErrorReport, ServiceEdge
+from copilot.engine.telemetry.evidence import CommitDiff, ErrorReport, LogExamples, ServiceEdge
 from copilot.engine.telemetry.limits import (
     MAX_ANALYSED_SPANS,
     MAX_LOGS,
@@ -39,6 +41,7 @@ from copilot.engine.telemetry.limits import (
 from copilot.engine.telemetry.models import (
     Alert,
     DeployMarker,
+    LogLevel,
     LogQuery,
     LogRecord,
     MetricName,
@@ -105,18 +108,24 @@ class SnapshotProvider:
         _raise_if_leaky(snapshot_dir)
         return cls(layout, manifest, memory_limit)
 
+    @property
+    def services(self) -> AbstractSet[str]:
+        """The services named in the manifest."""
+        return self._services
+
     @answering
     async def metric_range(
-        self, service: str, metric: MetricName, window: TimeWindow, step_s: int = 30
+        self, service: str, metric: MetricName, window: TimeWindow, step_s: int | None = 30
     ) -> QueryResult[MetricPoint]:
-        """Averages of `metric` over buckets of `step_s` seconds, at least `MIN_STEP_S`."""
+        """Averages of `metric` over buckets of `step_s` seconds, or the raw samples without `step_s`."""
         file = self._file("metrics")
         covered = self._covered(window, service)
         series = (file, service, metric.value)
         found = await self._store.fetch(queries.METRIC_SAMPLES, *series, covered.start, covered.end)
         if not found and not await self._store.fetch(queries.HAS_SERIES, *series):
             raise NoAnswerError(UnavailableReason.NO_SUCH_SERIES)
-        points = resample(map(rows.to_metric_point, found), covered.start, step_s)
+        samples = [rows.to_metric_point(row) for row in found]
+        points = samples if step_s is None else resample(samples, covered.start, step_s)
         return QueryResult.ok(
             points[:MAX_POINTS], len(points) > MAX_POINTS, window=if_clipped(covered, window)
         )
@@ -126,16 +135,37 @@ class SnapshotProvider:
         """Lines from the level up whose message or exception has the case-insensitive literal `contains`."""
         file = self._file("logs")
         covered = self._covered(window, service)
-        level = rows.level_spellings(query.min_level) if query.min_level else None
         limit = min(query.limit, MAX_LOGS)
-        filters = (level, level, query.contains, query.contains, query.contains)
-        found = await self._store.fetch(
-            queries.SEARCH_LOGS, file, service, covered.start, covered.end, *filters, limit + 1
+        found = await self._store.read(
+            lambda lines: list(islice(rows.to_matching_records(lines, query), limit + 1)),
+            queries.SEARCH_LOGS,
+            file,
+            service,
+            covered.start,
+            covered.end,
+            *rows.log_filters(query),
+            None if query.contains else limit + 1,  # raw matches must not count, see `analysis.search`
         )
         if not found:
             await self._require_lines(service)
-        records = [rows.to_log_record(row) for row in found[:limit]]
-        return QueryResult.ok(records, len(found) > limit, window=if_clipped(covered, window))
+        return QueryResult.ok(found[:limit], len(found) > limit, window=if_clipped(covered, window))
+
+    @answering
+    async def log_examples(
+        self, service: str, window: TimeWindow, query: LogQuery
+    ) -> QueryResult[LogExamples]:
+        """Lines of every kind among all that match, and the line count of each level."""
+        file = self._file("logs")
+        covered = self._covered(window, service)
+        scope = (file, service, covered.start, covered.end)
+        counts = await self._count_levels(*scope)
+        examples = await self._store.read(
+            lambda found: pick_examples(rows.to_matching_records(found, query), query.limit, counts),
+            queries.MATCHING_LINES,
+            *scope,
+            *rows.log_filters(query),
+        )
+        return QueryResult.ok([examples], window=if_clipped(covered, window))
 
     @answering
     async def error_signatures(self, service: str, window: TimeWindow) -> QueryResult[ErrorReport]:
@@ -143,9 +173,7 @@ class SnapshotProvider:
         scope = (self._file("logs"), service)
         covered = self._covered(window, service)
         period = (covered.start, covered.end)
-        counts = rows.to_level_counts(await self._store.fetch(queries.LEVEL_COUNTS, *scope, *period))
-        if not counts:
-            await self._require_lines(service)
+        counts = await self._count_levels(*scope, *period)
         report, truncated = await self._store.read(
             lambda found: error_report(map(rows.to_log_record, found), counts),
             queries.LINES_AT_LEVELS,
@@ -232,6 +260,16 @@ class SnapshotProvider:
         """Tell a silent service from one whose logs are not collected at all."""
         if not await self._store.fetch(queries.HAS_LINES, self._file("logs"), service):
             raise NoAnswerError(UnavailableReason.NO_SUCH_SERIES)
+
+    async def _count_levels(
+        self, file: Path, service: str, start: datetime, end: datetime
+    ) -> Counter[LogLevel]:
+        counts = rows.to_level_counts(
+            await self._store.fetch(queries.LEVEL_COUNTS, file, service, start, end)
+        )
+        if not counts:
+            await self._require_lines(service)
+        return counts
 
     def _covered(self, window: TimeWindow, service: str | None = None) -> TimeWindow:
         if service is not None:

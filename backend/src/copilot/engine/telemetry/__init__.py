@@ -1,6 +1,12 @@
 """Telemetry access for the agent: the provider contract, its query models and result caps."""
 
-from copilot.engine.telemetry.evidence import CommitDiff, ErrorReport, ErrorSignature, ServiceEdge
+from copilot.engine.telemetry.evidence import (
+    CommitDiff,
+    ErrorReport,
+    ErrorSignature,
+    LogExamples,
+    ServiceEdge,
+)
 from copilot.engine.telemetry.models import (
     Alert,
     CallGap,
@@ -30,6 +36,7 @@ __all__ = [
     "ErrorSignature",
     "FailingSpan",
     "IncidentId",
+    "LogExamples",
     "LogLevel",
     "LogQuery",
     "LogRecord",

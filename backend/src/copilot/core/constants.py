@@ -30,21 +30,30 @@ SENSITIVE_KEY_SUFFIXES = (
     "client_ip",
 )
 SENSITIVE_KEY_EXACT = frozenset({"token"})
-# Secret shapes, so a secret inside free text (an error, a DSN) is still masked. The left boundary stops
-# ordinary names such as "disk-pressure-..." from matching a key prefix.
-_NOT_AFTER_WORD = r"(?<![A-Za-z0-9_\-])"
+# Secret shapes, so a secret inside free text (an error, a DSN) is still masked, even with a word glued to its
+# front ("my_gsk_..."). Every prefix is distinctive enough for that but "AQ.", which also ends "FAQ.".
+# The first part of a login token (eyJ...) is bounded, or text full of such starts would take quadratic time.
 SECRET_VALUE_PATTERN = re.compile(
-    rf"{_NOT_AFTER_WORD}AIza[0-9A-Za-z_\-]{{35}}"
-    rf"|{_NOT_AFTER_WORD}AQ\.[0-9A-Za-z_\-]{{20,}}"
-    rf"|{_NOT_AFTER_WORD}gsk_[0-9A-Za-z]{{20,}}"
-    rf"|{_NOT_AFTER_WORD}nvapi-[0-9A-Za-z_\-]{{20,}}"
-    rf"|{_NOT_AFTER_WORD}sk-or-v1-[0-9a-f]{{64}}"
+    r"AIza[0-9A-Za-z_\-]{35}"
+    r"|(?<![A-Z0-9])AQ\.[0-9A-Za-z_\-]{20,}"
+    r"|gsk_[0-9A-Za-z]{20,}"
+    r"|nvapi-[0-9A-Za-z_\-]{20,}"
+    r"|sk-or-v1-[0-9a-f]{64}"
+    r"|eyJ[0-9A-Za-z_\-]{10,1000}\.[0-9A-Za-z_\-]+\.[0-9A-Za-z_\-]*"
     r"|(?i:bearer)\s+[A-Za-z0-9._~+/=\-]{16,}"
     r"|(?<=://)[^/\s:@]+:[^@\s/]+(?=@)"
 )
 
+# Postgres puts row values in the DETAIL of an error ("Failing row contains (...)"), which tracebacks print.
+# The value may span lines, so it is cut up to the next part of the message that is known not to be data.
+ERROR_DETAIL_PATTERN = re.compile(
+    r"DETAIL:.*?(?=\nHINT:|\n\[SQL:|\n\(Background on|\n\nThe above exception|\n\nDuring handling|\Z)",
+    re.DOTALL,
+)
+
 LOG_CONTEXT_KEYS = frozenset({"request_id", "run_id", "incident_id"})
 DEFAULT_LOG_RETENTION_DAYS = 14
+DEFAULT_DB_TIMEOUT_SECONDS = 30.0
 LogLevelName = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 DEFAULT_NOISY_LOGGERS: dict[str, LogLevelName] = {
     "httpx": "WARNING",

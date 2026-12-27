@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
 
+from copilot.engine.telemetry.analysis.masking import short_line
 from copilot.engine.telemetry.analysis.normalise import normalise
 from copilot.engine.telemetry.analysis.tracebacks import Traceback, exception_text, parse_traceback
 from copilot.engine.telemetry.evidence import ErrorReport, ErrorSignature
@@ -15,7 +16,6 @@ from copilot.engine.telemetry.limits import (
     MAX_EXAMPLE_CHARS,
     MAX_SIGNATURE_TRACES,
     MAX_SIGNATURES,
-    TRUNCATION_MARK,
 )
 from copilot.engine.telemetry.models import LogLevel, LogRecord
 
@@ -28,6 +28,9 @@ _UPSTREAM_ATTRIBUTE: Final = "upstream"
 _STATUS_ATTRIBUTE: Final = "status"
 _STATUS_RE = re.compile(r"[1-5][0-9]{2}", re.ASCII)
 _MAX_NAME_CHARS: Final = 100
+# The address of a failed connection, as in "Error 111 connecting to redis-upstream:16380". Only that: other
+# words with a number, such as an order id, would make a kind of every single line.
+_CONNECT_RE = re.compile(r"\bconnect(?:ing|ion)? to ([a-z][a-z0-9.-]{0,62}:[0-9]{2,5})\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,11 +98,13 @@ def group_errors(records: Iterable[LogRecord]) -> list[ErrorSignature]:
     groups: dict[Hashable, _Group] = {}
     # The order of the backend must not matter, not even for lines with the same time.
     relevant = (record for record in records if record.level in _WORST_FIRST)
-    for record in sorted(relevant, key=_order):
+    for record in sorted(relevant, key=stable_order):
         traceback = parse_traceback(exception_text(record))
         kind = _exception_kind(record, traceback) if traceback else _message_kind(record)
         if kind.key not in groups:
-            groups[kind.key] = _Group(kind, record, _example(traceback.line if traceback else record.message))
+            groups[kind.key] = _Group(
+                kind, record, short_line(traceback.line if traceback else record.message, MAX_EXAMPLE_CHARS)
+            )
         groups[kind.key].add(record)
     signatures = [group.signature() for group in groups.values()]
     # The sort is stable, so ties stay in order of appearance.
@@ -119,16 +124,24 @@ def error_report(
     return report, len(signatures) > MAX_SIGNATURES
 
 
-def _order(record: LogRecord) -> tuple[datetime, str, str, str, str]:
+def kind_of(record: LogRecord) -> Hashable:
+    """What a line has in common with the other lines about the same cause."""
+    traceback = parse_traceback(exception_text(record))
+    return (_exception_kind(record, traceback) if traceback else _message_kind(record)).key
+
+
+def stable_order(record: LogRecord) -> tuple[datetime, str, str, str, str]:
+    """By time, and always the same for lines with the same time, whatever the order of the backend."""
     names = (_ERROR_ATTRIBUTE, _UPSTREAM_ATTRIBUTE, _STATUS_ATTRIBUTE)
     details = "|".join(str(record.attributes.get(name)) for name in names)
     return record.ts, record.trace_id or "", record.message, details, exception_text(record)
 
 
 def _exception_kind(record: LogRecord, traceback: Traceback) -> _Kind:
-    # The same exception raised at one place is one cause, whatever values its text holds.
+    # The same exception raised at one place is one cause, whatever values its text holds. The address
+    # of a failed connection is the exception: one client function calls several services.
     place = traceback.app_frames[0] if traceback.app_frames else normalise(traceback.line)
-    key = (record.level, traceback.type, place)
+    key = (record.level, traceback.type, place, *sorted(set(_CONNECT_RE.findall(traceback.line))))
     return _Kind(key, record.level, traceback.type, traceback.app_frames)
 
 
@@ -143,11 +156,4 @@ def _message_kind(record: LogRecord) -> _Kind:
 
 def _text(record: LogRecord, name: str) -> str | None:
     value = record.attributes.get(name)
-    return value[:_MAX_NAME_CHARS] if isinstance(value, str) and value else None
-
-
-def _example(text: str) -> str:
-    line = " ".join(text.split())
-    if len(line) <= MAX_EXAMPLE_CHARS:
-        return line
-    return line[: MAX_EXAMPLE_CHARS - len(TRUNCATION_MARK)] + TRUNCATION_MARK
+    return short_line(value, _MAX_NAME_CHARS) if isinstance(value, str) and value else None
