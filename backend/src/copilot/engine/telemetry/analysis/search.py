@@ -4,16 +4,13 @@ Answers are shown with secrets masked. Were the search to look at the unmasked t
 secret piece by piece and read from the counts whether each guess is right.
 """
 
-import re
 from collections.abc import Iterable, Iterator
 from functools import lru_cache
 
-from copilot.core.logging import scrub_text
+from copilot.engine.telemetry.analysis.masking import mask_line, readable_line, without_last_word
 from copilot.engine.telemetry.analysis.tracebacks import exception_text
 from copilot.engine.telemetry.limits import MAX_MESSAGE_CHARS, TRUNCATION_MARK
 from copilot.engine.telemetry.models import LogRecord
-
-_LAST_WORD_RE = re.compile(r"(?<!\S)\S*\Z")
 
 
 def matching(records: Iterable[LogRecord], text: str | None) -> Iterator[LogRecord]:
@@ -30,16 +27,17 @@ def matching(records: Iterable[LogRecord], text: str | None) -> Iterator[LogReco
 
 def _is_match(record: LogRecord, needle: str) -> bool:
     fields = (_whole_words(record.message), exception_text(record))
-    return any(needle in field.lower() and needle in _masked(field) for field in fields)
+    shown = readable_line(needle)
+    return any(needle in field.lower() and shown in _masked(field) for field in fields)
 
 
 def _whole_words(message: str) -> str:
     """A capped message without its last word: half a secret no longer looks like one and stays unmasked."""
     if len(message) < MAX_MESSAGE_CHARS or not message.endswith(TRUNCATION_MARK):
         return message
-    return _LAST_WORD_RE.sub("", message)
+    return without_last_word(message)
 
 
 @lru_cache(maxsize=64)  # a fault repeats the same few tracebacks thousands of times
 def _masked(text: str) -> str:
-    return scrub_text(text).lower()
+    return mask_line(text).lower()

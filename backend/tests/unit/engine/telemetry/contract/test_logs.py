@@ -162,7 +162,7 @@ PASSWORD = "correct-horse-battery"  # noqa: S105  # planted, so that a leak can 
 DSN = f"postgresql://shop:{PASSWORD}@db:5432/shop"
 
 
-@pytest.mark.parametrize("place", ["message", "exception", "cut message"])
+@pytest.mark.parametrize("place", ["message", "exception", "cut message", "coloured", "zero-width"])
 @pytest.mark.parametrize(("secret", "text"), [(TOKEN, f"key {TOKEN} refused"), (PASSWORD, f"no {DSN} here")])
 async def test_a_search_never_confirms_a_masked_secret(
     serve: Serve, place: str, secret: str, text: str
@@ -180,6 +180,10 @@ def secret_line(place: str, text: str, secret: str, n: int) -> LogRecord:
         return log("ledger failed", n, attributes={"exception": f"ValueError: {text}"})
     if place == "message":
         return log(f"ledger {text}", n)
+    if place in {"coloured", "zero-width"}:
+        # Shown, both read like the plain secret, so the search has to see them the same way.
+        hidden = {"coloured": "\x1b[31m", "zero-width": "\u200b"}[place]
+        return log(f"ledger {text.replace('gsk_', f'gs{hidden}k_').replace('://', f':{hidden}//')}", n)
     # The cap on messages falls inside the secret, so what is left no longer looks like one.
     start = text.index(secret) + 8
     return log("ledger " + "x" * (MAX_MESSAGE_CHARS - start - 9) + " " + text, n)

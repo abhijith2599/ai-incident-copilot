@@ -105,8 +105,11 @@ async def test_the_address_of_a_hidden_service_is_left_out() -> None:
 
 async def test_hostile_lines_never_block_other_calls() -> None:
     lines = [record("\u200b" * 2000, n, attributes={"error": "\u202e" * 100_000}) for n in range(300)]
+    provider = StubProvider(
+        log_examples=examples(lines)
+    )  # before the clock starts: a real provider uses a thread
     longest, before = 0.0, time.perf_counter()
-    call = asyncio.create_task(ask(StubProvider(log_examples=examples(lines)), ToolName.LOG_ERRORS))
+    call = asyncio.create_task(ask(provider, ToolName.LOG_ERRORS))
     while not call.done():
         await asyncio.sleep(0.005)
         now = time.perf_counter()

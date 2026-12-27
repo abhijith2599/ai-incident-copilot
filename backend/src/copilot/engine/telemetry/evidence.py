@@ -47,12 +47,13 @@ class ErrorReport(FrozenModel):
 class LogExamples(FrozenModel):
     """Log lines that show every kind in a window: the first of each kind, worst level first, then repeats.
 
-    `matched` counts the matching lines that were read, which is all of them unless the result is `truncated`.
+    `matched` and `kinds` count what was read, which is all of it unless the result is `truncated`.
     `lines_by_level` counts every line of the service, whatever was asked for.
     """
 
     lines: list[LogRecord]
     matched: int = Field(ge=0)
+    kinds: int = Field(ge=0)
     lines_by_level: dict[LogLevel, int]
 
 

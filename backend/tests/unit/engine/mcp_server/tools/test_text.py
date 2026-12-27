@@ -41,3 +41,8 @@ def test_secrets_are_masked() -> None:
     key = "gsk_" + "a1" * 15
     assert key not in clean_line(f"key={key}")
     assert key not in clean_code(f"key={key}")
+
+
+def test_a_secret_cut_by_the_reading_limit_is_not_shown() -> None:
+    hidden, secret = "\u200b" * 2390, "gsk_" + "a1" * 15
+    assert "a1" not in clean_line(f"{hidden} {secret}")

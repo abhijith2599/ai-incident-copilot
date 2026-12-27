@@ -44,7 +44,10 @@ class LogLine(Part):
 
 
 class LogErrorsAnswer(WindowAnswer):
-    """`matched` and `omitted` are exact; the `_at_least` forms replace them when not all was counted."""
+    """`matched` and `omitted` are exact; the `_at_least` forms replace them when not all was counted.
+
+    `omitted_kinds` counts the kinds of line of which not even one is shown.
+    """
 
     service: str
     partly_read: Literal[True] | None = None
@@ -53,6 +56,7 @@ class LogErrorsAnswer(WindowAnswer):
     omitted: int | None = None
     matched_at_least: int | None = None
     omitted_at_least: int | None = None
+    omitted_kinds: int | None = None
     lines: list[LogLine]
 
 
@@ -86,6 +90,7 @@ def _compose(found: QueryResult[LogExamples], args: LogErrorsArgs, visibility: V
             omitted=omitted if is_exact else None,
             matched_at_least=None if is_exact else total,
             omitted_at_least=None if is_exact else omitted,
+            omitted_kinds=max(examples.kinds - shown, 0) or None,  # one line of every kind comes first
             lines=[line for _, line in sorted(lines[:shown], key=lambda entry: entry[0])],
         )
 

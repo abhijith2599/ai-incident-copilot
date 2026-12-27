@@ -22,3 +22,8 @@ def test_the_oldest_lines_of_a_kind_are_kept_whatever_the_order() -> None:
     lines = [record(f"order {n} failed", n) for n in range(50)]
     assert shown(lines[::-1], limit=2) == shown(lines, limit=2) == ["order 0 failed", "order 1 failed"]
     assert pick_examples(lines, 2, {}).matched == 50
+
+
+def test_kinds_counts_every_kind_even_those_left_out() -> None:
+    odd = [record(f"odd failure {'x' * n}", n) for n in range(1, 8)]
+    assert pick_examples([*odd, *odd], 3, {}).kinds == 7

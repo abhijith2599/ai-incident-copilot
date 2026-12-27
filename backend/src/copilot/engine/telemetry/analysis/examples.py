@@ -52,5 +52,6 @@ def pick_examples(
     return LogExamples(
         lines=[line for _, _, line in ranked[:limit]],
         matched=sum(count for count, _ in groups),
+        kinds=len(groups),
         lines_by_level={level: lines_by_level.get(level, 0) for level in LogLevel},
     )

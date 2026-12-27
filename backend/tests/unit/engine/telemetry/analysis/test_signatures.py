@@ -1,8 +1,11 @@
 import random
 
+import pytest
+
 from copilot.engine.telemetry import LogLevel
 from copilot.engine.telemetry.analysis.signatures import error_report, group_errors
 from copilot.engine.telemetry.limits import MAX_EXAMPLE_CHARS, MAX_SIGNATURES
+from copilot.engine.telemetry.models import LogRecord
 from tests.unit.engine.telemetry.analysis.builders import at, record, traceback_text
 
 FAILURE = {"exception": traceback_text(), "error": "KeyError"}
@@ -77,3 +80,26 @@ def test_report_says_when_groups_were_left_out() -> None:
     assert (len(report.signatures), truncated) == (MAX_SIGNATURES, True)
     assert report.lines_by_level == {"DEBUG": 0, "INFO": 0, "WARN": 0, "ERROR": 31}
     assert error_report([], {})[1] is False
+
+
+@pytest.mark.parametrize("pad", range(200, 300, 7))
+def test_a_secret_at_the_cut_is_masked_before_it_is_cut(pad: int) -> None:
+    [group] = group_errors([record("x" * pad + " postgresql://shop:correct-horse-battery@db:5432/shop")])
+    assert "correct" not in group.example
+
+
+@pytest.mark.parametrize("hidden", ["\u200b", "\x1b[31m", "\u202e"])
+def test_invisible_characters_do_not_hide_a_secret(hidden: str) -> None:
+    secret = f"gs{hidden}k_" + "Ab3" * 10
+    [group] = group_errors([record(f"key {secret} refused", attributes={"upstream": secret})])
+    assert "Ab3" not in group.example
+    assert "Ab3" not in (group.upstream or "")
+
+
+def test_one_client_failing_on_two_addresses_is_two_causes() -> None:
+    def refused(address: str, second: int) -> LogRecord:
+        text = FAILURE["exception"].rsplit("\n", 1)[0] + f"\nConnectionError: {address} refused."
+        return record("unhandled_error", second, trace_id=f"{second:032x}", attributes={"exception": text})
+
+    records = [refused("redis-upstream:16380", n) for n in range(3)] + [refused("payments-upstream:18103", 9)]
+    assert [group.occurrences for group in group_errors(records)] == [3, 1]

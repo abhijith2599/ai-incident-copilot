@@ -30,8 +30,8 @@ DESCRIPTIONS: Final[dict[ToolName, str]] = {
         "Log lines of one service at ERROR, or at WARN and above. Use it to read exact messages or to search "
         "for a text; use `error_signatures` first to see what fails. Compare `lines_by_level`: some services "
         "log failed requests at WARN, so zero ERROR lines does not mean healthy. Lines of different kinds "
-        "are preferred to repeats; `omitted` counts the lines not shown. `partly_read` means that a kind of "
-        "line may be missing: ask for a shorter window."
+        "are preferred to repeats; `omitted` counts the lines not shown and `omitted_kinds` the kinds of "
+        "which none is shown. `partly_read` means that a kind may be missing: ask for a shorter window."
     ),
     ToolName.ERROR_SIGNATURES: (
         "What fails in one service, grouped by cause, ERROR before WARN. Usually the first call for a "
