@@ -24,6 +24,8 @@ def load_public_key(path: Path) -> Ed25519PublicKey:
     """Read the verification key; raise `KeyFileError` for anything else, a private key included."""
     try:
         key = load_pem_public_key(_read(path))
+    except KeyFileError as exc:
+        raise KeyFileError(f"{exc.detail}; create the key pair with scripts/mint_token.py") from exc
     except ValueError as exc:
         raise KeyFileError(f"{path.name} is not a PEM public key") from exc
     if not isinstance(key, Ed25519PublicKey):
@@ -39,11 +41,24 @@ def ensure_key_pair(private_path: Path, public_path: Path) -> Ed25519PrivateKey:
         _create_private_key(private_path)
     key = _load_private_key(private_path)
     public_pem = key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+    _drop_empty_folder(public_path)
     if not public_path.exists():
         _publish(public_path, public_pem)
     if public_path.read_bytes() != public_pem:  # left over from another private key
         _write_whole(public_path, public_pem).replace(public_path)
+    # The tool server's container runs as another user, who must be able to read this one.
+    public_path.chmod(0o644)
     return key
+
+
+def _drop_empty_folder(path: Path) -> None:
+    """Remove an empty folder in place of a key: Docker makes one for a mounted file that is missing."""
+    if not path.is_dir():
+        return
+    try:
+        path.rmdir()
+    except OSError as exc:
+        raise KeyFileError(f"{path.name} is a folder that is not empty; move it away") from exc
 
 
 def _create_private_key(path: Path) -> None:

@@ -148,9 +148,7 @@ def test_27_the_containers_are_locked_down_and_get_no_env_file(name: str) -> Non
 
 def test_27_mounts_are_read_only_and_the_port_stays_local() -> None:
     service = _service("mcp")
-    key, *others = service["volumes"]
+    modes = [volume.rsplit(":", 1)[1] for volume in service["volumes"]]
 
-    assert (key["read_only"], key["target"]) == (True, "/run/mcp/public.pem")
-    assert key["source"].endswith("data/mcp-keys/public.pem}")
-    assert [volume.rsplit(":", 1)[1] for volume in others] == ["ro", "ro"]
+    assert modes == ["ro", "ro", "ro"]
     assert service["ports"] == ["127.0.0.1:8100:8100"]

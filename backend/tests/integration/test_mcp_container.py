@@ -48,13 +48,13 @@ def test_27_only_the_public_key_snapshots_and_deploys_are_mounted_read_only(
 ) -> None:
     mounts = {mount["Destination"]: mount for mount in container["Mounts"]}
 
-    assert set(mounts) == {"/run/mcp/public.pem", "/data/snapshots", "/data/deploy-repo"}
+    assert set(mounts) == {"/run/mcp/public", "/data/snapshots", "/data/deploy-repo"}
     assert not any(mount["RW"] for mount in mounts.values())
     for mount in mounts.values():
         source = mount["Source"].replace("\\", "/").casefold()
         for forbidden in ("evals", "backend/data", "shoplite-runtime", "private"):
             assert forbidden not in source
-    assert mounts["/run/mcp/public.pem"]["Source"].endswith(".pem")
+    assert mounts["/run/mcp/public"]["Source"].endswith("public")
 
 
 def test_27_the_port_is_published_on_loopback_only(container: dict[str, Any]) -> None:
@@ -69,4 +69,4 @@ def test_27_the_image_holds_no_private_key_answers_or_fault_state(container: dic
         "find / -xdev \\( -name '*.pem' -path '*mcp*' -o -name ground_truth -o -name evals "
         "-o -name shoplite-runtime \\) 2>/dev/null; true"
     )
-    assert _docker("exec", container["Id"], "sh", "-c", script).split() == ["/run/mcp/public.pem"]
+    assert _docker("exec", container["Id"], "sh", "-c", script).split() == ["/run/mcp/public/public.pem"]

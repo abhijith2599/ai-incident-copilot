@@ -29,6 +29,7 @@ from copilot.core.paths import (
     DEPLOY_REPO_DIR,
     FAULT_STATE_DIR,
     MCP_KEY_DIR,
+    MCP_PUBLIC_KEY_DIR,
     is_same_branch,
     main_checkout,
     protected_paths,
@@ -101,7 +102,7 @@ class Settings(BaseSettings):
     mcp_policy_file: Path = BACKEND_ROOT / "config" / "mcp" / "policy.yaml"
     # The server reads the public key; only scripts/mint_token.py reads the private one.
     mcp_public_key_file: Path = Field(
-        default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / MCP_KEY_DIR / "public.pem"
+        default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / MCP_PUBLIC_KEY_DIR / "public.pem"
     )
     mcp_private_key_file: Path = Field(
         default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / MCP_KEY_DIR / "private.pem"

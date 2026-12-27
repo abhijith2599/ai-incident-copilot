@@ -5,9 +5,9 @@ With no arguments it checks every infra/compose*.y*ml at the repo root. Exit cod
 
 A bind source is rejected when it is, contains or lies inside `evals/` or `backend/data/`, so a mounted
 parent directory is caught too. The fault injector's runtime state is closed to every service but the ones it
-acts on. Of the signing keys only the public key file may be mounted. The tool server and its migration must
-also get no `env_file` and no variable that names a key, so provider keys and the private key stay out.
-Constructs that pull configuration from elsewhere are findings, because they cannot be checked.
+acts on. Of the signing keys only the folder of the public one may be mounted. The tool server and its
+migration must also get no `env_file` and no variable that names a key, so provider keys and the private key
+stay out. Constructs that pull configuration from elsewhere are findings, because they cannot be checked.
 """
 
 import re
@@ -29,6 +29,7 @@ from copilot.core.paths import (
     ANSWER_DIRS,
     FAULT_STATE_DIR,
     MCP_KEY_DIR,
+    MCP_PUBLIC_KEY_DIR,
     is_same_branch,
     path_parts,
     protected_paths,
@@ -39,7 +40,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 # Only the services the fault injector acts on may see its state; every other service is closed to it.
 FAULT_STATE_SERVICES = frozenset({"gateway", "orders", "payments", "inventory", "toxiproxy"})
 
-PUBLIC_KEY_FILE = f"{MCP_KEY_DIR}/public.pem"
 SEALED_SERVICES = frozenset({"mcp", "migrate"})
 _KEY_NAME = re.compile(r"API_KEY|PRIVATE_KEY|SECRET_KEY", re.IGNORECASE)
 
@@ -77,7 +77,7 @@ def exposes_protected_path(
     if resolved is None:
         return "cannot be verified"
     protected = [*ANSWER_DIRS, *([] if may_read_fault_state else [FAULT_STATE_DIR])]
-    public_keys = [path_parts(path) for _, path in protected_paths(repo_root, PUBLIC_KEY_FILE)]
+    public_keys = [path_parts(path) for _, path in protected_paths(repo_root, MCP_PUBLIC_KEY_DIR)]
     if path_parts(resolved) not in public_keys:
         protected.append(MCP_KEY_DIR)
     for relative, path in protected_paths(repo_root, *protected):

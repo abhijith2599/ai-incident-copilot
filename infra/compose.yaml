@@ -1,4 +1,5 @@
-# Core services: docker compose -f infra/compose.yaml --profile core up -d --wait
+# Core services: uv run --directory backend python scripts/mint_token.py --role agent   (once: the key pair)
+#                docker compose -f infra/compose.yaml --profile core up -d --wait
 # ShopLite demo:  docker compose -f infra/compose.yaml --profile demo up -d --build --wait
 # Telemetry:      docker compose -f infra/compose.yaml --profile observability up -d --wait
 name: copilot
@@ -150,12 +151,9 @@ services:
       DUCKDB_MEMORY_LIMIT: 160MB
     ports: ["127.0.0.1:8100:8100"]
     volumes:
-      # The public key alone: the private one next to it signs tokens and never enters a container.
-      - type: bind
-        source: ${MCP_PUBLIC_KEY_FILE:-../data/mcp-keys/public.pem}
-        target: /run/mcp/public.pem
-        read_only: true
-        bind: {create_host_path: false}
+      # The folder of the public key alone: the private one, beside that folder, signs tokens and never enters
+      # a container. A folder, because Docker would make one in place of a missing file.
+      - ${MCP_PUBLIC_KEY_DIR:-../data/mcp-keys/public}:/run/mcp/public:ro
       - ${MCP_SNAPSHOT_DIR:-../backend/snapshots}:/data/snapshots:ro
       - ${MCP_DEPLOY_REPO:-../data/shoplite-deploy-repo}:/data/deploy-repo:ro
     depends_on:

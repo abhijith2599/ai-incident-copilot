@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from copilot.core.config import BACKEND_ROOT, Settings, get_settings
-from copilot.core.paths import MCP_KEY_DIR, path_parts
+from copilot.core.paths import MCP_KEY_DIR, MCP_PUBLIC_KEY_DIR, path_parts
 from copilot.engine.mcp_server.auth import JwtVerifier, load_public_key
 from scripts.check_image_contents import is_excluded
 from scripts.mint_token import main
@@ -67,9 +67,9 @@ def test_keys_can_reach_neither_git_nor_an_image(monkeypatch: pytest.MonkeyPatch
     monkeypatch.delenv("MCP_PRIVATE_KEY_FILE")
     monkeypatch.delenv("MCP_PUBLIC_KEY_FILE")
     settings = Settings()
-    for path in (settings.mcp_private_key_file, settings.mcp_public_key_file):
-        assert path.as_posix().endswith(f"{MCP_KEY_DIR}/{path.name}")
-    for name in (f"{MCP_KEY_DIR}/private.pem", "backend/private.pem"):
+    assert settings.mcp_private_key_file.as_posix().endswith(f"{MCP_KEY_DIR}/private.pem")
+    assert settings.mcp_public_key_file.as_posix().endswith(f"{MCP_PUBLIC_KEY_DIR}/public.pem")
+    for name in (f"{MCP_KEY_DIR}/private.pem", f"{MCP_PUBLIC_KEY_DIR}/public.pem", "backend/private.pem"):
         command = ["git", "check-ignore", "-q", name]
         ignored = subprocess.run(command, cwd=REPO_ROOT, check=False)  # noqa: S603  # fixed command
         assert ignored.returncode == 0

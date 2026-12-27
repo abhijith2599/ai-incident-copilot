@@ -27,7 +27,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git && rm -rf /
 RUN git config --system --add safe.directory /data/deploy-repo \
     && git config --system --add safe.directory /data/deploy-repo/.git
 ENV MCP_HOST=0.0.0.0 MCP_POLICY_FILE=/app/config/mcp/policy.yaml \
-    MCP_PUBLIC_KEY_FILE=/run/mcp/public.pem METRIC_QUERIES_FILE=/app/config/telemetry/metrics.yaml \
+    MCP_PUBLIC_KEY_FILE=/run/mcp/public/public.pem METRIC_QUERIES_FILE=/app/config/telemetry/metrics.yaml \
     SNAPSHOT_DIR=/data/snapshots DEPLOY_REPO=/data/deploy-repo
 USER copilot
 # The root filesystem is read-only; DuckDB spills into the working directory, so that is the tmpfs.

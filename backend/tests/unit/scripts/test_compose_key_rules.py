@@ -21,8 +21,8 @@ def test_no_service_may_mount_the_private_key(tmp_path: Path, source: str) -> No
     assert findings(tmp_path, "mcp", f'volumes: ["{source}:/keys:ro"]')
 
 
-def test_the_public_key_file_may_be_mounted(tmp_path: Path) -> None:
-    body = 'volumes: ["${MCP_PUBLIC_KEY_FILE:-../data/mcp-keys/public.pem}:/run/public.pem:ro"]'
+def test_the_folder_of_the_public_key_may_be_mounted(tmp_path: Path) -> None:
+    body = 'volumes: ["${MCP_PUBLIC_KEY_DIR:-../data/mcp-keys/public}:/run/public:ro"]'
     assert findings(tmp_path, "mcp", body) == []
 
 

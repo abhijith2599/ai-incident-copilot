@@ -14,6 +14,8 @@ FAULT_STATE_DIR: Final = "data/shoplite-runtime"
 DEPLOY_REPO_DIR: Final = "data/shoplite-deploy-repo"
 # Signs the tokens of the tool server, so it decides who may read what. One key pair per machine.
 MCP_KEY_DIR: Final = "data/mcp-keys"
+# Holds the public key alone, so that a container can be given the folder.
+MCP_PUBLIC_KEY_DIR: Final = f"{MCP_KEY_DIR}/public"
 
 
 def path_parts(path: PurePath) -> tuple[str, ...]:
