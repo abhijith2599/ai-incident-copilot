@@ -100,6 +100,34 @@ async def test_slowness_without_failures_leads_to_the_call(tmp_path: Path) -> No
     assert "no deploy of payments" in evidence
 
 
+def to_orders(spans: list[Span], number: int) -> list[Span]:
+    """The same requests, but `gateway` calls orders; `number` keeps their ids apart."""
+
+    def moved(span: Span) -> Span:
+        ids = {"trace_id": f"{number:032x}", "service": span.service.replace("payments", "orders")}
+        attributes = span.attributes | (http_to("orders-upstream:18102") if span.attributes else {})
+        return span.model_copy(update=ids | {"attributes": attributes})
+
+    return [moved(span) for span in spans]
+
+
+@pytest.mark.parametrize("outliers", [1, 6])
+async def test_a_stray_slow_request_does_not_hide_the_slow_call(outliers: int, tmp_path: Path) -> None:
+    timeouts = [to_orders(call("2", ONSET_S + n, 2_000, error=True), 100 + n) for n in range(outliers)]
+    normal = [to_orders(call("3", ONSET_S + n / 2, 10, error=False), 200 + n) for n in range(200)]
+    slow = call("1", ONSET_S + 5, 700, error=False)
+    scenario = Scenario(
+        spans=[*slow, *(span for spans in [*timeouts, *normal] for span in spans)],
+        metrics={("gateway", MetricName.LATENCY_P95): rising(0.7)},
+    )
+    steps, evidence = await walk_through(scenario, "GatewayHighLatency", tmp_path)
+    assert steps.component == "gateway -> payments-upstream:18103"
+    assert "orders-upstream:18102: ruled out" in evidence
+    shown = [name for name, _ in steps.calls]
+    assert len(shown) == len(set(shown)), "asked twice"
+    assert sum(name.startswith("get_trace") for name in shown) == 2, "one trace for each slow call"
+
+
 async def test_no_evidence_gives_no_component(tmp_path: Path) -> None:
     scenario = Scenario(metrics={("gateway", MetricName.ERROR_RATE): rising(1)})
     steps, _ = await walk_through(scenario, "GatewayHighErrorRate", tmp_path)
