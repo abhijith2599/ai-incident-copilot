@@ -48,7 +48,9 @@ def _numbered(n: int, error: bool = True) -> list[Any]:
 
 
 def _is_range(request: httpx.Request) -> bool:
-    return request.url.path.endswith("/query_range")
+    """Whether lines are read, and not only looked for to see whether anybody was recording."""
+    params = request.url.params
+    return request.url.path.endswith("/query_range") and not params["query"].startswith("{service_name=~")
 
 
 class Hanging:
@@ -115,6 +117,8 @@ async def test_failed_count_stops_the_reading(
     async def fail_count(inner: Handler, request: httpx.Request) -> httpx.Response:
         if _is_range(request):
             return await stuck(inner, request)
+        if request.url.path.endswith("/query_range"):
+            return inner(request)
         await asyncio.sleep(0.05)
         return httpx.Response(500)
 
@@ -177,8 +181,8 @@ async def test_failures_outside_the_sample_are_still_in_the_graph(
     provider = live_provider(Scenario(spans=spans), router, http_client)
     result = await provider.service_graph(FULL, SERVICES)
     edge = result.items[0]
-    assert (edge.errors, result.truncated) == (1, True)
-    assert 3 < edge.calls < 30
+    assert (edge.errors, edge.unsampled_errors, result.truncated) == (0, 1, True)
+    assert 0 < edge.calls <= 6
     assert edge.last_seen >= at(20 * 60)
 
 

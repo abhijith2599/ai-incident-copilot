@@ -10,7 +10,14 @@ import pytest
 import respx
 
 from copilot.core.config import Settings
-from copilot.engine.telemetry import LogQuery, QueryResult, TimeWindow, TraceQuery, UnavailableReason
+from copilot.engine.telemetry import (
+    LogLevel,
+    LogQuery,
+    QueryResult,
+    TimeWindow,
+    TraceQuery,
+    UnavailableReason,
+)
 from copilot.engine.telemetry.live import logql
 from copilot.engine.telemetry.live.provider import LiveProvider
 from copilot.engine.telemetry.sources import TelemetrySources
@@ -59,9 +66,10 @@ async def test_endless_lines_that_do_not_match_end_in_a_truncated_answer(
         served += limit
         return httpx.Response(200, json=streams([Entry(start + n, "other") for n in range(limit)]))
 
-    router.get(url__startswith="http://").mock(side_effect=full_page)
+    router.get(url__startswith=str(Settings().loki_url)).mock(side_effect=full_page)
+    router.get(url__startswith=str(Settings().prometheus_url)).respond(500)
     sources = TelemetrySources.from_settings(Settings(), http_client)
     provider = LiveProvider(sources, clock=lambda: WINDOW.end)
-    result = await provider.search_logs("gateway", WINDOW, LogQuery(contains="needle", limit=5))
+    result = await provider.search_logs("gateway", WINDOW, LogQuery(min_level=LogLevel.ERROR, limit=5))
     assert (result.status, result.items, result.truncated) == ("ok", [], True)
     assert logql.MAX_SCANNED_LINES <= served <= logql.MAX_SCANNED_LINES * 1.1

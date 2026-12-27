@@ -56,7 +56,9 @@ an alert once it is resolved; `LiveProvider` reads those from the `ALERTS` serie
 ## What counts as recorded
 - `PROM_RETENTION` and `LOKI_RETENTION` in `.env` tell the copilot how far back the two remember. They must equal the
   values the stack was started with.
-- An empty window is only quiet if something was recorded in it: a sample of `up{job="otel-collector"}` for metrics,
-  alerts and spans, a line of any service for logs. Otherwise the answer is `outside_coverage`.
-- Loki filters by the raw text, and secrets are sorted out afterwards. A search that has to read more than 5,000 lines
-  is `truncated`, also when all of them only matched inside a masked secret.
+- A window begins where its recording does: at the first sample of `up{job="otel-collector"}` for metrics, alerts and
+  spans, at the first line of any service for logs. Without either the answer is `outside_coverage`.
+- When those samples are missing for more than a minute later on, or Prometheus can't tell, the answer is `truncated`.
+  Lines that got lost while the collector was up, because Loki was down, go unnoticed.
+- Loki filters by the raw text, and secrets are sorted out afterwards. So that nothing shows whether a guess hit a
+  masked secret, every text search is `truncated` when the service wrote more than 5,000 lines in the window.

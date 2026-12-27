@@ -8,7 +8,7 @@ from typing import Any
 
 import httpx
 
-from copilot.engine.telemetry import LogRecord, TimeWindow
+from copilot.engine.telemetry import LogRecord
 from copilot.engine.telemetry.live.logql import SLIM_STAGES
 from copilot.engine.telemetry.sources.timestamps import to_unix_ns
 from tests.unit.engine.telemetry.contract.scenario import Scenario
@@ -31,9 +31,7 @@ def loki_answer(scenario: Scenario, request: httpx.Request) -> httpx.Response:
     """Answer a range query, or an instant query that counts lines per level."""
     records, params = scenario.logs, request.url.params
     if (asked := _SERVICES.fullmatch(params["query"])) and "|" in asked[1]:
-        # Some service of a running system always logs something.
-        is_off = scenario.outage is not None and is_inside(scenario.outage, params)
-        return httpx.Response(200, json=streams([] if is_off else [Entry(int(params["start"]), "alive")]))
+        return httpx.Response(200, json=streams(_signs_of_life(scenario, params)))
     if request.url.path.endswith("/query_range"):
         start, end = int(params["start"]), int(params["end"])
         found = [entry for entry in select(records, params["query"]) if start <= entry.ns < end]
@@ -78,8 +76,12 @@ def select(records: Sequence[LogRecord], logql: str) -> list[Entry]:
     return entries
 
 
-def is_inside(outage: TimeWindow, params: Mapping[str, str]) -> bool:
-    return to_unix_ns(outage.start) <= int(params["start"]) and int(params["end"]) <= to_unix_ns(outage.end)
+def _signs_of_life(scenario: Scenario, params: Mapping[str, str]) -> list[Entry]:
+    """The first line any service wrote: a running system logs all the time."""
+    start, end = int(params["start"]), int(params["end"])
+    if scenario.outage and to_unix_ns(scenario.outage.start) <= start < to_unix_ns(scenario.outage.end):
+        start = to_unix_ns(scenario.outage.end)
+    return [Entry(start, "alive")] if start < end else []
 
 
 def _slim(label: tuple[str, str]) -> tuple[str, str]:

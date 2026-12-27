@@ -62,13 +62,18 @@ class ServiceEdge(_Seen):
 
     `callee` is None when nothing at `target` reports spans (databases, caches). `caller_p95_ms` includes the
     network and `callee_p95_ms` does not, so a gap between them is time spent on the way.
+
+    When not every trace was read, all these come from an even sample. `unsampled_errors` are failed calls
+    found in the rest; `calls` is 0 when the sample has none. `first_seen` and `last_seen` cover both, and
+    the first call may have been earlier and the last one later.
     """
 
     caller: str
     callee: str | None = None
     target: str | None = None
-    calls: int = Field(ge=1)
+    calls: int = Field(ge=0)
     errors: int = Field(ge=0)
+    unsampled_errors: int | None = Field(default=None, ge=1)
     caller_p95_ms: float | None = Field(default=None, ge=0)
     callee_p95_ms: float | None = Field(default=None, ge=0)
 

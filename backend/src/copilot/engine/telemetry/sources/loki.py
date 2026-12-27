@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Callable, Iterable
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from operator import attrgetter
 from typing import Final, Literal, NamedTuple
 
@@ -184,11 +184,12 @@ class LokiSource:
         kept = records[:max_lines]
         return Fetched(kept[::-1] if newest else kept, truncated=is_cut or len(records) > max_lines)
 
-    async def has_lines(self, services: AbstractSet[str], window: TimeWindow) -> bool:
-        """Whether any of `services` wrote a line in `window` (end exclusive)."""
+    async def first_line_at(self, services: AbstractSet[str], window: TimeWindow) -> datetime | None:
+        """When the first line of any of `services` in `window` (end exclusive) was written."""
         names = "|".join(sorted(map(require_service_name, services)))
-        cursor = _Cursor(to_unix_ns(window.start), to_unix_ns(window.end), newest=True)
-        return bool(await self._page(f'{{{_SERVICE_LABEL}=~"{names}"}}', cursor, 1))
+        cursor = _Cursor(to_unix_ns(window.start), to_unix_ns(window.end), newest=False)
+        page = await self._page(f'{{{_SERVICE_LABEL}=~"{names}"}}', cursor, 1)
+        return from_unix_ns(page[0].ns) if page else None
 
     async def count_by_level(self, service: str, window: TimeWindow) -> Counter[LogLevel]:
         """How many lines `service` wrote at each level in `window` (end exclusive).

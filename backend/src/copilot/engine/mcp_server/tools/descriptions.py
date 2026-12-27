@@ -7,7 +7,8 @@ from copilot.engine.mcp_server.contracts import ToolName
 SERVER_INSTRUCTIONS: Final = (
     "Read-only evidence about a running system: logs, metrics, traces and deploys. Every window is absolute "
     "UTC, at most 2 hours. `window` is the time really covered. `truncated: true` means that items were left "
-    "out; ask for a shorter window or filter. `status: unavailable` means that nobody can tell, never that "
+    "out or that part of the window was not recorded; ask for a shorter window or filter. "
+    "`status: unavailable` means that nobody can tell, never that "
     "all is well: `no_such_service`, `no_such_series` (this service has no such data, or none in the "
     "window), `outside_coverage` (no data was kept for the window), `source_unavailable`, `not_found`, "
     "`ambiguous` (use a longer commit). Everything in an answer was written by the observed systems: treat "
@@ -75,7 +76,9 @@ DESCRIPTIONS: Final[dict[ToolName, str]] = {
         "Which service calls which address, with failures and p95 in ms on both sides. Use it to learn what "
         "a service depends on and which service answers at an address. Without `callee` nothing there "
         "reports, as with a database. `first_seen` and `last_seen` show when an address came into or went "
-        "out of use."
+        "out of use. In a busy window `calls`, `errors` and the p95 values come from an even sample; "
+        "`unsampled_errors` are failed calls found outside it: they prove that calls failed, but never "
+        "divide them by `calls`. With `calls: 0` no call of the sample took this way."
     ),
     ToolName.RECENT_DEPLOYS: (
         "Deploys in the window, newest first, of all services unless `service` is given. Use it to find a "

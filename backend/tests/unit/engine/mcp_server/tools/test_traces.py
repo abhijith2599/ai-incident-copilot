@@ -2,6 +2,7 @@ from itertools import pairwise
 from typing import Any
 
 from copilot.engine.mcp_server.contracts import ToolName
+from copilot.engine.mcp_server.tools.descriptions import DESCRIPTIONS
 from copilot.engine.telemetry import QueryResult, ServiceEdge, Span
 from copilot.engine.telemetry.analysis.traces import summarise
 from tests.unit.engine.mcp_server.tools.calling import ask
@@ -122,3 +123,13 @@ async def test_edges_with_failures_or_lost_time_come_first() -> None:
     answer = await ask(StubProvider(service_graph=QueryResult.ok(edges)), ToolName.SERVICE_GRAPH)
     assert [row["callee"] for row in answer["edges"][:2]] == ["broken", "slow"]
     assert answer["omitted_edges"] == 42 - len(answer["edges"])
+    assert "unsampled_errors" not in answer["edges"][0]
+
+
+async def test_failures_outside_the_sample_are_shown_first_and_explained() -> None:
+    fine = ServiceEdge(caller="a", callee="b", calls=9, errors=0, first_seen=at(0), last_seen=at(1))
+    hit = fine.model_copy(update={"callee": "c", "calls": 0, "unsampled_errors": 4})
+    provider = StubProvider(service_graph=QueryResult.ok([fine, hit], truncated=True))
+    first = (await ask(provider, ToolName.SERVICE_GRAPH))["edges"][0]
+    assert (first["callee"], first["calls"], first["errors"], first["unsampled_errors"]) == ("c", 0, 0, 4)
+    assert "unsampled_errors" in DESCRIPTIONS[ToolName.SERVICE_GRAPH]

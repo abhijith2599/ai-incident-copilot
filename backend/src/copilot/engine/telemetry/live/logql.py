@@ -1,6 +1,7 @@
 """LogQL stages for a `LogQuery`, and the same test in Python."""
 
 import json
+from collections import Counter
 from collections.abc import Iterable
 from functools import partial
 from typing import Final
@@ -12,7 +13,10 @@ from copilot.engine.telemetry.models import LogLevel, LogQuery, LogRecord
 from copilot.engine.telemetry.sources.loki import LEVEL_LABELS, LineFilter
 
 PAGE_SIZE: Final = 250  # lines; with tracebacks about 2 MB, which takes Loki seconds to send
-MAX_SCANNED_LINES: Final = 5000
+MAX_SEARCHED_LINES: Final = 5000  # a text search over more lines than this is never called complete
+# Twice as many, because pages overlap: a smaller window is always read to its end. Were it cut off, the
+# answer would show how many lines hold the text, also when it only stands in masked secrets.
+MAX_SCANNED_LINES: Final = 2 * MAX_SEARCHED_LINES
 SLIM_PAGE_SIZE: Final = 1000
 # The source code quoted in a traceback says nothing to `parse_traceback` but is two thirds of an error line.
 # Without it Loki answers about seven times faster.
@@ -35,6 +39,11 @@ def signature_filter(minimum: LogLevel, deadline: float | None = None) -> LineFi
     query = LogQuery(min_level=minimum)
     stages = _level_stage(minimum) + SLIM_STAGES
     return LineFilter(stages, partial(is_match, query), SLIM_PAGE_SIZE, MAX_SCANNED_LINES, deadline)
+
+
+def is_too_much(counts: Counter[LogLevel]) -> bool:
+    """Whether a text search over a window with these lines has to admit gaps, whatever it matched."""
+    return counts.total() > MAX_SEARCHED_LINES
 
 
 def is_match(query: LogQuery, record: LogRecord) -> bool:
