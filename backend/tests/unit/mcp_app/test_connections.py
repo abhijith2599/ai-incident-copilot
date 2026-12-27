@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import socket
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -18,6 +19,7 @@ from tests.unit.mcp_app.harness import WINDOW, Served, Store, settings_in
 
 DEADLINE_S = 1.0
 IDLE = MAX_CONNECTIONS + 6
+PIPELINED = 100_000
 HOST = "127.0.0.1:8100"
 HEALTH = f"GET /healthz HTTP/1.1\r\nHost: {HOST}\r\n\r\n".encode()
 HALF_HEADERS = f"POST /mcp HTTP/1.1\r\nHost: {HOST}\r\nContent-".encode()
@@ -28,10 +30,11 @@ Connection = tuple[asyncio.StreamReader, asyncio.StreamWriter]
 @pytest.fixture(autouse=True)
 def short_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("copilot.request_deadline.REQUEST_DEADLINE_S", DEADLINE_S)
+    monkeypatch.setattr("copilot.request_deadline.WRITE_STALL_S", DEADLINE_S, raising=False)
 
 
 @asynccontextmanager
-async def listening(tmp_path: Path) -> AsyncIterator[tuple[Served, int]]:
+async def listening(tmp_path: Path) -> AsyncIterator[tuple[Served, int, uvicorn.Server]]:
     """The server as `main` runs it, on a free port."""
     settings = settings_in(tmp_path)
     app = create_mcp_app(settings, Store().as_store())
@@ -44,7 +47,7 @@ async def listening(tmp_path: Path) -> AsyncIterator[tuple[Served, int]]:
     key = ensure_key_pair(settings.mcp_private_key_file, settings.mcp_public_key_file)
     try:
         # The store of this object is unused: only its tokens are.
-        yield Served(app, Store(), key), server.servers[0].sockets[0].getsockname()[1]
+        yield Served(app, Store(), key), server.servers[0].sockets[0].getsockname()[1], server
     finally:
         server.should_exit = True
         server.force_exit = True
@@ -111,7 +114,7 @@ async def call(served: Served, port: int) -> int:
 
 
 async def test_unfinished_requests_do_not_keep_the_server_busy(tmp_path: Path) -> None:
-    async with listening(tmp_path) as (served, port):
+    async with listening(tmp_path) as (served, port, _):
         kept_alive = await connect(port, HEALTH)
         await kept_alive[0].readuntil(b'{"status":"ok"}')
         kept_alive[1].write(HALF_HEADERS)
@@ -139,12 +142,12 @@ async def test_an_answer_that_takes_longer_than_the_deadline_is_not_cut(
         return await read(self, *args)  # type: ignore[arg-type]  # passed through unchanged
 
     monkeypatch.setattr(SnapshotProvider, "log_examples", slow)
-    async with listening(tmp_path) as (served, port):
+    async with listening(tmp_path) as (served, port, _):
         assert await call(served, port) == 200
 
 
 async def test_a_refused_request_does_not_keep_its_connection_by_sending_on(tmp_path: Path) -> None:
-    async with listening(tmp_path) as (_, port):
+    async with listening(tmp_path) as (_, port, _):
         refused = await connect(port, post_head("not-a-token", 1000))
         assert (await refused[0].readuntil(b"\r\n")).startswith(b"HTTP/1.1 401")
         sending = asyncio.create_task(trickle(refused[1]))
@@ -154,8 +157,31 @@ async def test_a_refused_request_does_not_keep_its_connection_by_sending_on(tmp_
 
 
 async def test_a_connection_between_requests_is_closed(tmp_path: Path) -> None:
-    async with listening(tmp_path) as (_, port):
+    async with listening(tmp_path) as (_, port, _):
         idle = await connect(port, HEALTH)
         await idle[0].readuntil(b'{"status":"ok"}')
 
         assert await closed_by_server(idle, DEADLINE_S + 1)
+
+
+async def test_a_client_that_reads_nothing_is_disconnected(tmp_path: Path) -> None:
+    async with listening(tmp_path) as (_, port, server):
+        deaf = socket.socket()
+        deaf.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        deaf.setblocking(False)
+        loop = asyncio.get_running_loop()
+        await loop.sock_connect(deaf, ("127.0.0.1", port))
+        # Far more answers than the socket buffers hold, so the server ends up waiting in a write.
+        sending = asyncio.create_task(loop.sock_sendall(deaf, HEALTH * PIPELINED))
+        try:
+            async with asyncio.timeout(60):
+                while not server.server_state.connections:  # noqa: ASYNC110  # uvicorn has no event
+                    await asyncio.sleep(0.01)
+                # Without reading: that would let the server write again.
+                while server.server_state.connections:  # noqa: ASYNC110
+                    await asyncio.sleep(0.1)
+        finally:
+            sending.cancel()
+            with contextlib.suppress(asyncio.CancelledError, OSError):
+                await sending
+            deaf.close()
