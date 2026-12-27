@@ -73,6 +73,13 @@ def edge_to(edges: Iterable[Json], caller: str, address: str) -> Json | None:
     return next((edge for edge in hits if edge.get("target", "").startswith(address)), None)
 
 
+def time_between(edge: Json | None) -> float:
+    """The p95 at the caller that the called service does not account for; 0 for calls that did not exist."""
+    if edge is None:
+        return 0
+    return round(float(edge.get("caller_p95_ms", 0) - edge.get("callee_p95_ms", 0)), 1)
+
+
 def iso(moment: datetime) -> str:
     """A time as a tool argument."""
     return moment.strftime("%Y-%m-%dT%H:%M:%SZ")
