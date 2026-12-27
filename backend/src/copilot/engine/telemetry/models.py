@@ -33,14 +33,15 @@ def _to_utc(value: datetime) -> datetime:
         raise ValueError("date out of range") from exc
 
 
-def _truncate_message(value: str) -> str:
+def cap_message(value: str) -> str:
+    """`value` cut to the cap for messages. The mark at the end tells the masking that a word may be half."""
     if len(value) <= MAX_MESSAGE_CHARS:
         return value
     return value[: MAX_MESSAGE_CHARS - len(TRUNCATION_MARK)] + TRUNCATION_MARK
 
 
 UtcDatetime = Annotated[AwareDatetime, AfterValidator(_to_utc)]
-LogMessage = Annotated[str, AfterValidator(_truncate_message)]
+LogMessage = Annotated[str, AfterValidator(cap_message)]
 Attributes = dict[str, Any]
 
 
