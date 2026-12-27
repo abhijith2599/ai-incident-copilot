@@ -26,7 +26,9 @@ x-shoplite-app: &shoplite-app
 # The tool server and its migration: no env_file, so no provider key can reach them.
 x-mcp-hardening: &mcp-hardening
   image: copilot-mcp:latest
-  # The observed shop is on the default network only, so it cannot open a connection to the tool server.
+  # Away from the default network of the observed shop: defence in depth, not isolation. Docker Desktop lets
+  # a container reach the ports published on the host's loopback, so the token and the connection limits of
+  # the server are what protects it.
   networks: [tools]
   profiles: [core]
   logging: *default-logging
@@ -56,7 +58,8 @@ services:
   postgres:
     <<: *restart
     image: paradedb/paradedb:0.28.3-pg17
-    networks: [default, tools]
+    # Not on the shop's network: it holds the audit log. The host port is still reachable through Docker Desktop.
+    networks: [tools]
     profiles: [core]
     logging: *default-logging
     environment:
@@ -414,7 +417,7 @@ services:
       retries: 20
 
 networks:
-  # The tool server and what it, or its caller, needs. Never a service of the observed shop.
+  # The tool server, its database and what else it, or its caller, needs. No service of the observed shop.
   tools:
 
 volumes:

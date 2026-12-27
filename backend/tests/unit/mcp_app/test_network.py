@@ -1,7 +1,12 @@
-"""The observed shop shares no compose network with the tool server."""
+"""Compose networks: the observed shop shares none with the tool server or the database of the audit log.
+
+Defence in depth, not isolation: Docker Desktop lets a container reach ports published on the host's loopback.
+The tool server's defences are the token and the limits on its connections.
+"""
 
 from pathlib import Path
 
+import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -16,16 +21,18 @@ def _networks() -> dict[str, set[str]]:
     }
 
 
-def test_27_the_shop_cannot_reach_the_tool_server() -> None:
+@pytest.mark.parametrize("protected", ["mcp", "postgres"])
+def test_27_the_shop_shares_no_network_with(protected: str) -> None:
     networks = _networks()
 
     for name in (*SHOP, "locust"):
-        assert not networks[name] & networks["mcp"], name
+        assert not networks[name] & networks[protected], name
 
 
-def test_27_the_tool_server_reaches_its_backends_and_the_api_reaches_it() -> None:
+def test_27_the_tool_server_reaches_its_backends_and_the_api_reaches_both() -> None:
     networks = _networks()
 
     for name in (*BACKENDS, "api"):
         assert networks[name] & networks["mcp"], name
     assert networks["migrate"] & networks["postgres"]
+    assert networks["api"] & networks["postgres"]
