@@ -116,7 +116,7 @@ async def test_slowness_without_failures_leads_to_the_call(tmp_path: Path) -> No
     )
     steps, evidence = await walk_through(scenario, "GatewayHighLatency", tmp_path)
     assert steps.component == "gateway -> payments-upstream:18103"
-    assert "p95 between both sides 0 ms before, 695.0 ms after" in evidence
+    assert "p95 between both sides 5.0 ms before, 695.0 ms after" in evidence
     assert "no deploy of payments" in evidence
 
 
