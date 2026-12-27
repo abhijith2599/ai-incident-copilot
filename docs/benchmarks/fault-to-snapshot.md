@@ -14,7 +14,7 @@ moment the fault took effect.
 | Rows (metrics / logs / spans) | 1,701 / 13,132 / 56,585 | 1,701 / 17,286 / 55,358 | 1,701 / 11,960 / 56,861 |
 | Size | 2.0 MB | 2.1 MB | 2.0 MB |
 | Longest pause between gateway requests | 8.0 s | 3.2 s | 3.7 s |
-| Failed checkouts when the fault began (2 min) | 9 % | 2 % | 0 % |
+| Failed checkouts when the fault began (2 min) | 9 % | 2-3 % | 0 % |
 | Checkout p95 in the 20 minutes before | 70 ms | 133 ms | 71 ms |
 | Host CPU, mean / worst 90 s | 46 % / 60 % | 19 % / 22 % | 18 % / 19 % |
 
@@ -26,7 +26,8 @@ moment the fault took effect.
   for half an hour (Redis URL). For 34 cases, plan about 18 hours on an idle machine.
 - The bad deploy ran while the laptop was fairly busy (46 % CPU, limit 50 %).
 - **Limits:** one run per fault, variation 1 only.
-- The `bad_deploy` snapshot is committed for CI and its answer is public, so it never counts in scores.
+- This table gives the answers away and the tools were tried out on these three, so **none of them counts in scores**.
+  The `bad_deploy` snapshot is committed for CI. Scored cases are recorded later and their answers stay private.
 
 ## First runs (2026-12-25)
 These prove only that the pipeline works: they contain earlier faults and a pause in the traffic, and the events in them
