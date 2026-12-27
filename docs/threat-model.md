@@ -39,10 +39,12 @@ untrusted: whoever can send a request to the shop can put text into its logs.
 - Free text of a visible service can mention a hidden one, so a role that must not learn about a service should not read
   the logs of its callers.
 - A token can't be revoked before it expires.
-- **The compose stack is a local demo, not a production network.** On Docker Desktop a container can reach ports that
-  are published on the host's 127.0.0.1, so the shop could still open a connection to the tool server or, with the
-  default local password, to its database. The token protects the tools; a real deployment also needs its own network,
+- **The compose stack is a local demo, not a production network.** Separate compose networks hide names, not
+  addresses: on Docker Desktop a container can still reach published host ports and the addresses of other networks. So
+  the shop could connect to the tool server and, with the default local password, to its database and forge audit rows. The token protects the tools; a real deployment also needs its own network,
   its own database password and a login that can only add audit rows.
+- Many subjects with valid tokens can together take all places for calls. Tokens are given out by the operator.
+- A client that keeps reconnecting can fill the connection limit for up to ten seconds at a time.
 - The rate limit lives in the process: a second instance would have its own.
 - If the database stops while a tool runs, the answer is still returned and its outcome is missing from the audit log.
 - Masking knows common key formats and passwords in addresses. A secret in another form passes.
