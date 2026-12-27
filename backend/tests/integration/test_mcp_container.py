@@ -65,8 +65,9 @@ def test_27_the_port_is_published_on_loopback_only(container: dict[str, Any]) ->
 
 
 def test_27_the_image_holds_no_private_key_answers_or_fault_state(container: dict[str, Any]) -> None:
+    # -xdev: the image's own files. The mounted key folder is listed by itself.
     script = (
         "find / -xdev \\( -name '*.pem' -path '*mcp*' -o -name ground_truth -o -name evals "
-        "-o -name shoplite-runtime \\) 2>/dev/null; true"
+        "-o -name shoplite-runtime \\) 2>/dev/null; ls -A /run/mcp/public"
     )
-    assert _docker("exec", container["Id"], "sh", "-c", script).split() == ["/run/mcp/public/public.pem"]
+    assert _docker("exec", container["Id"], "sh", "-c", script).split() == ["public.pem"]
