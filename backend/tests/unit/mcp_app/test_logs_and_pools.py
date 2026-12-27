@@ -1,5 +1,6 @@
 """What the host adds around the access checks: scrubbed server errors and the audit log's own pool."""
 
+import asyncio
 import logging
 import socket
 from collections.abc import Callable
@@ -11,6 +12,7 @@ import pytest
 from copilot.core.config import Settings
 from copilot.core.db import Database, create_database
 from copilot.engine.mcp_server.admission import MAX_CALLS, MAX_REFUSALS
+from copilot.engine.mcp_server.log_guard import describe
 from copilot.mcp_app import create_mcp_app, postgres_store
 from tests.unit.engine.mcp_server.access.conftest import written_logs
 from tests.unit.mcp_app.harness import Store, settings_in
@@ -77,3 +79,10 @@ def test_22_asyncio_reports_no_exception_text(tmp_path: Path, written_logs: Call
     assert "db.internal.example" not in logs
     assert "Future exception was never retrieved" in logs
     assert "gaierror" in logs
+
+
+def test_a_timeout_is_named_and_not_the_cancellation_behind_it() -> None:
+    error = TimeoutError()
+    error.__cause__ = asyncio.CancelledError()
+
+    assert describe(error).startswith("TimeoutError")

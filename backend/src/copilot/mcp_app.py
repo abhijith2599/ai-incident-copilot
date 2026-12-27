@@ -153,9 +153,15 @@ def _manage_resources(
             try:
                 await store.check()
             except Exception as exc:
-                log.error("mcp_database_unavailable", error=describe(exc))
+                failure = AuditUnreachableError()
+                log.error(
+                    "mcp_database_unavailable",
+                    code=failure.code,
+                    reason=failure.detail,
+                    error=describe(exc),
+                )
                 # `from None`: the server prints this traceback, and driver errors name the database.
-                raise AuditUnreachableError from None
+                raise failure from None
             async with serve(starlette):
                 yield
         finally:

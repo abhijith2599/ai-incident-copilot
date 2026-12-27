@@ -49,7 +49,8 @@ def guard_server_logs() -> None:
 def describe(error: BaseException) -> str:
     """Name the error at the root and the function that raised it, without its message or file."""
     for _ in range(_MAX_CAUSES):
-        if error.__cause__ is None:
+        # A timeout is what happened; its cause is only the cancellation that carried it out.
+        if error.__cause__ is None or isinstance(error, TimeoutError):
             break
         error = error.__cause__
     return f"{type(error).__name__} in {_innermost(error.__traceback__)}"
