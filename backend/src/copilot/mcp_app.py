@@ -6,7 +6,7 @@ tell nothing but up or down. It starts only with a public key, a valid policy an
 
 import sys
 from collections.abc import AsyncIterator, Awaitable, Callable
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from dataclasses import dataclass
 from typing import Final
 
@@ -197,7 +197,8 @@ def main() -> int:
         log.error("mcp_startup_failed", code=exc.code, error=exc.detail)
         return 1
     server = uvicorn.Server(server_config(app, settings))
-    server.run()
+    with suppress(KeyboardInterrupt):  # Ctrl+C; uvicorn has shut down properly before it repeats the signal
+        server.run()
     return 0 if server.started else 1
 
 

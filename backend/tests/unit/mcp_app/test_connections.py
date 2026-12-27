@@ -132,9 +132,9 @@ async def test_unfinished_requests_do_not_keep_the_server_busy(tmp_path: Path) -
         assert await call(served, port) == 200
 
 
-async def test_an_answer_that_takes_longer_than_the_deadline_is_not_cut(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+@pytest.fixture
+def slow_tool(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A tool that takes longer than both deadlines."""
     read = SnapshotProvider.log_examples
 
     async def slow(self: SnapshotProvider, *args: object) -> object:
@@ -142,8 +142,25 @@ async def test_an_answer_that_takes_longer_than_the_deadline_is_not_cut(
         return await read(self, *args)  # type: ignore[arg-type]  # passed through unchanged
 
     monkeypatch.setattr(SnapshotProvider, "log_examples", slow)
+
+
+@pytest.mark.usefixtures("slow_tool")
+async def test_an_answer_that_takes_longer_than_the_deadline_is_not_cut(tmp_path: Path) -> None:
     async with listening(tmp_path) as (served, port, _):
         assert await call(served, port) == 200
+
+
+@pytest.mark.usefixtures("slow_tool")
+async def test_a_client_that_caught_up_with_reading_is_not_disconnected(tmp_path: Path) -> None:
+    async with listening(tmp_path) as (served, port, server):
+        calling = asyncio.create_task(call(served, port))
+        while not server.server_state.connections:  # noqa: ASYNC110  # uvicorn has no event
+            await asyncio.sleep(0.01)
+        (connection,) = server.server_state.connections
+        connection.pause_writing()  # as asyncio does when the send buffer is full, and has emptied again
+        connection.resume_writing()
+
+        assert await calling == 200
 
 
 async def test_a_refused_request_does_not_keep_its_connection_by_sending_on(tmp_path: Path) -> None:

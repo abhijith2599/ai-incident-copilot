@@ -4,6 +4,8 @@ from pathlib import Path
 
 import anyio
 import pytest
+import uvicorn
+from starlette.applications import Starlette
 
 from copilot.engine.mcp_server.contracts import Role, ToolName
 from copilot.engine.mcp_server.errors import AuditUnreachableError, KeyFileError, PolicyFileError
@@ -102,3 +104,14 @@ def test_the_command_exits_with_a_message_when_it_cannot_be_set_up(
     monkeypatch.setenv("MCP_PUBLIC_KEY_FILE", str(tmp_path / "missing.pem"))
     monkeypatch.setattr("copilot.mcp_app.configure_logging", lambda *_: None)
     assert main() == 1
+
+
+def test_ctrl_c_ends_the_command_without_an_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    def run(server: uvicorn.Server) -> None:
+        server.started = True
+        raise KeyboardInterrupt  # uvicorn shuts down first and then repeats the signal
+
+    monkeypatch.setattr("copilot.mcp_app.create_mcp_app", lambda _: Starlette())
+    monkeypatch.setattr("copilot.mcp_app.configure_logging", lambda *_: None)
+    monkeypatch.setattr(uvicorn.Server, "run", run)
+    assert main() == 0
