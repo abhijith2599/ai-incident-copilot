@@ -43,6 +43,11 @@ async def test_the_server_accepts_the_token_of_a_replay_with_the_public_key_alon
     assert accepted.claims["exp"] - accepted.claims["iat"] <= 3600
 
 
+def test_a_throwaway_key_reads_no_live_data() -> None:
+    with pytest.raises(ValueError, match="snapshot"):
+        RunTokenSource.throwaway(RUN, "live")
+
+
 def test_two_replays_have_different_keys() -> None:
     one, other = RunTokenSource.throwaway(RUN, SCOPE), RunTokenSource.throwaway(RUN, SCOPE)
 

@@ -11,7 +11,13 @@ from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from copilot.engine.agent.errors import ToolAccessError
 from copilot.engine.mcp_server.auth import mint_token
-from copilot.engine.mcp_server.contracts import MAX_JWT_LIFETIME, Caller, Role, Scope
+from copilot.engine.mcp_server.contracts import (
+    MAX_JWT_LIFETIME,
+    SNAPSHOT_PREFIX,
+    Caller,
+    Role,
+    Scope,
+)
 
 # A token is replaced this long before its end, which covers a slow call and a clock that runs ahead.
 RENEW_BEFORE: Final = timedelta(minutes=5)
@@ -51,7 +57,12 @@ class RunTokenSource:
         """For replays: a new key pair in memory, so that no key file is read.
 
         The server of the replay has to be given `public_key_pem`.
+
+        Raises:
+            ValueError: The scope is not a snapshot; a replay never reads live data.
         """
+        if not scope.startswith(SNAPSHOT_PREFIX):
+            raise ValueError("a throwaway key is only for a snapshot scope")
         return cls(Ed25519PrivateKey.generate(), run_id, scope)
 
     @property
