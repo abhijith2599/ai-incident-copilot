@@ -118,3 +118,27 @@ def test_hostile_text_is_only_text() -> None:
 def test_dropped_citations_are_counted() -> None:
     assert "nothing about their subject: 2" in printed(citations_dropped=2)
     assert "nothing about their subject" not in printed()
+
+
+def refused(reason: str, *tools: str) -> list[dict[str, Any]]:
+    return [{"check": wanted(tool, service="web"), "reason": reason} for tool in tools]
+
+
+def test_a_few_refused_checks_keep_why_they_were_wanted() -> None:
+    text = printed(rejected_checks=refused("no round left", "diff", "diff", "get_trace"))
+
+    assert text.count("- check not made, no round left: diff web (It would decide.)") == 2
+    assert text.count("check not made") == 3
+
+
+def test_many_refused_checks_share_a_line_for_each_reason() -> None:
+    tools = ["cpu_cores"] * 30 + ["diff"] * 2 + ["get_trace", "log_errors", "slow_traces"]
+    many = refused("too many checks", *tools) + refused("already asked", "diff")
+
+    text = " ".join(printed(rejected_checks=many).split())
+
+    assert text.count("not made") == 2
+    assert (
+        "- 35 checks not made, too many checks: cpu_cores web (30x), diff web (2x), get_trace web (1x) "
+        "and 2 more - check not made, already asked: diff web (It would decide.)"
+    ) in text
