@@ -54,6 +54,27 @@ jobs:
       - run: uv run python scripts/check_no_ground_truth_mounts.py
       - run: uv run python scripts/check_image_contents.py
       - run: uv run python scripts/check_snapshot_leakage.py
+      # The image as it ships, with nothing but the committed snapshot and recording: no network, no key, no
+      # database and no .env. How to record again: tests/fixtures/recordings/README.md.
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: infra/api.Dockerfile
+          target: api
+          tags: copilot-api:replay
+          load: true
+          # The layers that the mcp container job builds; only that job writes them.
+          cache-from: type=gha,scope=mcp
+      - name: Replay a recorded run without network, keys or database
+        run: |
+          docker run --rm --network none --read-only --tmpfs /tmp --workdir /tmp \
+            -v "$PWD/tests/fixtures/snapshots/recorded:/replay/snapshots:ro" \
+            -v "$PWD/tests/fixtures/recordings:/replay/recordings:ro" \
+            -e SNAPSHOT_DIR=/replay/snapshots \
+            -e MCP_POLICY_FILE=/app/config/mcp/policy.yaml \
+            -e METRIC_QUERIES_FILE=/app/config/telemetry/metrics.yaml \
+            copilot-api:replay copilot replay /replay/recordings/inc-20261227T010000Z-4e1894.json
       - name: Commit messages of this PR
         if: github.event_name == 'pull_request'
         env:
