@@ -1,7 +1,9 @@
 """The recording file: the same bytes everywhere, and nothing damaged gets in."""
 
+import errno
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -161,3 +163,32 @@ def test_a_recording_with_a_secret_is_not_written(tmp_path: Path, changed: Recor
 
     assert "s3s3" not in str(error.value) and "record again" not in str(error.value)
     assert not path.exists()
+
+
+@pytest.mark.parametrize("step", ["fsync", "replace"])
+def test_a_full_disk_leaves_the_old_file_and_nothing_else(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, step: str
+) -> None:
+    def full(*_: object) -> None:
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    path = tmp_path / "run.json"
+    write_recording(path, recording())
+    before = path.read_bytes()
+    monkeypatch.setattr(os if step == "fsync" else Path, step, full)
+
+    with pytest.raises(OSError, match="No space left"):
+        write_recording(path, recording("[1]"))
+
+    assert path.read_bytes() == before
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_an_older_recording_is_replaced(tmp_path: Path) -> None:
+    path = tmp_path / "run.json"
+    write_recording(path, recording())
+
+    write_recording(path, recording("[1]"))
+
+    assert read_recording(path) == recording("[1]")
+    assert list(tmp_path.iterdir()) == [path]
