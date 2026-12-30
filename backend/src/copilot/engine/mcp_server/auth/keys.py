@@ -39,7 +39,7 @@ def ensure_key_pair(private_path: Path, public_path: Path) -> Ed25519PrivateKey:
         raise KeyFileError("the private and the public key need different files")
     if not private_path.exists():
         _create_private_key(private_path)
-    key = _load_private_key(private_path)
+    key = load_private_key(private_path)
     public_pem = key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
     _drop_empty_folder(public_path)
     if not public_path.exists():
@@ -94,7 +94,8 @@ def _write_whole(target: Path, content: bytes) -> Path:
     return draft
 
 
-def _load_private_key(path: Path) -> Ed25519PrivateKey:
+def load_private_key(path: Path) -> Ed25519PrivateKey:
+    """Read the signing key; raise `KeyFileError` for anything else."""
     try:
         key = load_pem_private_key(_read(path), password=None)
     except (ValueError, TypeError) as exc:

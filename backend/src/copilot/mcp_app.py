@@ -79,19 +79,22 @@ def postgres_store(settings: Settings) -> AuditStore:
     return AuditStore(audit, PostgresAuditLog(probing.sessions).check, close)
 
 
-def create_mcp_app(settings: Settings, store: AuditStore | None = None) -> Starlette:
+def create_mcp_app(
+    settings: Settings, store: AuditStore | None = None, *, key: Ed25519PublicKey | None = None
+) -> Starlette:
     """Build the ASGI app.
 
     Args:
         settings: Key, policy, snapshot and database locations.
         store: Where calls are recorded; tests pass an in-memory one. The served process uses Postgres.
+        key: Checks the tokens in place of the key file, for a replay in one process.
 
     Raises:
         KeyFileError: There is no usable public key.
         PolicyFileError: The policy cannot be read or has a mistake.
     """
     guard_server_logs()
-    key = load_public_key(settings.mcp_public_key_file)
+    key = key or load_public_key(settings.mcp_public_key_file)
     policy = load_policy(settings.mcp_policy_file)
     store = store or postgres_store(settings)
     client = httpx.AsyncClient(timeout=settings.telemetry_timeout_s)

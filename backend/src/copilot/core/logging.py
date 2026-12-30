@@ -14,7 +14,7 @@ import logging
 import sys
 from collections.abc import Mapping
 from logging.handlers import TimedRotatingFileHandler
-from typing import Any
+from typing import Any, TextIO
 
 import structlog
 from pydantic import BaseModel
@@ -100,13 +100,13 @@ def _formatter(renderer: Processor) -> logging.Formatter:
     )
 
 
-def _build_handlers(settings: Settings, process_name: str) -> list[logging.Handler]:
+def _build_handlers(settings: Settings, process_name: str, stream: TextIO) -> list[logging.Handler]:
     console_renderer: Processor = (
         structlog.processors.JSONRenderer()
         if settings.log_json
         else structlog.dev.ConsoleRenderer(colors=False)
     )
-    console = logging.StreamHandler(sys.stdout)
+    console = logging.StreamHandler(stream)
     console.set_name(f"{HANDLER_NAME_PREFIX}-console")
     console.setFormatter(_formatter(console_renderer))
     handlers: list[logging.Handler] = [console]
@@ -135,10 +135,13 @@ def _replace_own_handlers(root: logging.Logger, handlers: list[logging.Handler])
         root.addHandler(handler)
 
 
-def configure_logging(settings: Settings, process_name: str = DEFAULT_PROCESS_NAME) -> None:
+def configure_logging(
+    settings: Settings, process_name: str = DEFAULT_PROCESS_NAME, *, stream: TextIO | None = None
+) -> None:
     """Set up logging for the whole process (`api` or `worker`). Safe to call more than once.
 
-    Call it before anything else logs: records emitted earlier bypass redaction.
+    Call it before anything else logs: records emitted earlier bypass redaction. A command that prints a
+    result passes stderr as `stream`, which is stdout otherwise.
     """
     structlog.configure(
         processors=[*_shared_processors(), structlog.stdlib.ProcessorFormatter.wrap_for_formatter],
@@ -148,7 +151,7 @@ def configure_logging(settings: Settings, process_name: str = DEFAULT_PROCESS_NA
     )
     root = logging.getLogger()
     root.setLevel(settings.log_level)
-    _replace_own_handlers(root, _build_handlers(settings, process_name))
+    _replace_own_handlers(root, _build_handlers(settings, process_name, stream or sys.stdout))
     for name, level in settings.noisy_loggers.items():
         logging.getLogger(name).setLevel(level)
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):

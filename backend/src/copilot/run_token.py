@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Final
 from uuid import UUID, uuid4
 
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from copilot.engine.agent.errors import ToolAccessError
@@ -56,7 +56,7 @@ class RunTokenSource:
     def throwaway(cls, run_id: UUID, scope: Scope) -> "RunTokenSource":
         """For replays: a new key pair in memory, so that no key file is read.
 
-        The server of the replay has to be given `public_key_pem`.
+        The server of the replay has to be given `public_key`.
 
         Raises:
             ValueError: The scope is not a snapshot; a replay never reads live data.
@@ -66,9 +66,14 @@ class RunTokenSource:
         return cls(Ed25519PrivateKey.generate(), run_id, scope)
 
     @property
-    def public_key_pem(self) -> bytes:
+    def public_key(self) -> Ed25519PublicKey:
         """The key a server needs to accept these tokens."""
-        return self._key.public_key().public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+        return self._key.public_key()
+
+    @property
+    def public_key_pem(self) -> bytes:
+        """The same as the content of a key file."""
+        return self.public_key.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
 
     def token(self, *, renew: bool = False) -> str:
         """The current token, minted again when it is nearly over or `renew` asks for it."""
