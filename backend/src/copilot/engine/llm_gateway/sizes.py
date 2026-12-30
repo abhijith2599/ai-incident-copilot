@@ -16,10 +16,10 @@ class _BytesPerToken(NamedTuple):
     prose: float
 
 
-# Measured on our evidence: 1.6 characters per token on Gemini, 2.1 on Groq. On the prompt and the schema,
-# with the tokenizer of gpt-oss: 4.6 and 4.3. Each figure here is lower, to be on the safe side.
+# Measured with the tokenizer of gpt-oss: 2.5 to 2.7 characters per token for evidence, 4.6 for the prompt
+# and 4.3 for the schema. Gemini counted 1.6 for a request with all three. Each figure here is lower.
 _CAUTIOUS: Final = _BytesPerToken(data=1.5, prose=3.0)
-_MEASURED: Final = {Provider.GROQ: _BytesPerToken(data=2.0, prose=3.5)}
+_MEASURED: Final = {Provider.GROQ: _BytesPerToken(data=2.3, prose=3.5)}
 _TOKENS_PER_MESSAGE: Final = 10  # role and separators
 
 

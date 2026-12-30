@@ -4,6 +4,7 @@ import pytest
 
 from copilot.core.config import BACKEND_ROOT
 from copilot.engine.agent.contracts import Diagnosis
+from copilot.engine.agent.prompts.diagnose import SYSTEM
 from copilot.engine.llm_gateway.contracts import ChatMessage
 from copilot.engine.llm_gateway.registry import Provider, load_registry
 from copilot.engine.llm_gateway.schemas import strict_json_schema
@@ -21,17 +22,23 @@ def request_with(role: str, text: str, schema: dict[str, object] | None = None) 
 
 @pytest.mark.parametrize(("provider", "measured"), [(Provider.GEMINI, 8_946), (Provider.GROQ, 6_923)])
 def test_the_estimate_is_above_what_the_providers_counted(provider: Provider, measured: int) -> None:
-    # The feasibility check of 2026-12-30: 14,579 characters of evidence.
-    request = chat_request(messages=(ChatMessage(role="user", content="x" * 14_579),))
+    # The feasibility check of 2026-12-30: the prompt, the schema and 14,579 characters of evidence.
+    request = chat_request(
+        messages=(
+            ChatMessage(role="system", content=SYSTEM),
+            ChatMessage(role="user", content="x" * 14_579),
+        ),
+        json_schema=strict_json_schema(Diagnosis),
+    )
 
-    assert measured < estimate_input_tokens(provider, request) < measured * 1.15
+    assert measured < estimate_input_tokens(provider, request) < measured * 1.25
 
 
 def test_every_part_of_the_request_counts() -> None:
     base = request_with("user", "")
 
-    assert request_with("user", "x" * 700) == base + 350
-    assert request_with("assistant", "x" * 700) == base + 350
+    assert request_with("user", "x" * 690) == base + 300
+    assert request_with("assistant", "x" * 690) == base + 300
     assert request_with("system", "x" * 700) == base + 200
     assert request_with("user", "", {"a": "x" * 693}) >= base + 198
 
@@ -56,11 +63,11 @@ def test_a_full_diagnosis_and_its_repair_fit_the_failover_model() -> None:
     """The largest evidence, the real schema, room for a longer prompt, and an answer of usual length."""
     groq = load_registry(MODELS_FILE).model("groq-gpt-oss-120b")
     question = (
-        ChatMessage(role="system", content="x" * 1_200),
-        ChatMessage(role="user", content="x" * (8_500 + 200)),
+        ChatMessage(role="system", content="x" * 2_500),
+        ChatMessage(role="user", content="x" * 8_700),
     )
-    answer = ChatMessage(role="assistant", content="x" * 900)
-    problems = ChatMessage(role="user", content="x" * 200)
+    answer = ChatMessage(role="assistant", content="x" * 1_300)
+    problems = ChatMessage(role="user", content="x" * 300)
     request = chat_request(messages=(*question, answer, problems), json_schema=strict_json_schema(Diagnosis))
 
     assert estimate_input_tokens(Provider.GROQ, request) <= groq.max_input_tokens_per_call
