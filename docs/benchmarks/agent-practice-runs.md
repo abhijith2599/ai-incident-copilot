@@ -32,3 +32,27 @@ Also recorded per run: model calls and repairs, tool calls, tokens, time, and wh
 
 For comparison: a script without any model (`backend/scripts/walk_tools.py`) already finds the cause of all three. The agent
 has to be useful on incidents that a script was not written for, and these three cannot show that.
+
+## Results, set 1 (2026-12-30, commit `d87ebb9`)
+**6 right, 2 partial, 1 without a diagnosis.** No run blamed a harmless deploy or restart, and none was repeated.
+
+| Incident | Run | Result | Model calls (repairs) | Tokens in / out |
+|---|---|---|---|---|
+| Bad deploy | 1 | **Right:** the failing function, broken by the code change | 1 (0) | 4,677 / 338 |
+| Bad deploy | 2 | **Right:** the same, and names the commit | 1 (0) | 4,677 / 446 |
+| Bad deploy | 3 | **Right:** the newly deployed rounding | 2 (1) | 9,760 / 716 |
+| Wrong Redis address | 1 | **Right:** Redis refuses connections at the address `redis-upstream:16380` | 1 (0) | 4,322 / 419 |
+| Wrong Redis address | 2 | **Right:** the same, and says that the address is new | 1 (0) | 4,322 / 400 |
+| Wrong Redis address | 3 | **Right:** the same as run 1 | 1 (0) | 4,322 / 384 |
+| Slow network | 1 | **Not diagnosed:** the address stood in the field for the service, also after the repair | 2 (1) | 8,062 / 762 |
+| Slow network | 2 | **Partial:** the right connection, but `failing_dependency` instead of `network` | 1 (0) | 3,817 / 360 |
+| Slow network | 3 | **Partial:** the same | 2 (1) | 8,122 / 806 |
+
+No run used the second round. The planned calls alone (27 to 31 per run) held the evidence.
+
+What was changed because of this set, so all nine are run again: the descriptions of the fields `component` and `target`, the
+difference between `network` and `failing_dependency` in the prompt, and a repair text that says which service calls an
+address. All three are general, but they were found on these incidents.
+
+Before these runs, single calls with raw tool answers of the bad-deploy incident had been made on the same day to
+choose the models. They are no agent runs and are not counted.

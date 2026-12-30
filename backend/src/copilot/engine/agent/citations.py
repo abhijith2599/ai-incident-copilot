@@ -63,14 +63,29 @@ def without_careless_citations(diagnosis: Diagnosis, compressed: Compressed) -> 
 def _hypothesis_problems(hypothesis: Hypothesis, shown: Shown) -> list[str]:
     component, target = hypothesis.component, hypothesis.target
     if not any(component in item.services for item in shown.values()):
-        return [f"component {component!r} is no service in the evidence"]
+        return [f"component {component!r} is {_what_it_is(component, shown)}"]
     connection = Connection(service=component, address=target) if target is not None else None
     if connection and not any(connection in item.connections for item in shown.values()):
-        return [f"target {target!r} is no address that {component!r} calls in the evidence"]
+        problem = f"target {target!r} is no address that {component!r} calls in the evidence"
+        callers = _callers(connection.address, shown)
+        return [f"{problem}; it is called by {callers}" if callers else problem]
     if not _fitting(hypothesis, shown):
         cited = ", ".join(repr(evidence_id) for evidence_id in hypothesis.evidence_ids)
         return [f"{cited} shows nothing about {target or component!r}"]
     return []
+
+
+def _what_it_is(component: str, shown: Shown) -> str:
+    """Models mix up the two ends of a connection, so the answer says where the address belongs."""
+    callers = _callers(component, shown)
+    if not callers:
+        return "no service in the evidence"
+    return f"an address, not a service: it is called by {callers}; the caller is the component, it the target"
+
+
+def _callers(address: str, shown: Shown) -> str:
+    found = {it.service for item in shown.values() for it in item.connections if it.address == address}
+    return ", ".join(repr(service) for service in sorted(found))
 
 
 def _unknown_ids(cited: Iterable[str], shown: Shown) -> list[str]:

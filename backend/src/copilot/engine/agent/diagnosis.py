@@ -47,9 +47,11 @@ class _Answered(BaseModel):
 class Hypothesis(_Answered):
     """A possible root cause."""
 
-    component: PlainText = Field(description="The service, database or cache where the cause is.")
+    component: PlainText = Field(
+        description="A service name, never an address. For a fault on a connection: the caller."
+    )
     target: PlainText | None = Field(
-        description="The address on one of the component's connections, if the cause is there; else null."
+        description="The address that the component calls, if the fault is on that connection; else null."
     )
     category: Category
     claim: Sentence = Field(description="The cause in one sentence.")
