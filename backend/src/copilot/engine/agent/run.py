@@ -4,7 +4,7 @@ import asyncio
 from collections.abc import Coroutine
 from typing import Any, Final
 
-from copilot.core.errors import AppError
+from copilot.core.errors import AppError, DatabaseLostError
 from copilot.core.logging import get_logger
 from copilot.core.messages import CoreMessages
 from copilot.engine.agent.contracts import AgentDeps, RunReport, RunRequest, RunStatus, RunStop
@@ -25,6 +25,7 @@ async def run_agent(request: RunRequest, deps: AgentDeps) -> RunReport:
     status and raised again; an interrupted run is `deferred`.
 
     Raises:
+        DatabaseLostError: The store failed before there was a diagnosis to show.
         LlmDeferredError: No model could answer.
         NoOverviewError: The tools know nothing about the time of the alert.
         RunNotStoredError: The report is in the error, but not in the store.
@@ -70,7 +71,7 @@ async def _diagnose(request: RunRequest, deps: AgentDeps) -> RunReport:
     progress = Progress()
     try:
         return await _within_time(request, deps, progress)
-    except (LlmDeferredError, RunTimeoutError, ToolAccessError) as error:
+    except (DatabaseLostError, LlmDeferredError, RunTimeoutError, ToolAccessError) as error:
         _, stop = _ending(error)
         report = None if request.pinned else progress.first_diagnosis(stop.code)
         if report is None:
@@ -126,5 +127,8 @@ async def _to_the_end(work: Coroutine[Any, Any, None]) -> None:
 
 
 async def _limited(work: Coroutine[Any, Any, None]) -> None:
-    async with asyncio.timeout(_STORE_SECONDS):
-        await work
+    try:
+        async with asyncio.timeout(_STORE_SECONDS):
+            await work
+    except TimeoutError:
+        raise DatabaseLostError from None

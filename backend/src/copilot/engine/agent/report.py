@@ -30,6 +30,7 @@ REPORTED: Final = frozenset({RunStatus.DIAGNOSED, RunStatus.NOT_ENOUGH_EVIDENCE,
 
 STOP_CODE_PATTERN: Final = r"^[a-z][a-z0-9_.]{0,63}$"
 INTERRUPTED: Final = "interrupted"
+ABANDONED: Final = "abandoned"  # its process ended without storing an end
 
 
 class _Frozen(BaseModel):
@@ -39,7 +40,7 @@ class _Frozen(BaseModel):
 class RunStop(_Frozen):
     """Why a run ended without a report."""
 
-    # A `DeferReason`, the code of an `AppError`, or INTERRUPTED. Never the text of an error.
+    # A `DeferReason`, the code of an `AppError`, INTERRUPTED or ABANDONED. Never the text of an error.
     code: str = Field(pattern=STOP_CODE_PATTERN)
     retry_at: UtcDatetime | None = None  # when a limit is free again; only for `deferred`
 

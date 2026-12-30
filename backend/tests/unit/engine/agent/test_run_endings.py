@@ -1,19 +1,29 @@
 """However a run ends, the store hears of it, and what it was for is not lost."""
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 from uuid import UUID
 
 import pytest
 from structlog.testing import capture_logs
 
-from copilot.engine.agent.contracts import RunRequest, RunStatus, RunStop
+from copilot.core.errors import DatabaseLostError
+from copilot.engine.agent import run as run_module
+from copilot.engine.agent.contracts import Evidence, RunReport, RunRequest, RunStatus, RunStop
 from copilot.engine.agent.errors import RunNotStoredError, RunTimeoutError
 from copilot.engine.agent.run import run_agent
 from copilot.engine.agent.store import InMemoryRunStore
 from copilot.engine.llm_gateway.contracts import CallKey, ChatRequest, ChatResponse, Route
-from tests.unit.engine.agent.parts import ROUTE, QuietTools, ScriptedChat, deps, diagnosis, run_request
+from tests.unit.engine.agent.parts import (
+    ROUTE,
+    QuietTools,
+    ScriptedChat,
+    deps,
+    diagnosis,
+    run_request,
+    wanted,
+)
 
 
 class NeverAnswers(ScriptedChat):
@@ -158,3 +168,71 @@ async def test_a_broken_store_does_not_hide_why_a_run_stopped() -> None:
         await run_agent(run_request(), deps(ScriptedChat(fail), QuietTools(), BrokenStore(9)))
 
     assert [entry["event"] for entry in logs] == ["run_end_not_stored"]
+
+
+class LostInRoundTwo(InMemoryRunStore):
+    """A database that goes away after the first round, and is back for the end if `returns`."""
+
+    def __init__(self, *, returns: bool) -> None:
+        super().__init__()
+        self._rounds, self._returns = 0, returns
+
+    async def add_evidence(self, run_id: UUID, items: Sequence[Evidence]) -> None:
+        self._rounds += 1
+        if self._rounds > 2:  # triage and gather belong to the first one
+            raise DatabaseLostError
+        await super().add_evidence(run_id, items)
+
+    async def finish(self, run_id: UUID, status: RunStatus, **rest: Any) -> None:
+        if not self._returns:
+            raise DatabaseLostError
+        await super().finish(run_id, status, **rest)
+
+
+def wants_more(_: ChatRequest) -> dict[str, Any]:
+    return diagnosis(wanted_checks=[wanted("error_rate", service="orders")])
+
+
+async def two_rounds(store: InMemoryRunStore, *, pinned: bool) -> tuple[RunRequest, RunReport]:
+    request = run_request(pinned=pinned)
+    route = ROUTE.model_copy(update={"pinned": pinned})
+    parts = deps(ScriptedChat(wants_more), QuietTools(), store, route=route)
+    return request, await run_agent(request, parts)
+
+
+async def test_a_first_diagnosis_survives_the_loss_of_the_database() -> None:
+    with pytest.raises(RunNotStoredError) as caught:
+        await two_rounds(LostInRoundTwo(returns=False), pinned=False)
+
+    assert caught.value.report.status is RunStatus.NOT_ENOUGH_EVIDENCE
+    assert caught.value.report.second_round_problem == "database_lost"
+
+
+async def test_a_first_diagnosis_is_stored_when_the_database_is_back() -> None:
+    store = LostInRoundTwo(returns=True)
+
+    request, report = await two_rounds(store, pinned=False)
+
+    assert store.get(request.run_id).report == report
+    assert report.second_round_problem == "database_lost"
+
+
+async def test_a_pinned_run_without_its_database_gives_no_report() -> None:
+    store = LostInRoundTwo(returns=True)
+
+    with pytest.raises(DatabaseLostError, match="stopped answering"):
+        await two_rounds(store, pinned=True)
+
+    [stored] = store.entries()
+    assert (stored.status, stored.stop) == (RunStatus.FAILED, RunStop(code="database_lost"))
+
+
+async def test_a_store_that_never_answers_is_a_lost_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    class Silent(InMemoryRunStore):
+        async def start(self, request: RunRequest, route: Route) -> None:
+            await asyncio.Event().wait()
+
+    monkeypatch.setattr(run_module, "_STORE_SECONDS", 0.05)
+
+    with pytest.raises(DatabaseLostError):
+        await run_agent(run_request(), deps(ScriptedChat(), QuietTools(), Silent()))
