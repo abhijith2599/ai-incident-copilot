@@ -55,10 +55,12 @@ LOG_CONTEXT_KEYS = frozenset({"request_id", "run_id", "incident_id"})
 DEFAULT_LOG_RETENTION_DAYS = 14
 DEFAULT_DB_TIMEOUT_SECONDS = 30.0
 LogLevelName = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+# At DEBUG they log response headers, where a server may repeat a key of a shape that nothing here knows.
+HEADER_LOGGERS = ("httpcore", "httpcore2")
 DEFAULT_NOISY_LOGGERS: dict[str, LogLevelName] = {
     "httpx": "WARNING",
     "httpcore": "WARNING",
-    "httpx2": "WARNING",  # the MCP client; at DEBUG its core logs response headers
+    "httpx2": "WARNING",  # the MCP client
     "httpcore2": "WARNING",
     "asyncio": "WARNING",
     "sqlalchemy.engine": "WARNING",
