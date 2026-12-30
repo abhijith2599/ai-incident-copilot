@@ -5,7 +5,8 @@ from typing import Any
 from copilot.engine.llm_gateway.registry import Registry
 
 
-def registry(**changes: Any) -> Registry:
+def registry(*route: str, **changes: Any) -> Registry:
+    """`route` replaces the models of the strong route, `changes` the settings of model-a."""
     spec: dict[str, Any] = {
         "name": "model-a",
         "provider": "groq",
@@ -17,4 +18,7 @@ def registry(**changes: Any) -> Registry:
         "json_schema": True,
         "tools": True,
     }
-    return Registry.model_validate({"models": [spec | changes]})
+    other = spec | {"name": "model-z"}
+    named = spec | changes
+    routes = {"strong": list(route) or [named["name"], "model-z"]}
+    return Registry.model_validate({"models": [named, other], "routes": routes})

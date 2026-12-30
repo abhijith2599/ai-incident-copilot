@@ -23,6 +23,7 @@ from structlog.types import EventDict, Processor, WrappedLogger
 from copilot.core.config import Settings
 from copilot.core.constants import (
     ERROR_DETAIL_PATTERN,
+    HEADER_LOGGERS,
     LOG_CONTEXT_KEYS,
     REDACTED,
     SECRET_VALUE_PATTERN,
@@ -135,6 +136,18 @@ def _replace_own_handlers(root: logging.Logger, handlers: list[logging.Handler])
         root.addHandler(handler)
 
 
+def _set_library_levels(settings: Settings) -> None:
+    # The settings may leave the header loggers out, or name only a child such as httpcore.http11.
+    for name, level in {
+        **dict.fromkeys(HEADER_LOGGERS, settings.log_level),
+        **settings.noisy_loggers,
+    }.items():
+        logger = logging.getLogger(name)
+        logger.setLevel(level)
+        if name.partition(".")[0] in HEADER_LOGGERS:
+            logger.setLevel(max(logger.level, logging.INFO))
+
+
 def configure_logging(
     settings: Settings, process_name: str = DEFAULT_PROCESS_NAME, *, stream: TextIO | None = None
 ) -> None:
@@ -152,8 +165,7 @@ def configure_logging(
     root = logging.getLogger()
     root.setLevel(settings.log_level)
     _replace_own_handlers(root, _build_handlers(settings, process_name, stream or sys.stdout))
-    for name, level in settings.noisy_loggers.items():
-        logging.getLogger(name).setLevel(level)
+    _set_library_levels(settings)
     for name in ("uvicorn", "uvicorn.error", "uvicorn.access"):
         uvicorn_logger = logging.getLogger(name)
         uvicorn_logger.handlers.clear()

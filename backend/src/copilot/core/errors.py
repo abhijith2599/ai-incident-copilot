@@ -44,6 +44,13 @@ class RequestInvalidError(AppError):
     message = CoreMessages.VALIDATION_ERROR
 
 
+class DatabaseLostError(AppError):
+    """The database cannot be reached, or gave up during a request. Whether that was stored is not known."""
+
+    status = HTTPStatus.SERVICE_UNAVAILABLE
+    message = CoreMessages.DATABASE_LOST
+
+
 class ProblemDetail(BaseModel):
     """RFC 9457 problem details, plus the stable `code`."""
 

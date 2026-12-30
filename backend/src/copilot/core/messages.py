@@ -17,6 +17,10 @@ class CoreMessages:
     INTERNAL_ERROR = Message(code="internal_error", text="An unexpected error occurred.")
     VALIDATION_ERROR = Message(code="validation_error", text="The request is not valid.")
     NOT_FOUND = Message(code="not_found", text="The requested resource was not found.")
+    DATABASE_LOST = Message(
+        code="database_lost",
+        text="The database stopped answering. Check that it is running, then try again.",
+    )
     REQUEST_REJECTED = Message(code="request_rejected", text="The request was rejected.")
 
 

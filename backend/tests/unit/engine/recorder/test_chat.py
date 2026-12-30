@@ -8,11 +8,12 @@ import pytest
 from copilot.engine.llm_gateway.contracts import CallKey, ChatMessage, ChatRequest, Route
 from copilot.engine.llm_gateway.errors import DeferReason, LlmDeferredError
 from copilot.engine.recorder import InMemoryRecordingStore, RecordingChat, ReplayChat
+from copilot.engine.recorder.contracts import RecordedCall
 from copilot.engine.recorder.errors import StaleRecordingError
 from tests.unit.engine.agent.parts import ScriptedChat
 from tests.unit.engine.llm_gateway.requests import KEY, RUN_ID, chat_request, chat_response
 from tests.unit.engine.recorder.registry import registry
-from tests.unit.engine.recorder.store_contract import recorded
+from tests.unit.engine.recorder.store_contract import SETTINGS, recorded
 
 SECOND = CallKey(run_id=RUN_ID, node="diagnose", seq=3)
 
@@ -107,6 +108,28 @@ def test_a_replay_holds_each_call_of_one_run_once(calls: list[Any]) -> None:
 def test_other_model_settings_fail_the_replay(changes: dict[str, Any]) -> None:
     with pytest.raises(StaleRecordingError, match=r"models\.yaml"):
         ReplayChat([recorded(RUN_ID)], registry(**changes))
+
+
+def pinned_call(*, pinned: bool = True) -> RecordedCall:
+    models = ("model-a",) if pinned else ("model-z", "model-a")
+    request = chat_request(route=Route(tier="strong", models=models, pinned=pinned))
+    return RecordedCall.of(KEY, request, chat_response(), SETTINGS)
+
+
+def test_another_pinned_model_fails_the_replay() -> None:
+    ReplayChat([pinned_call()], registry("model-a", "model-z"))
+
+    with pytest.raises(StaleRecordingError, match=r"model-a is no longer the first.*record again"):
+        ReplayChat([pinned_call()], registry("model-z", "model-a"))
+
+
+def test_an_unavailable_pinned_model_fails_the_replay() -> None:
+    with pytest.raises(StaleRecordingError, match="no longer the first"):
+        ReplayChat([pinned_call()], registry(entitled=False))
+
+
+def test_a_run_with_failover_is_replayed_whatever_the_route_is_now() -> None:
+    ReplayChat([pinned_call(pinned=False)], registry("model-a"))
 
 
 async def difference(before: ChatRequest, after: ChatRequest) -> str:

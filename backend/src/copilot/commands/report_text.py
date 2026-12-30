@@ -1,6 +1,7 @@
 """A report for a person who was just woken up: what is broken, why we think so, what to look at next."""
 
-from collections.abc import Iterator
+from collections import Counter
+from collections.abc import Iterator, Sequence
 from datetime import datetime
 
 from copilot.commands.terminal import line
@@ -15,6 +16,7 @@ _HEADLINES = {
 _DETAIL = 3
 _BULLET = 2
 _NUMBER = 3
+_REFUSED_IN_FULL = 3  # refused checks with the same reason; more than these share one line
 
 
 def report_text(report: RunReport) -> str:
@@ -135,7 +137,7 @@ def _unknown(report: RunReport) -> Iterator[str]:
     lines = [
         *(f"- no answer: {question}" for question in report.unavailable),
         *(f"- not shown to the model: {item.what} [{item.evidence_id}]" for item in report.dropped),
-        *(_not_made(item) for item in report.rejected_checks),
+        *_not_made(report.rejected_checks),
     ]
     if report.not_looked_at:
         lines.append(f"- services nobody looked at: {', '.join(report.not_looked_at)}")
@@ -144,9 +146,22 @@ def _unknown(report: RunReport) -> Iterator[str]:
         yield from (line(text, hang=_BULLET) for text in lines)
 
 
-def _not_made(item: RejectedCheck) -> str:
-    asked = " ".join(filter(None, (item.check.tool, item.check.service)))
-    return f"- check not made, {item.reason}: {asked} ({item.check.reason})"
+def _not_made(items: Sequence[RejectedCheck]) -> Iterator[str]:
+    """A model can ask for any number of checks, so a long list must not bury the rest of the report."""
+    for reason in dict.fromkeys(item.reason for item in items):
+        refused = [item for item in items if item.reason == reason]
+        if len(refused) <= _REFUSED_IN_FULL:
+            for item in refused:
+                yield f"- check not made, {reason}: {_asked(item)} ({item.check.reason})"
+            continue
+        kinds = Counter(map(_asked, refused))
+        named = [f"{asked} ({times}x)" for asked, times in kinds.most_common(_REFUSED_IN_FULL)]
+        more = f" and {len(kinds) - len(named)} more" if len(kinds) > len(named) else ""
+        yield f"- {len(refused)} checks not made, {reason}: {', '.join(named)}{more}"
+
+
+def _asked(item: RejectedCheck) -> str:
+    return " ".join(filter(None, (item.check.tool, item.check.service)))
 
 
 def _moment(at: datetime) -> str:
