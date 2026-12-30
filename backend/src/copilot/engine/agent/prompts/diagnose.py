@@ -29,7 +29,7 @@ How to judge it
 
 Category: what has to be changed to fix it
 code_change: the component's own code. configuration: a setting, address or limit it was given. network: the
-way between two sides that both work: the called side answers fast, the caller waits.
+way between two working sides loses, blocks or delays traffic.
 failing_dependency: what it calls fails or is slow itself, and nothing shows why.
 connection_pool: requests wait for a free connection, so own time grows while database calls stay fast.
 memory, cpu: that resource runs out. traffic: more or other requests than usual. unknown: the place is

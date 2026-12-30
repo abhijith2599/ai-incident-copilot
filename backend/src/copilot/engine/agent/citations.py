@@ -5,7 +5,7 @@ nothing about its subject is only careless: it is left out as long as a fitting 
 """
 
 from collections.abc import Iterable, Mapping
-from typing import NamedTuple
+from typing import Final, NamedTuple
 
 from copilot.engine.agent.contracts import (
     Compressed,
@@ -16,6 +16,7 @@ from copilot.engine.agent.contracts import (
     ShownEvidence,
 )
 
+_MAX_CALLERS: Final = 5
 type Shown = Mapping[str, ShownEvidence]
 
 
@@ -68,7 +69,7 @@ def _hypothesis_problems(hypothesis: Hypothesis, shown: Shown) -> list[str]:
     if connection and not any(connection in item.connections for item in shown.values()):
         problem = f"target {target!r} is no address that {component!r} calls in the evidence"
         callers = _callers(connection.address, shown)
-        return [f"{problem}; it is called by {callers}" if callers else problem]
+        return [f"{problem}; that address is called by {callers}" if callers else problem]
     if not _fitting(hypothesis, shown):
         cited = ", ".join(repr(evidence_id) for evidence_id in hypothesis.evidence_ids)
         return [f"{cited} shows nothing about {target or component!r}"]
@@ -80,12 +81,17 @@ def _what_it_is(component: str, shown: Shown) -> str:
     callers = _callers(component, shown)
     if not callers:
         return "no service in the evidence"
-    return f"an address, not a service: it is called by {callers}; the caller is the component, it the target"
+    return (
+        "known here only as an address. For a fault on that connection, the component is a caller and the "
+        f"target this address. Callers: {callers}"
+    )
 
 
 def _callers(address: str, shown: Shown) -> str:
     found = {it.service for item in shown.values() for it in item.connections if it.address == address}
-    return ", ".join(repr(service) for service in sorted(found))
+    named = ", ".join(repr(service) for service in sorted(found)[:_MAX_CALLERS])
+    more = len(found) - _MAX_CALLERS
+    return f"{named} and {more} more" if more > 0 else named
 
 
 def _unknown_ids(cited: Iterable[str], shown: Shown) -> list[str]:

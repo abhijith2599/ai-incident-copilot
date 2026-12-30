@@ -48,7 +48,8 @@ class Hypothesis(_Answered):
     """A possible root cause."""
 
     component: PlainText = Field(
-        description="A service name, never an address. For a fault on a connection: the caller."
+        description="Name of the service, database or cache, never an address. "
+        "For a fault on a connection: the caller."
     )
     target: PlainText | None = Field(
         description="The address that the component calls, if the fault is on that connection; else null."
