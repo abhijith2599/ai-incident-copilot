@@ -3,8 +3,8 @@
 from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import func, insert, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from copilot.engine.agent.contracts import Evidence, RunReport, RunRequest, RunStatus, RunStop
@@ -31,12 +31,11 @@ class PostgresRunStore:
             alert=request.alert.model_dump(mode="json"),
             models=list(route.models),
         )
-        try:
-            async with self._sessions.begin() as session:
-                await session.execute(statement)
-        except IntegrityError:
-            # `from None`: the database's text quotes the row.
-            raise ValueError(EXISTS) from None
+        # Only a used id is skipped; any other broken rule still raises.
+        once = statement.on_conflict_do_nothing(index_elements=[Run.id]).returning(Run.id)
+        async with self._sessions.begin() as session:
+            if await session.scalar(once) is None:
+                raise ValueError(EXISTS)
 
     async def add_evidence(self, run_id: UUID, items: Sequence[Evidence]) -> None:
         """See `RunStore.add_evidence`."""

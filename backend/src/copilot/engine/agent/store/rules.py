@@ -6,7 +6,7 @@ from typing import Final
 from copilot.common.text import is_storable
 from copilot.engine.agent.contracts import REPORTED, Evidence, RunReport, RunStatus, RunStop
 
-UNSTORABLE: Final = "text with a NUL or half a character cannot be stored"
+UNSTORABLE: Final = "a NUL, half a character or an infinite number cannot be stored"
 NOT_RUNNING: Final = "there is no such run, or it is not running"
 EXISTS: Final = "this run exists already"
 MISFIT: Final = "the status does not fit to the report and the stop"

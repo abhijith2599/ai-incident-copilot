@@ -178,6 +178,26 @@ class RunStoreContract:
         stored = await harness.stored(run_id)
         assert (stored.status, stored.evidence) == (RunStatus.RUNNING, [])
 
+    @pytest.mark.parametrize("number", [float("nan"), float("inf"), float("-inf")])
+    async def test_a_number_that_the_database_refuses_is_refused(
+        self, harness: Harness, number: float
+    ) -> None:
+        run_id = (await harness.started()).run_id
+        impact = Impact(
+            metric="error_rate",
+            unit="ratio",
+            before=number,
+            now=2,
+            began_at=None,
+            is_ongoing=True,
+            evidence_id="ev_0123456789abcdef",
+        )
+
+        with pytest.raises(ValueError, match="cannot be stored"):
+            await harness.store.finish(run_id, RunStatus.NOT_DIAGNOSED, report=report(impact=impact))
+
+        assert (await harness.stored(run_id)).status is RunStatus.RUNNING
+
     async def test_parallel_runs_do_not_mix_and_lose_nothing(self, harness: Harness) -> None:
         first, second = (await harness.started()).run_id, (await harness.started()).run_id
         adds = [

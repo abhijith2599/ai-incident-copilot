@@ -1,5 +1,6 @@
 """Text from outside, made safe to store and to show."""
 
+import math
 import unicodedata
 
 # Control, format (bidi overrides, zero-width characters) and surrogate code points.
@@ -17,9 +18,11 @@ def _spaced(value: str) -> str:
 
 
 def is_storable(value: object) -> bool:
-    """Whether Postgres text and jsonb take every string in `value`: they refuse NUL and lone surrogates."""
+    """Whether Postgres takes `value`: it refuses NUL, lone surrogates and, in JSON, non-finite numbers."""
     if isinstance(value, str):
         return "\x00" not in value and not any("\ud800" <= char <= "\udfff" for char in value)
+    if isinstance(value, float):
+        return math.isfinite(value)
     if isinstance(value, dict):
         return all(is_storable(item) for pair in value.items() for item in pair)
     if isinstance(value, list | tuple):
