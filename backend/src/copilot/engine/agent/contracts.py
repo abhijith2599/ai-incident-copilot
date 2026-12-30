@@ -37,6 +37,7 @@ from copilot.engine.agent.report import (
     REPORTED,
     EvidenceLine,
     Impact,
+    ProcessStarts,
     RejectedCheck,
     ReportedDeploy,
     RunReport,
@@ -77,6 +78,7 @@ __all__ = [
     "EvidenceTools",
     "Hypothesis",
     "Impact",
+    "ProcessStarts",
     "RejectedCheck",
     "ReportedDeploy",
     "RuledOut",
@@ -207,6 +209,6 @@ class AgentDeps:
     route: Route
     # Every service that the policy lets the agent ask about. No tool lists them, and the service graph shows
     # databases only by their address.
-    services: frozenset[ServiceName] = frozenset()
+    services: frozenset[ServiceName]
     max_evidence_chars: int = MAX_EVIDENCE_CHARS
     max_seconds: float = MAX_RUN_SECONDS

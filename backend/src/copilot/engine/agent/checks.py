@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Any
 
-from copilot.engine.agent.call_plan import WHOLE, window
+from copilot.engine.agent.call_plan import usual_window
 from copilot.engine.agent.contracts import (
     MAX_WANTED_CHECKS,
     RejectedCheck,
@@ -63,7 +63,7 @@ def _request(check: WantedCheck, run: RunRequest) -> ToolRequest | None:
     try:
         tool = ToolName(check.tool)
         if issubclass(CATALOGUE[tool], WindowArgs):
-            given = window(run, WHOLE) | given
+            given = usual_window(run, tool) | given
             given["end"] = min(_utc(given["end"]), run.as_of)
             given["start"] = _utc(given["start"])
         return ToolRequest(tool=tool, arguments=given, asked_by_model=True)

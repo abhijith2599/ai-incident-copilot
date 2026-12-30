@@ -1,6 +1,7 @@
 """`triage` and `gather`: evidence that code collects."""
 
 from collections.abc import Sequence
+from typing import Final
 
 from langgraph.runtime import Runtime
 
@@ -16,7 +17,10 @@ from copilot.engine.agent.contracts import AgentDeps, Evidence, RunRequest, Tool
 from copilot.engine.agent.errors import NoOverviewError
 from copilot.engine.agent.overview import Overview, answers_of
 from copilot.engine.agent.state import RunState, StateUpdate
+from copilot.engine.agent.suspicion import select_services
 from copilot.engine.mcp_server.contracts import ToolName
+
+MAX_CPU_QUESTIONS: Final = 2
 
 
 async def triage(state: RunState, runtime: Runtime[AgentDeps]) -> StateUpdate:
@@ -30,7 +34,7 @@ async def triage(state: RunState, runtime: Runtime[AgentDeps]) -> StateUpdate:
     if not any(isinstance(item, Evidence) and item.status == "ok" for item in results):
         raise NoOverviewError
     overview = Overview.of(run.alert, results)
-    selection = overview.select(deps.services)
+    selection = select_services(overview, deps.services)
     planned = _follow_up(run, overview, selection.chosen)
     return {"results": results, "planned": planned, "skipped": selection.skipped}
 
@@ -53,8 +57,8 @@ def _follow_up(run: RunRequest, overview: Overview, services: Sequence[str]) -> 
         *service_calls(run, services),
         slow_requests(run),
         *(diff for diff in diffs if diff),
-        *metric_calls(run, ToolName.DB_CONNECTIONS, overview.behind_changed_calls(services)),
-        *metric_calls(run, ToolName.CPU_CORES, overview.slower_by_themselves(services)),
+        *metric_calls(run, ToolName.DB_CONNECTIONS, overview.databases_to_read(services)),
+        *metric_calls(run, ToolName.CPU_CORES, overview.slower_by_themselves(services)[:MAX_CPU_QUESTIONS]),
     )
 
 

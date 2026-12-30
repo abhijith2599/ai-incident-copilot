@@ -75,6 +75,14 @@ class ReportedDeploy(BaseModel):
     message: PlainText  # as its author wrote it
 
 
+class ProcessStarts(_Frozen):
+    """When a service started since shortly before the alert, whatever the reason."""
+
+    service: PlainText
+    started_at: tuple[UtcDatetime, ...]
+    not_listed: int  # starts of the whole answer that the tool left out
+
+
 class RejectedCheck(_Frozen):
     """A check the model asked for and code did not make."""
 
@@ -97,13 +105,16 @@ class RunReport(_Frozen):
     first_failure_at: UtcDatetime | None
     hypotheses: tuple[Hypothesis, ...]
     not_enough_evidence: PlainText | None
-    # The model asked for more checks, but its answer to them was unusable: this is what it said before them.
-    second_round_failed: bool
+    # Why this is what the model said before the checks it wanted: the code of an error; None if it is not.
+    second_round_problem: str | None
+    citations_dropped: int  # they were real, but said nothing about their subject
     evidence: tuple[EvidenceLine, ...]
     ruled_out: tuple[RuledOut, ...]
     deploys: tuple[ReportedDeploy, ...]  # newest first
     deploys_not_listed: int  # older ones that the tool left out
+    deploys_asked: TimeWindow | None
     deploys_covered: TimeWindow | None  # the time really searched for deploys; None if that is unknown
+    process_starts: tuple[ProcessStarts, ...]  # of services that had any
     not_looked_at: tuple[PlainText, ...]  # services that nobody asked about, for lack of room
     unavailable: tuple[PlainText, ...]  # questions that nobody could answer
     dropped: tuple[DroppedEvidence, ...]  # not shown to the model for this diagnosis, for lack of room

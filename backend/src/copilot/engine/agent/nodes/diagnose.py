@@ -6,7 +6,7 @@ from langgraph.runtime import Runtime
 
 from copilot.core.logging import get_logger
 from copilot.engine.agent.checks import grant_checks
-from copilot.engine.agent.citations import citation_problems
+from copilot.engine.agent.citations import citation_problems, without_careless_citations
 from copilot.engine.agent.contracts import AgentDeps, Diagnosis
 from copilot.engine.agent.prompts.diagnose import diagnosis_messages
 from copilot.engine.agent.state import RunState, StateUpdate
@@ -28,9 +28,10 @@ async def diagnose(state: RunState, runtime: Runtime[AgentDeps]) -> StateUpdate:
     """
     run, deps, finished = state["request"], runtime.context, state["round"]
     compressed = deps.compress(state["results"], run.alert, deps.max_evidence_chars)
+    is_last_round = finished + 1 == MAX_ROUNDS
     request = ChatRequest(
         route=deps.route,
-        messages=diagnosis_messages(run, compressed.text, state["skipped"]),
+        messages=diagnosis_messages(run, compressed.text, state["skipped"], is_last_round=is_last_round),
         schema_name="diagnosis",
         json_schema=strict_json_schema(Diagnosis),
         max_output_tokens=MAX_OUTPUT_TOKENS,
@@ -41,17 +42,19 @@ async def diagnose(state: RunState, runtime: Runtime[AgentDeps]) -> StateUpdate:
         answer = await deps.llm.ask(key, request, Diagnosis, lambda it: citation_problems(it, compressed))
     except (AnswerCutOffError, InvalidAnswerError) as error:
         log.warning("diagnosis_not_usable", round=finished + 1, reason=error.code)
-        return {"round": finished + 1, "second_round_failed": finished > 0}
+        return {"round": finished + 1, "second_round_problem": error.code if finished else None}
+    cleaned = without_careless_citations(answer, compressed)
     planned, rejected = grant_checks(
         answer.wanted_checks,
         run,
         [item.request for item in state["results"]],
         services=deps.services,
-        is_last_round=finished + 1 == MAX_ROUNDS,
+        is_last_round=is_last_round,
     )
     return {
         "round": finished + 1,
-        "diagnosis": answer,
+        "diagnosis": cleaned.diagnosis,
+        "citations_dropped": cleaned.dropped,
         "compressed": compressed,
         "planned": planned,
         "rejected": rejected,

@@ -29,7 +29,8 @@ class RunState(TypedDict):
     round: int  # diagnosis calls so far
     diagnosis: Diagnosis | None  # the last usable one; None: not asked yet, or no answer was usable
     compressed: Compressed | None  # what the model saw when it gave `diagnosis`
-    second_round_failed: bool  # so `diagnosis` is the one of the first round
+    citations_dropped: int  # from `diagnosis`, because they said nothing about their subject
+    second_round_problem: str | None  # why `diagnosis` is still the one of the first round
     rejected: Annotated[list[RejectedCheck], operator.add]
     report: RunReport | None
 
@@ -43,6 +44,7 @@ class StateUpdate(TypedDict, total=False):
     round: int
     diagnosis: Diagnosis
     compressed: Compressed
-    second_round_failed: bool
+    citations_dropped: int
+    second_round_problem: str | None
     rejected: list[RejectedCheck]
     report: RunReport

@@ -27,6 +27,13 @@ AROUND_ALERT: Final = Minutes(-5, 3)
 WITH_BASELINE: Final = Minutes(-10, 3)
 WHOLE: Final = Minutes(-15, 3)
 DEPLOYS: Final = Minutes(-60, 3)
+_USUAL: Final = {
+    ToolName.SERVICE_GRAPH: SINCE_ALERT,
+    ToolName.SLOW_TRACES: SINCE_ALERT,
+    ToolName.ERROR_SIGNATURES: AROUND_ALERT,
+    ToolName.LOG_ERRORS: AROUND_ALERT,
+    ToolName.RECENT_DEPLOYS: DEPLOYS,
+}
 
 
 def window(run: RunRequest, minutes: Minutes) -> dict[str, str]:
@@ -34,6 +41,11 @@ def window(run: RunRequest, minutes: Minutes) -> dict[str, str]:
     began = run.alert.starts_at
     end = min(began + timedelta(minutes=minutes.end), run.as_of)
     return {"start": (began + timedelta(minutes=minutes.start)).isoformat(), "end": end.isoformat()}
+
+
+def usual_window(run: RunRequest, tool: ToolName) -> dict[str, str]:
+    """For a check of the model that names no time; a longer one would mix in the time before."""
+    return window(run, _USUAL.get(tool, WHOLE))
 
 
 def triage_calls(run: RunRequest) -> tuple[ToolRequest, ...]:

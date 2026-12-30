@@ -37,6 +37,8 @@ async def test_every_call_of_the_plan_is_made_once_and_answered(tmp_path: Path) 
         own = [r.tool.value for r in asked if r.arguments.get("service") == service]
         assert own.count("error_signatures") == 2
         assert own.count("container_restarts") == 1
+    assert names.count("cpu_cores") <= 2
+    assert "db_connections" in names
     assert names.count("slow_traces") == names.count("get_trace") == 1
     # Twelve characters, as in the list of deploys: only that form can be cited.
     assert [r.arguments["commit"] for r in asked if r.tool == "diff"] == ["6a60ab9e3ee2", "87e6e4ecdde4"]

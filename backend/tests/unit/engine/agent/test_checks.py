@@ -1,3 +1,4 @@
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -30,7 +31,7 @@ def test_a_granted_check_gets_the_usual_window() -> None:
         "service": "web",
         "contains": "pool",
         "level": "ERROR",
-        "start": "2026-12-01T09:45:00Z",
+        "start": "2026-12-01T09:55:00Z",
         "end": "2026-12-01T10:02:00Z",
     }
 
@@ -114,3 +115,28 @@ def test_a_service_outside_the_policy_is_not_asked_about() -> None:
 
     assert [request.tool for request in granted] == ["recent_deploys"]
     assert [item.reason for item in rejected] == ["not a service it may ask about"]
+
+
+@pytest.mark.parametrize(
+    ("tool", "start"),
+    [
+        ("slow_traces", "10:00"),
+        ("service_graph", "10:00"),
+        ("error_signatures", "09:55"),
+        ("log_errors", "09:55"),
+        ("recent_deploys", "09:00"),
+        ("error_rate", "09:45"),
+        ("latency_p95", "09:45"),
+        ("cpu_cores", "09:45"),
+        ("db_connections", "09:45"),
+        ("container_restarts", "09:45"),
+    ],
+)
+def test_every_tool_has_its_usual_window(tool: str, start: str) -> None:
+    service = {} if tool == "service_graph" else {"service": "web"}
+    run = run_request(as_of=RUN.alert.starts_at + timedelta(minutes=30))
+
+    granted, _ = grant_checks(checks(wanted(tool, **service)), run, (), services=KNOWN, is_last_round=False)
+
+    window = (granted[0].arguments["start"], granted[0].arguments["end"])
+    assert window == (f"2026-12-01T{start}:00Z", "2026-12-01T10:03:00Z")

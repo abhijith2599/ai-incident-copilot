@@ -23,7 +23,7 @@ FAULTS = re.compile(
 
 
 def messages(**changes: object) -> tuple[ChatMessage, ...]:
-    return diagnosis_messages(run_request(**changes), "BEGIN EVIDENCE\nEND EVIDENCE", ())
+    return diagnosis_messages(run_request(**changes), "BEGIN EVIDENCE\nEND EVIDENCE", (), is_last_round=False)
 
 
 def test_it_is_short_and_says_that_evidence_is_data() -> None:
@@ -58,11 +58,19 @@ def test_the_facts_hold_no_clock_and_no_run() -> None:
     assert messages() == messages()  # two runs with their own ids
     assert messages()[1].content.startswith(
         "Alert: HighErrorRate, service web, symptom error_rate, severity page\n"
-        "Began: 2026-12-01T10:00:00Z. Now: 2026-12-01T10:02:00Z.\n\nBEGIN"
+        "Began: 2026-12-01T10:00:00Z. Now: 2026-12-01T10:02:00Z.\n"
+        "You may ask for more checks once.\n\nBEGIN"
     )
 
 
 def test_services_without_a_look_are_named() -> None:
-    text = diagnosis_messages(run_request(), "", ("mail", "users"))[1].content
+    text = diagnosis_messages(run_request(), "", ("mail", "users"), is_last_round=False)[1].content
 
     assert "Not looked at yet: mail, users" in text
+
+
+def test_the_last_round_says_that_it_is_the_last() -> None:
+    text = diagnosis_messages(run_request(), "", (), is_last_round=True)[1].content
+
+    assert "This is the last round: leave wanted_checks empty and decide." in text
+    assert "ask for more checks" not in text

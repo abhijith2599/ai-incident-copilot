@@ -8,8 +8,8 @@ from copilot.core.errors import AppError
 from copilot.core.logging import get_logger
 from copilot.core.messages import CoreMessages
 from copilot.engine.agent.contracts import AgentDeps, RunReport, RunRequest, RunStatus, RunStop
-from copilot.engine.agent.errors import RunNotStoredError, RunTimeoutError
-from copilot.engine.agent.graph import run_graph
+from copilot.engine.agent.errors import RunNotStoredError, RunTimeoutError, ToolAccessError
+from copilot.engine.agent.graph import Progress, run_graph
 from copilot.engine.agent.report import INTERRUPTED
 from copilot.engine.llm_gateway.errors import LlmDeferredError
 
@@ -20,8 +20,9 @@ log = get_logger(__name__)
 async def run_agent(request: RunRequest, deps: AgentDeps) -> RunReport:
     """Diagnose one alert.
 
-    A model answer that is unusable gives a report with the status `not_diagnosed`. Whatever else stops the
-    run is stored as its status and raised again; an interrupted run is `deferred`.
+    A model answer that is unusable gives a report with the status `not_diagnosed`. A run with failover keeps
+    its first diagnosis when the second round cannot be finished. Whatever else stops the run is stored as its
+    status and raised again; an interrupted run is `deferred`.
 
     Raises:
         LlmDeferredError: No model could answer.
@@ -36,7 +37,7 @@ async def run_agent(request: RunRequest, deps: AgentDeps) -> RunReport:
         raise ValueError("the request and the route disagree about a pinned model")
     await _start(request, deps)
     try:
-        report = await _within_time(request, deps)
+        report = await _diagnose(request, deps)
     except asyncio.CancelledError:
         await _stop(request, deps, RunStatus.DEFERRED, RunStop(code=INTERRUPTED))
         raise
@@ -61,10 +62,27 @@ async def _start(request: RunRequest, deps: AgentDeps) -> None:
         raise
 
 
-async def _within_time(request: RunRequest, deps: AgentDeps) -> RunReport:
+async def _diagnose(request: RunRequest, deps: AgentDeps) -> RunReport:
+    """Run the graph. When only its second round cannot be finished, the first diagnosis is still an answer.
+
+    Not for a pinned run: that is a measurement, and half a run would count as a whole one.
+    """
+    progress = Progress()
+    try:
+        return await _within_time(request, deps, progress)
+    except (LlmDeferredError, RunTimeoutError, ToolAccessError) as error:
+        _, stop = _ending(error)
+        report = None if request.pinned else progress.first_diagnosis(stop.code)
+        if report is None:
+            raise
+        log.warning("second_round_not_finished", reason=stop.code)
+        return report
+
+
+async def _within_time(request: RunRequest, deps: AgentDeps, progress: Progress) -> RunReport:
     try:
         async with asyncio.timeout(deps.max_seconds) as limit:
-            return await run_graph(request, deps)
+            return await run_graph(request, deps, progress)
     except TimeoutError:
         if limit.expired():
             raise RunTimeoutError from None

@@ -94,12 +94,16 @@ async def test_a_second_round_is_the_last() -> None:
     assert report.status is RunStatus.NOT_ENOUGH_EVIDENCE
     assert report.unavailable
     assert [item.reason for item in report.rejected_checks] == ["no round left"]
-    assert not report.second_round_failed
+    assert report.second_round_problem is None
 
 
-@pytest.mark.parametrize("answers", [("",), ("sorry", "sorry")], ids=["cut off", "invalid twice"])
+@pytest.mark.parametrize(
+    ("answers", "problem"),
+    [(("",), "llm.cut_off"), (("sorry", "sorry"), "llm.invalid_answer")],
+    ids=["cut off", "invalid twice"],
+)
 async def test_an_unusable_second_answer_keeps_the_first_diagnosis(
-    tmp_path: Path, answers: tuple[str, ...]
+    tmp_path: Path, answers: tuple[str, ...], problem: str
 ) -> None:
     run, store = await recorded_run(), InMemoryRunStore()
     chat = ScriptedChat(asks_for_more, *[lambda _, text=text: text for text in answers])
@@ -107,10 +111,28 @@ async def test_an_unusable_second_answer_keeps_the_first_diagnosis(
         report = await run_agent(run, deps(chat, tools, store))
 
     assert report.status is only_run(store).status is RunStatus.DIAGNOSED
-    assert report.second_round_failed
+    assert report.second_round_problem == problem
     assert report.hypotheses[0].component == "payments"
     assert report.evidence[0].text.startswith("container_restarts payments")
     assert [item.check.tool for item in report.rejected_checks] == ["run_shell"]
+
+
+async def test_a_careless_citation_is_left_out_of_the_report_and_counted(tmp_path: Path) -> None:
+    def careless(request: ChatRequest) -> dict[str, Any]:
+        fitting = evidence_id(request, "container_restarts", "payments")
+        other = evidence_id(request, "container_restarts", "inventory")
+        blamed = hypothesis("payments", other, fitting)
+        return diagnosis(hypotheses=[blamed], not_enough_evidence="Not needed.")
+
+    run, chat = await recorded_run(), ScriptedChat(careless)
+    async with tools_for(run, tmp_path) as (tools, _):
+        report = await run_agent(run, deps(chat, tools, InMemoryRunStore()))
+
+    assert len(chat.asked) == 1  # no repair
+    assert report.citations_dropped == 1
+    assert report.not_enough_evidence is None
+    assert [line.evidence_id for line in report.evidence] == list(report.hypotheses[0].evidence_ids)
+    assert len(report.evidence) == 1
 
 
 async def test_without_a_model_in_round_two_the_run_is_deferred(tmp_path: Path) -> None:

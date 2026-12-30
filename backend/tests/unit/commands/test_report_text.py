@@ -47,7 +47,11 @@ Look at next
    Read the change.
 
 Deploys between 2026-12-01 09:30:00 and 10:02:00: 1, 2 older ones not listed
-- 09:57:00 web abc "tidy\""""
+   Asked for the 60 minutes before the alert, but only 30 of them are known.
+- 09:57:00 web abc "tidy"
+
+Services that started shortly before the alert or later
+- web 09:57:05, 09:59:00 and 1 more"""
 
 
 def test_a_full_report() -> None:
@@ -62,7 +66,11 @@ def test_a_full_report() -> None:
         ruled_out=[{"subject": "mail", "reason": "It is calm.", "evidence_ids": [OTHER]}],
         deploys=[{"service": "web", "commit": "abc", "deployed_at": f"{DAY}T09:57:00Z", "message": "tidy"}],
         deploys_not_listed=2,
+        deploys_asked={"start": f"{DAY}T09:00:00Z", "end": f"{DAY}T10:02:00Z"},
         deploys_covered={"start": f"{DAY}T09:30:00Z", "end": f"{DAY}T10:02:00Z"},
+        process_starts=[
+            {"service": "web", "started_at": [f"{DAY}T09:57:05Z", f"{DAY}T09:59:00Z"], "not_listed": 1}
+        ],
         next_check="Read the change.",
     )
 
@@ -93,7 +101,7 @@ def test_what_is_not_known_is_said() -> None:
 
 
 def test_a_kept_first_diagnosis_is_marked() -> None:
-    assert "The model wanted more checks" in printed(second_round_failed=True)
+    assert "(reason day_limit)" in printed(second_round_problem="day_limit")
 
 
 def test_hostile_text_is_only_text() -> None:
@@ -105,3 +113,8 @@ def test_hostile_text_is_only_text() -> None:
     assert not {"\x1b", "\u202e"} & set(text)
     assert "](" not in text
     assert "<script" not in text
+
+
+def test_dropped_citations_are_counted() -> None:
+    assert "nothing about their subject: 2" in printed(citations_dropped=2)
+    assert "nothing about their subject" not in printed()

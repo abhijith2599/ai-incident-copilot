@@ -7,14 +7,26 @@ from typing import Any
 import pytest
 
 from copilot.engine.agent.compression.answers import Deploy
-from copilot.engine.agent.contracts import Diagnosis, RunReport
+from copilot.engine.agent.contracts import Compressed, Diagnosis, Evidence, RunReport, ShownEvidence
+from copilot.engine.agent.evidence_lines import cited_lines
 from copilot.engine.agent.impact import impact_of
 from copilot.engine.agent.next_check import next_check
+from copilot.engine.agent.nodes.report import build_report
 from copilot.engine.agent.run import run_agent
+from copilot.engine.agent.state import RunState
 from copilot.engine.agent.store import InMemoryRunStore
 from copilot.engine.llm_gateway.contracts import ChatRequest
-from tests.unit.engine.agent.compression.samples import ALERT, DAY, evidence
-from tests.unit.engine.agent.parts import ScriptedChat, deps, diagnosis, hypothesis, recorded_run, tools_for
+from tests.unit.engine.agent.compression.samples import ALERT, DAY, NOW, errors, evidence, group
+from tests.unit.engine.agent.parts import (
+    ScriptedChat,
+    deps,
+    diagnosis,
+    hypothesis,
+    recorded_run,
+    run_request,
+    tool_request,
+    tools_for,
+)
 from tests.unit.engine.agent.test_run import evidence_id
 
 
@@ -64,6 +76,14 @@ async def test_the_report_of_the_recorded_incident(tmp_path: Path) -> None:
     ]
     assert report.deploys_covered is not None
     assert f"{report.deploys_covered.start:%H:%M}" == "01:21"  # an hour was asked for
+    assert report.deploys_asked is not None
+    assert f"{report.deploys_asked.start:%H:%M}" == "00:36"
+    starts = {item.service: [f"{at:%H:%M:%S}" for at in item.started_at] for item in report.process_starts}
+    assert starts == {
+        "gateway": ["01:34:56"],
+        "inventory": ["01:34:39"],
+        "payments": ["01:34:10", "01:35:28"],
+    }
     assert report.next_check is not None
     assert "6a60ab9e3ee2 of payments" in report.next_check
     assert report.unavailable
@@ -170,3 +190,68 @@ def test_every_other_category_has_a_check_of_its_place(category: str) -> None:
 
 def test_without_a_diagnosis_the_alerted_service_is_next() -> None:
     assert "logs of web" in next_check(ALERT, None, ())
+
+
+def state_with(*results: Evidence, component: str = "web") -> RunState:
+    found = Diagnosis.model_validate(
+        diagnosis(hypotheses=[hypothesis(component, "ev_1")], not_enough_evidence=None)
+    )
+    return {
+        "request": run_request(),
+        "results": list(results),
+        "planned": (),
+        "skipped": (),
+        "round": 1,
+        "diagnosis": found,
+        "compressed": None,
+        "citations_dropped": 0,
+        "second_round_problem": None,
+        "rejected": [],
+        "report": None,
+    }
+
+
+def test_the_first_failure_is_the_earliest_that_still_goes_on() -> None:
+    def seen(first: str, last: str) -> dict[str, Any]:
+        return group(last) | {"first_seen": f"{DAY}T{first}Z", "last_seen": f"{DAY}T{last}Z"}
+
+    own = errors(
+        "web", seen("09:59:00", "10:02:00"), seen("09:58:00", "10:01:00"), seen("09:56:00", "09:59:00")
+    )
+    other = errors("db", seen("09:55:30", "10:02:00"))
+
+    report = build_report(state_with(own, other))
+
+    assert report.first_failure_at == datetime(2026, 12, 1, 9, 58, tzinfo=UTC)
+
+
+def test_errors_that_ended_give_no_first_failure() -> None:
+    assert build_report(state_with(errors("web", group(seen="09:59:00")))).first_failure_at is None
+
+
+def test_old_process_starts_are_left_out() -> None:
+    clocks = ["09:46:00", "09:55:00", "10:01:00"]
+    answer = {"window": NOW, "process_starts": [f"{DAY}T{at}Z" for at in clocks], "process_starts_total": 5}
+    [found] = build_report(
+        state_with(evidence("container_restarts", answer, service="db", **NOW))
+    ).process_starts
+
+    assert (found.service, [f"{at:%H:%M}" for at in found.started_at]) == ("db", ["09:55", "10:01"])
+    assert found.not_listed == 2
+
+
+@pytest.mark.parametrize(
+    ("subject", "chosen"),
+    [("users", 2), ("users-db:5432", 0), ("users-db", 0), ("my-users", 1), ("nobody", 0)],
+)
+def test_an_evidence_line_must_name_its_subject_as_a_whole(subject: str, chosen: int) -> None:
+    lines = ['web > "users-db:5432": failed 1', "my-users: failed 2", '"app/users/x.py:7" failed 3']
+    request = tool_request("service_graph", **NOW)
+    item = Evidence(evidence_id="ev_" + "1" * 16, request=request, status="ok", text="{}")
+    shown = ShownEvidence(evidence_id=item.evidence_id, excerpts=tuple(lines))
+    entry = {"subject": subject, "reason": "It is fine.", "evidence_ids": [item.evidence_id]}
+    found = Diagnosis.model_validate(diagnosis(ruled_out=[entry]))
+
+    [line] = cited_lines(found, Compressed(text="", shown=(shown,), dropped=()), [item], ALERT)
+
+    assert line.text.endswith(lines[chosen])

@@ -19,7 +19,7 @@ _NUMBER = 3
 
 def report_text(report: RunReport) -> str:
     """The whole report. Times are UTC."""
-    parts = (_head, _causes, _ruled_out, _next_check, _deploys, _unknown)
+    parts = (_head, _causes, _ruled_out, _next_check, _deploys, _process_starts, _unknown)
     sections = ("\n".join(part(report)) for part in parts)
     return "\n\n".join(section for section in sections if section)
 
@@ -66,10 +66,14 @@ def _causes(report: RunReport) -> Iterator[str]:
             f"The errors of {report.hypotheses[0].component} that still go on began at "
             f"{report.first_failure_at:%H:%M:%S}. Compare that with the deploys: restarts cause errors too."
         )
-    if report.second_round_failed:
+    if report.second_round_problem:
         yield line(
-            "The model wanted more checks, but its answer to them was unusable. "
-            "This is its diagnosis from before them."
+            "The model wanted more checks, but the round with them gave no diagnosis "
+            f"(reason {report.second_round_problem}). This is the one from before them."
+        )
+    if report.citations_dropped:
+        yield line(
+            f"Citations left out because they said nothing about their subject: {report.citations_dropped}"
         )
 
 
@@ -100,11 +104,31 @@ def _deploys(report: RunReport) -> Iterator[str]:
     amount = "none" if not report.deploys else str(len(report.deploys))
     older = f", {report.deploys_not_listed} older ones not listed" if report.deploys_not_listed else ""
     yield line(f"Deploys between {_moment(covered.start)} and {covered.end:%H:%M:%S}: {amount}{older}")
+    if report.deploys_asked and report.deploys_asked.start < covered.start:
+        asked, known = (
+            _minutes_before(report, start) for start in (report.deploys_asked.start, covered.start)
+        )
+        yield line(
+            f"Asked for the {asked} minutes before the alert, but only {known} of them are known.", _DETAIL
+        )
     for deploy in report.deploys:
         yield line(
             f'- {deploy.deployed_at:%H:%M:%S} {deploy.service} {deploy.commit} "{deploy.message}"',
             hang=_BULLET,
         )
+
+
+def _process_starts(report: RunReport) -> Iterator[str]:
+    if report.process_starts:
+        yield line("Services that started shortly before the alert or later")
+    for item in report.process_starts:
+        times = ", ".join(f"{at:%H:%M:%S}" for at in item.started_at)
+        more = f" and {item.not_listed} more" if item.not_listed else ""
+        yield line(f"- {item.service} {times}{more}", hang=_BULLET)
+
+
+def _minutes_before(report: RunReport, moment: datetime) -> int:
+    return round((report.alert.starts_at - moment).total_seconds() / 60)
 
 
 def _unknown(report: RunReport) -> Iterator[str]:
