@@ -11,7 +11,7 @@ needs incidents that nobody has tuned for; those come with the evaluation phase.
 - Three incidents, three runs each, nine in total, with the pinned model `gemini-3.5-flash-lite` and no failover.
 - Every run is listed. A run is repeated only if it ended as `deferred` (limit, provider or tool server down), and that is
   listed too.
-- A run that fails or is killed is listed as such.
+- A run that fails or is killed is listed as such (added after set 2; no run was affected).
 - If prompts, evidence format or call plan change afterwards, all nine are run again and both sets stay in this file with
   their commits.
 - The recording for the replay test in CI is the **first** run of the bad-deploy incident that ends with a report, right or wrong.
@@ -36,6 +36,8 @@ has to be useful on incidents that a script was not written for, and these three
 
 ## Results, set 1 (2026-12-30, commit `d87ebb9`)
 **6 right, 2 partial, 1 without a diagnosis.** No run blamed a harmless deploy or restart, and none was repeated.
+
+Time is the stored run from its start to its end, without the start of the command.
 
 | Incident | Run | Result | Model calls (repairs) | Tokens in / out | Tool answers | Time |
 |---|---|---|---|---|---|---|
@@ -84,8 +86,8 @@ No run needed a repair or a second round, blamed a harmless deploy or restart, o
 The provider was overloaded once (503) in bad deploy 2, wrong Redis address 1 and slow network 2; each time the next
 attempt worked.
 
-**What was not reached:** no slow-network run met all four columns. The wording change after set 1 removed the unusable
-answer, not the wrong category. There is no more tuning on these incidents: whether the agent can tell a slow network from
+**What was not reached:** no slow-network run met all four columns. After the wording change no answer was unusable,
+but the wrong category stayed in two of three runs. There is no more tuning on these incidents: whether the agent can tell a slow network from
 a slow dependency is a question for incidents that nobody has tuned for.
 
 The recording that CI replays is bad deploy 1 of this set

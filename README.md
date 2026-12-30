@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/abhijith2599/ai-incident-copilot/actions/workflows/ci.yml/badge.svg)](https://github.com/abhijith2599/ai-incident-copilot/actions/workflows/ci.yml)
 
-**An AI on-call engineer you can check.** When an alert fires, it gathers logs, metrics, traces and deploys through a
-locked-down MCP server and names the likely cause with cited evidence. Proposing a fix that a person approves first is
-planned.
+**An AI on-call engineer you can check.** Given the alert of a recorded incident, it gathers logs, metrics, traces
+and deploys through a locked-down MCP server and names the likely cause with cited evidence. Proposing a fix that a person
+approves first is planned.
 
 The focus is doing this safely and measurably: permissions enforced on the server, every tool call in an audit
 log, injected faults recorded so that a run can be repeated on the same data, and results that will be compared with
@@ -27,7 +27,7 @@ flowchart LR
     M["MCP server<br/>12 read-only tools"] --> D[(Audit log)]
     M --> C[Any MCP client]
     subgraph agent["Agent"]
-        R["triage<br/>(code)"] --> H["gather<br/>(code)"] --> X["diagnose<br/>(model)"] --> P["report<br/>(code)"]
+        R["triage<br/>(code)"] --> H["gather<br/>(code)"] --> X["diagnose<br/>(model)"] --> Y["report<br/>(code)"]
         X -.->|"more checks, once"| H
     end
     M --> agent
@@ -40,7 +40,7 @@ flowchart LR
 | Fault injector | Breaks one thing at a time (bad deploy, wrong address, slow network), hidden among harmless deploys and restarts, and records the incident unattended |
 | Snapshots | One incident as Parquet and JSON files. The same tools read a snapshot or the live system |
 | MCP server | 12 read-only tools with compact answers. Signed tokens, a policy per role, a rate limit and an audit row before any tool runs |
-| Agent | From an alert to a ranked cause with cited evidence, on free-tier models. Every run can be recorded and replayed without a model |
+| Agent | From an alert to a ranked cause with cited evidence, on free-tier models. A run on a snapshot can be kept as a file and replayed without a model, if its replay gives the same report |
 
 ### From an alert to its cause
 `backend/scripts/walk_tools.py` follows an alert with these tools and no language model. It shows that the tools give
@@ -102,6 +102,7 @@ Replay the recorded run, without a key or Docker (PowerShell, from the repositor
 ```powershell
 $env:SNAPSHOT_DIR = "tests/fixtures/snapshots/recorded"
 uv run --directory backend copilot replay tests/fixtures/recordings/inc-20261227T010000Z-4e1894.json
+Remove-Item Env:SNAPSHOT_DIR
 ```
 
 A new run with a model needs Docker and a free API key: see [Run the agent](docs/setup-windows.md#6-run-the-agent-optional).

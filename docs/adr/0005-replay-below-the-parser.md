@@ -29,7 +29,8 @@ A recording is stale when:
 - **Compare only status and component.** A report could lose its evidence or its warnings unnoticed.
 
 ## Consequences
-- A broken parser or renderer and a changed prompt or call plan fail CI, with no quota spent.
+- A broken parser, a changed prompt or call plan, and a broken renderer of any tool this run used fail CI, with no
+  quota spent.
 - An intended change of any of these needs a new recording, so a key and the stack; the pull request then shows how the
   report changed.
 - One recording covers the path of one run. Repairs, a second round, failover, limits and the HTTP client are not in it

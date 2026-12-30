@@ -88,4 +88,4 @@ The agent reads evidence that anyone who reaches the shop can write into, and se
   not a security boundary.
 - Two laptops share one provider quota without knowing it: each counts in its own database.
 - Groq cannot repair very long answers, because the repair request then exceeds its input limit.
-- **The text of logs is sent to free model providers.** Use synthetic data only.
+- **Logs, commit messages and code changes are sent to free model providers.** Use synthetic data only.
