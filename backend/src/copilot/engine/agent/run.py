@@ -4,8 +4,11 @@ import asyncio
 
 import anyio
 
-from copilot.engine.agent.contracts import AgentDeps, RunReport, RunRequest, RunStatus
+from copilot.core.errors import AppError
+from copilot.core.messages import CoreMessages
+from copilot.engine.agent.contracts import AgentDeps, RunReport, RunRequest, RunStatus, RunStop
 from copilot.engine.agent.graph import run_graph
+from copilot.engine.agent.report import INTERRUPTED
 from copilot.engine.llm_gateway.errors import LlmDeferredError
 
 
@@ -26,17 +29,22 @@ async def run_agent(request: RunRequest, deps: AgentDeps) -> RunReport:
     await deps.store.start(request, deps.route)
     try:
         report = await run_graph(request, deps)
-    except (LlmDeferredError, asyncio.CancelledError):
-        await _end(request, deps, RunStatus.DEFERRED)
+    except LlmDeferredError as error:
+        stop = RunStop(code=error.reason.value, retry_at=error.retry_at)
+        await _end(request, deps, RunStatus.DEFERRED, stop)
         raise
-    except Exception:
-        await _end(request, deps, RunStatus.FAILED)
+    except asyncio.CancelledError:
+        await _end(request, deps, RunStatus.DEFERRED, RunStop(code=INTERRUPTED))
         raise
-    await deps.store.finish(request.run_id, report.status, report)
+    except Exception as error:
+        code = error.code if isinstance(error, AppError) else CoreMessages.INTERNAL_ERROR.code
+        await _end(request, deps, RunStatus.FAILED, RunStop(code=code))
+        raise
+    await deps.store.finish(request.run_id, report.status, report=report)
     return report
 
 
-async def _end(request: RunRequest, deps: AgentDeps, status: RunStatus) -> None:
+async def _end(request: RunRequest, deps: AgentDeps, status: RunStatus, stop: RunStop) -> None:
     # Shielded: an interrupted run would otherwise stay `running` for ever.
     with anyio.CancelScope(shield=True):
-        await deps.store.finish(request.run_id, status, None)
+        await deps.store.finish(request.run_id, status, stop=stop)

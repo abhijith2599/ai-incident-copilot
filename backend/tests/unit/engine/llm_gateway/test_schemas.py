@@ -38,6 +38,21 @@ class Nested(Strict):
     inner: list[WithDefault]
 
 
+class Described(Strict):
+    inner: Titled = Field(description="Lost next to a reference.")
+
+
+def references(schema: Any) -> Iterator[dict[str, Any]]:
+    if isinstance(schema, dict):
+        if "$ref" in schema:
+            yield schema
+        for part in schema.values():
+            yield from references(part)
+    elif isinstance(schema, list):
+        for part in schema:
+            yield from references(part)
+
+
 def objects(schema: Any) -> Iterator[dict[str, Any]]:
     if isinstance(schema, dict):
         if schema.get("type") == "object":
@@ -62,9 +77,9 @@ def test_limits_are_left_out_and_fields_named_like_keywords_stay() -> None:
     }
 
 
-@pytest.mark.parametrize("model", [WithDefault, Open, FreeForm, Anything, Nested])
+@pytest.mark.parametrize("model", [WithDefault, Open, FreeForm, Anything, Nested, Described])
 def test_a_model_without_a_strict_form_is_refused(model: type[BaseModel]) -> None:
-    with pytest.raises(ValueError, match=r"default|extra|any type"):
+    with pytest.raises(ValueError, match=r"default|extra|any type|description"):
         strict_json_schema(model)
 
 
@@ -75,3 +90,12 @@ def test_the_diagnosis_is_strict_at_every_level() -> None:
     for schema in found:
         assert schema["additionalProperties"] is False
         assert schema["required"] == list(schema["properties"])
+
+
+def test_nothing_stands_next_to_a_reference_in_the_diagnosis() -> None:
+    schema = strict_json_schema(Diagnosis)
+    found = list(references(schema))
+
+    assert len(found) == 4
+    assert all(list(reference) == ["$ref"] for reference in found)
+    assert "has to be changed" in schema["$defs"]["Category"]["description"]

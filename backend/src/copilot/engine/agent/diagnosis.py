@@ -51,7 +51,7 @@ class Hypothesis(_Answered):
     target: PlainText | None = Field(
         description="The address on one of the component's connections, if the cause is there; else null."
     )
-    category: Category = Field(description="What has to be changed to fix it.")
+    category: Category
     claim: Sentence = Field(description="The cause in one sentence.")
     evidence_ids: tuple[PlainText, ...] = Field(
         min_length=1, description="Ids of the evidence about this component or address, at least one."

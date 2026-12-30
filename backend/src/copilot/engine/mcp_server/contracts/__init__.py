@@ -3,6 +3,7 @@
 from copilot.engine.mcp_server.contracts.audit import (
     EVIDENCE_ID_PATTERN,
     MAX_TOOL_CHARS,
+    PRINTABLE_PATTERN,
     AuditError,
     AuditLog,
     CallOutcome,
@@ -70,6 +71,7 @@ __all__ = [
     "MAX_MIN_DURATION_MS",
     "MAX_TOOL_CHARS",
     "MAX_WINDOW_MINUTES",
+    "PRINTABLE_PATTERN",
     "SNAPSHOT_PREFIX",
     "SNAPSHOT_SCOPE_PATTERN",
     "AuditError",

@@ -31,6 +31,8 @@ RUN: Values = {
     "alert": {},
     "models": ["model-a"],
 }
+STOP: Values = {"stop_code": "day_limit", "retry_at": NOW}
+ENDED: Values = {"finished_at": NOW}
 EVIDENCE: Values = {
     "run_id": RUN_ID,
     "evidence_id": "ev_0123456789abcdef",
@@ -76,7 +78,8 @@ async def test_valid_rows_are_stored(session: AsyncSession) -> None:
     session.add_all(
         [
             Run(**RUN | {"id": uuid4(), "status": "diagnosed", "finished_at": NOW, "report": {}}),
-            Run(**RUN | {"id": uuid4(), "status": "deferred", "finished_at": NOW}),
+            Run(**RUN | {"id": uuid4(), "status": "deferred", "finished_at": NOW} | STOP),
+            Run(**RUN | {"id": uuid4(), "status": "failed", "finished_at": NOW, "stop_code": "llm.x"}),
             EvidenceRow(**EVIDENCE),
             LlmCall(**CALL),
             QuotaRow(id=uuid4(), **QUOTA),
@@ -106,13 +109,20 @@ async def test_an_answer_with_nul_and_half_a_character_comes_back_unchanged(sess
         (Run, RUN, {"alert": []}),
         (Run, RUN, {"finished_at": NOW}),
         (Run, RUN, {"report": {}}),
-        (Run, RUN, {"status": "failed"}),
-        (Run, RUN, {"status": "failed", "finished_at": NOW, "report": {}}),
+        (Run, RUN, {"stop_code": "day_limit"}),
+        (Run, RUN, {"retry_at": NOW}),
+        (Run, RUN, {"status": "failed", "stop_code": "x"}),
+        (Run, RUN, ENDED | {"status": "failed"}),
+        (Run, RUN, ENDED | {"status": "failed", "stop_code": "Free text!"}),
+        (Run, RUN, ENDED | {"status": "failed", "stop_code": "x", "report": {}}),
+        (Run, RUN, ENDED | {"status": "failed", "stop_code": "x", "retry_at": NOW}),
+        (Run, RUN, ENDED | {"status": "diagnosed", "report": {}, "stop_code": "x"}),
         (Run, RUN, {"status": "diagnosed", "finished_at": NOW}),
         (Run, RUN, {"status": "diagnosed", "finished_at": NOW, "report": []}),
         (EvidenceRow, EVIDENCE, {"evidence_id": "ev_1"}),
         (EvidenceRow, EVIDENCE, {"position": 0}),
-        (EvidenceRow, EVIDENCE, {"tool": "run_shell"}),
+        (EvidenceRow, EVIDENCE, {"tool": "caf\u00e9"}),
+        (EvidenceRow, EVIDENCE, {"tool": "a" * 65}),
         (EvidenceRow, EVIDENCE, {"arguments": []}),
         (EvidenceRow, EVIDENCE, {"status": "error"}),
         (LlmCall, CALL, {"node": "Diagnose"}),

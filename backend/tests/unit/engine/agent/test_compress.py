@@ -3,7 +3,7 @@ import json
 import pytest
 
 from copilot.engine.agent.compression import compress
-from copilot.engine.agent.contracts import Evidence, ToolFailure, ToolFailureCode
+from copilot.engine.agent.contracts import Connection, Evidence, ToolFailure, ToolFailureCode
 from tests.unit.engine.agent.parts import run_request, tool_request
 
 ALERT = run_request().alert
@@ -23,10 +23,26 @@ def evidence(digit: str, *, status: str = "ok", note: str = "", by_model: bool =
     )
 
 
-def test_subjects_come_from_fields_and_not_from_messages() -> None:
-    shown = compress([evidence("1", note="service: orders")], ALERT, 1000).shown
+def test_names_come_from_fields_and_not_from_messages() -> None:
+    [shown] = compress([evidence("1", note="service: orders, commit: abcdef1")], ALERT, 1000).shown
 
-    assert shown[0].subjects == {"web", "web-db:1"}
+    assert shown.services == {"web"}
+    assert shown.connections == {Connection(service="web", address="web-db:1")}
+    assert shown.commits == frozenset()
+
+
+def test_an_address_belongs_to_the_service_that_calls_it() -> None:
+    edge = {"caller": "web", "callee": "orders", "target": "orders:80"}
+    group = {"service": "orders", "groups": [{"upstream": "db:5432"}], "commit": "abcdef1"}
+    item = evidence("1").model_copy(update={"text": json.dumps([edge, group])})
+    [shown] = compress([item], ALERT, 1000).shown
+
+    assert shown.services == {"web", "orders"}
+    assert shown.connections == {
+        Connection(service="web", address="orders:80"),
+        Connection(service="orders", address="db:5432"),
+    }
+    assert shown.commits == {"abcdef1"}
 
 
 def test_foreign_text_stays_inside_its_line() -> None:

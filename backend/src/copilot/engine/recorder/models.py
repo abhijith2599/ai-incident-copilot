@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Text, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Integer, Text, text
 from sqlalchemy.dialects.postgresql import JSON, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,14 +30,11 @@ class LlmCall(Base):
     """
 
     __tablename__ = "llm_calls"
-    __table_args__ = (
-        *(CheckConstraint(condition, name=name) for name, condition in _CHECKS.items()),
-        UniqueConstraint("run_id", "seq"),
-    )
+    __table_args__ = tuple(CheckConstraint(condition, name=name) for name, condition in _CHECKS.items())
 
     run_id: Mapped[UUID] = mapped_column(ForeignKey("runs.id"), primary_key=True)
-    node: Mapped[str] = mapped_column(Text, primary_key=True)
     seq: Mapped[int] = mapped_column(Integer, primary_key=True)
+    node: Mapped[str] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=text("clock_timestamp()")
     )

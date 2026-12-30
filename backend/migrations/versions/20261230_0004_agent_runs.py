@@ -32,15 +32,14 @@ _CHECKS = {
         "report_fits_status": (
             "(status IN ('diagnosed', 'not_enough_evidence', 'not_diagnosed')) = (report IS NOT NULL)"
         ),
+        "stop_code": "stop_code ~ '^[a-z][a-z0-9_.]{0,63}$'",
+        "stop_code_fits_status": "(status IN ('deferred', 'failed')) = (stop_code IS NOT NULL)",
+        "retry_at_only_if_deferred": "retry_at IS NULL OR status = 'deferred'",
     },
     "evidence": {
         "evidence_id": "evidence_id ~ '^ev_[0-9a-f]{16}$'",
         "position": "position > 0",
-        "tool": (
-            "tool IN ('log_errors', 'error_signatures', 'error_rate', 'latency_p95', 'cpu_cores', "
-            "'db_connections', 'container_restarts', 'slow_traces', 'get_trace', 'service_graph', "
-            "'recent_deploys', 'diff')"
-        ),
+        "tool": "char_length(tool) <= 64 AND tool ~ '^[ -~]*$'",
         "arguments": "jsonb_typeof(arguments) = 'object'",
         "status": "status IN ('ok', 'unavailable')",
     },
@@ -100,6 +99,8 @@ def _create_runs() -> None:
         _created_at(),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
         _text("status"),
+        sa.Column("stop_code", sa.Text(), nullable=True),
+        sa.Column("retry_at", sa.DateTime(timezone=True), nullable=True),
         _text("scope"),
         sa.Column("as_of", sa.DateTime(timezone=True), nullable=False),
         sa.Column("pinned", sa.Boolean(), nullable=False),
@@ -140,9 +141,8 @@ def _create_llm_calls() -> None:
         sa.Column("response", postgresql.JSON(), nullable=False),
         _text("response_sha256"),
         _jsonb("model_settings"),
-        sa.PrimaryKeyConstraint("run_id", "node", "seq", name=op.f("pk_llm_calls")),
+        sa.PrimaryKeyConstraint("run_id", "seq", name=op.f("pk_llm_calls")),
         sa.ForeignKeyConstraint(["run_id"], ["runs.id"], name=op.f("fk_llm_calls_run_id_runs")),
-        sa.UniqueConstraint("run_id", "seq", name=op.f("uq_llm_calls_run_id_seq")),
     )
 
 

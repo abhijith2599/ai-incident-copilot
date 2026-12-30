@@ -92,15 +92,24 @@ class ToolFailure(_Frozen):
     code: ToolFailureCode
 
 
+class Connection(_Frozen):
+    """`service` calls `address`, such as `db:5432`. The called side does not own the connection."""
+
+    service: str
+    address: str
+
+
 class ShownEvidence(_Frozen):
     """An evidence id that the model really saw, and what its shown lines are about.
 
-    `subjects` are the services, addresses and commits of the shown lines, taken from the structure of the
-    answer and never from free text such as a log message. A citation counts only for one of them.
+    All three are taken from the structure of the answer and never from free text such as a log message. A
+    citation counts only for something that is named here. An address without a known caller is left out.
     """
 
     evidence_id: EvidenceId
-    subjects: frozenset[str]
+    services: frozenset[str] = frozenset()
+    connections: frozenset[Connection] = frozenset()
+    commits: frozenset[str] = frozenset()
 
 
 class DroppedEvidence(_Frozen):
@@ -134,6 +143,7 @@ __all__ = [
     "SYMPTOM_LATENCY",
     "AlertFacts",
     "Compressed",
+    "Connection",
     "DroppedEvidence",
     "Evidence",
     "EvidenceId",

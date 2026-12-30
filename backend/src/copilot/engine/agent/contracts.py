@@ -24,6 +24,7 @@ from copilot.engine.agent.evidence import (
     SYMPTOM_LATENCY,
     AlertFacts,
     Compressed,
+    Connection,
     DroppedEvidence,
     Evidence,
     EvidenceId,
@@ -39,6 +40,7 @@ from copilot.engine.agent.report import (
     RejectedCheck,
     RunReport,
     RunStatus,
+    RunStop,
 )
 from copilot.engine.llm_gateway.contracts import Route, StructuredLlm
 from copilot.engine.mcp_server.contracts import Scope
@@ -61,6 +63,7 @@ __all__ = [
     "Category",
     "Compressed",
     "Compressor",
+    "Connection",
     "Diagnosis",
     "DroppedEvidence",
     "Evidence",
@@ -74,6 +77,7 @@ __all__ = [
     "RunReport",
     "RunRequest",
     "RunStatus",
+    "RunStop",
     "RunStore",
     "ShownEvidence",
     "TokenSource",
@@ -175,11 +179,13 @@ class RunStore(Protocol):
         """
         ...
 
-    async def finish(self, run_id: UUID, status: RunStatus, report: RunReport | None) -> None:
-        """End the run. There is a report exactly for the statuses in `REPORTED`.
+    async def finish(
+        self, run_id: UUID, status: RunStatus, *, report: RunReport | None = None, stop: RunStop | None = None
+    ) -> None:
+        """End the run: with a report for the statuses in `REPORTED`, with `stop` for the other two.
 
         Raises:
-            ValueError: There is no such run, it has ended, or status and report do not fit together.
+            ValueError: There is no such run, it has ended, or the status does not fit to the rest.
         """
         ...
 

@@ -111,7 +111,7 @@ def test_what_a_model_writes_is_made_harmless() -> None:
 
 
 def test_an_id_is_shown_once() -> None:
-    shown = ShownEvidence(evidence_id=EVIDENCE_ID, subjects=frozenset({"web"}))
+    shown = ShownEvidence(evidence_id=EVIDENCE_ID)
 
     with pytest.raises(ValidationError, match="twice"):
         Compressed(text="", shown=(shown, shown), dropped=())

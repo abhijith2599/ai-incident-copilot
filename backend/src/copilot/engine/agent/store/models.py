@@ -10,11 +10,13 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from copilot.core.db import Base, one_of
 from copilot.engine.agent.contracts import REPORTED, RunStatus
+from copilot.engine.agent.report import STOP_CODE_PATTERN
 from copilot.engine.mcp_server.contracts import (
     EVIDENCE_ID_PATTERN,
     LIVE_SCOPE,
+    MAX_TOOL_CHARS,
+    PRINTABLE_PATTERN,
     SNAPSHOT_SCOPE_PATTERN,
-    ToolName,
 )
 
 _RUN_CHECKS = {
@@ -26,11 +28,15 @@ _RUN_CHECKS = {
     "finished": f"(status = '{RunStatus.RUNNING}') = (finished_at IS NULL)",
     "report_fits_status": f"({one_of('status', (s for s in RunStatus if s in REPORTED))}) "
     "= (report IS NOT NULL)",
+    "stop_code": f"stop_code ~ '{STOP_CODE_PATTERN}'",
+    "stop_code_fits_status": f"(status IN ('{RunStatus.DEFERRED}', '{RunStatus.FAILED}')) "
+    "= (stop_code IS NOT NULL)",
+    "retry_at_only_if_deferred": f"retry_at IS NULL OR status = '{RunStatus.DEFERRED}'",
 }
 _EVIDENCE_CHECKS = {
     "evidence_id": f"evidence_id ~ '{EVIDENCE_ID_PATTERN}'",
     "position": "position > 0",
-    "tool": one_of("tool", ToolName),
+    "tool": f"char_length(tool) <= {MAX_TOOL_CHARS} AND tool ~ '{PRINTABLE_PATTERN}'",
     "arguments": "jsonb_typeof(arguments) = 'object'",
     "status": "status IN ('ok', 'unavailable')",
 }
@@ -48,6 +54,8 @@ class Run(Base):
     )
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     status: Mapped[str] = mapped_column(Text)
+    stop_code: Mapped[str | None] = mapped_column(Text)  # why there is no report
+    retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     scope: Mapped[str] = mapped_column(Text)
     as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     pinned: Mapped[bool] = mapped_column(Boolean)

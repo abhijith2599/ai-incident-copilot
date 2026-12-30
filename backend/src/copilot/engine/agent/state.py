@@ -16,7 +16,11 @@ from copilot.engine.agent.contracts import (
 
 
 class RunState(TypedDict):
-    """The state of one run. Annotated lists grow, everything else is replaced."""
+    """The state of one run. Annotated lists grow, everything else is replaced.
+
+    It holds whole evidence texts, which is fine in memory only: P4's checkpointer must store the ids and load
+    the texts from the table `evidence` instead.
+    """
 
     request: RunRequest
     results: Annotated[list[Evidence | ToolFailure], operator.add]

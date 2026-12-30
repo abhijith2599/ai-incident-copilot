@@ -6,7 +6,7 @@ It therefore holds no run id, no time of the run and no latency. Times in it are
 from enum import StrEnum
 from typing import Final
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from copilot.engine.agent.diagnosis import Hypothesis, PlainText, RuledOut, WantedCheck
 from copilot.engine.agent.evidence import AlertFacts, DroppedEvidence, EvidenceId
@@ -28,8 +28,20 @@ class RunStatus(StrEnum):
 REPORTED: Final = frozenset({RunStatus.DIAGNOSED, RunStatus.NOT_ENOUGH_EVIDENCE, RunStatus.NOT_DIAGNOSED})
 
 
+STOP_CODE_PATTERN: Final = r"^[a-z][a-z0-9_.]{0,63}$"
+INTERRUPTED: Final = "interrupted"
+
+
 class _Frozen(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
+
+
+class RunStop(_Frozen):
+    """Why a run ended without a report."""
+
+    # A `DeferReason`, the code of an `AppError`, or INTERRUPTED. Never the text of an error.
+    code: str = Field(pattern=STOP_CODE_PATTERN)
+    retry_at: UtcDatetime | None = None  # when a limit is free again; only for `deferred`
 
 
 class Impact(_Frozen):

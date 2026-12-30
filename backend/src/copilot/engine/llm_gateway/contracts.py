@@ -51,8 +51,9 @@ class _Frozen(BaseModel):
 class CallKey(_Frozen):
     """Which call of a run this is. The graph chooses it, so a replay arrives at the same keys.
 
-    `seq` counts the calls of the whole run. A caller of `StructuredLlm.ask` leaves the next number free,
-    because the repair takes it: the diagnosis uses 1 and 3, its repairs 2 and 4.
+    `seq` counts the calls of the whole run, whatever the node, so it identifies a call within its run. A
+    caller of `StructuredLlm.ask` leaves the next number free, because the repair takes it: the diagnosis
+    uses 1 and 3, its repairs 2 and 4.
     """
 
     run_id: UUID
@@ -168,10 +169,11 @@ class QuotaStore(Protocol):
         """
         ...
 
-    async def block(self, quota: ModelQuota, until: datetime, *, is_day_limit: bool) -> None:
-        """Refuse reservations until then: `DayExhausted` for a day limit, else `RetryAt`.
+    async def block(self, quota: ModelQuota, *, wait_s: float | None) -> None:
+        """Refuse reservations because the provider did: for `wait_s` seconds, answered with `RetryAt`.
 
-        An existing later block stays.
+        None means the day limit: `DayExhausted` until the next midnight in `quota.limits.reset_tz`. The
+        store computes both ends on the database's clock. An existing later block stays.
         """
         ...
 

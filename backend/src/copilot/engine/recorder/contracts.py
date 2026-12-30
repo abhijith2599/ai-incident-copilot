@@ -71,8 +71,8 @@ class Recording(_Frozen):
 
     @model_validator(mode="after")
     def _calls_are_of_one_run(self) -> Self:
-        keys = {call.key for call in self.calls}
-        if len(keys) != len(self.calls) or len({key.run_id for key in keys}) != 1:
+        numbers = {call.key.seq for call in self.calls}
+        if len(numbers) != len(self.calls) or len({call.key.run_id for call in self.calls}) != 1:
             raise ValueError("a recording holds every call once, all of one run")
         return self
 
@@ -84,7 +84,7 @@ class RecordingStore(Protocol):
         """Keep the call, committed on return. The run must have been started in the `RunStore`.
 
         Raises:
-            ValueError: This key was saved before. Two answers for one key would make a replay ambiguous.
+            ValueError: The run has an answer with this `seq`. A second one would make a replay ambiguous.
         """
         ...
 

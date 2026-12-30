@@ -2,18 +2,22 @@
 
 import asyncio
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from copilot.engine.agent.contracts import RunReport, RunStatus
+from copilot.engine.agent.contracts import RunReport, RunStatus, RunStop
+from copilot.engine.agent.errors import ToolAccessError
 from copilot.engine.agent.run import run_agent
 from copilot.engine.llm_gateway.contracts import CallKey, ChatRequest, ChatResponse, Route
 from copilot.engine.llm_gateway.errors import DeferReason, LlmDeferredError
+from copilot.engine.recorder.errors import StaleRecordingError
 from tests.unit.engine.agent.parts import (
     MemoryRuns,
     NoTools,
+    Script,
     ScriptedChat,
     deps,
     diagnosis,
@@ -23,6 +27,8 @@ from tests.unit.engine.agent.parts import (
     tools_for,
     wanted,
 )
+
+LATER = datetime(2026, 12, 2, 8, tzinfo=UTC)
 
 
 def evidence_id(request: ChatRequest, tool: str, service: str) -> str:
@@ -72,10 +78,11 @@ async def test_two_runs_ask_and_report_exactly_the_same(tmp_path: Path) -> None:
 
 
 async def test_a_second_round_is_the_last() -> None:
-    def always_more(_: ChatRequest) -> dict[str, Any]:
-        return diagnosis(wanted_checks=[wanted("cpu_cores", service="web")])
+    # A different check each time, or the refusal of repeats would end the run instead of the limit.
+    def more(service: str) -> Script:
+        return lambda _: diagnosis(wanted_checks=[wanted("cpu_cores", service=service)])
 
-    chat = ScriptedChat(always_more, always_more, always_more)
+    chat = ScriptedChat(more("web"), more("orders"), more("payments"))
     report = await run_agent(run_request(), deps(chat, NoTools(), MemoryRuns()))
 
     assert len(chat.asked) == 2
@@ -92,14 +99,36 @@ async def test_an_unusable_answer_ends_as_not_diagnosed(answer: str) -> None:
     assert report.hypotheses == ()
 
 
+async def test_a_citation_of_something_never_shown_ends_as_not_diagnosed(tmp_path: Path) -> None:
+    def forges(request: ChatRequest) -> dict[str, Any]:
+        answer = blames_payments(request)
+        answer["hypotheses"][0]["evidence_ids"].append("ev_ffffffffffffffff")
+        return answer
+
+    run, store = await recorded_run(), MemoryRuns()
+    async with tools_for(run, tmp_path) as (tools, _):
+        report = await run_agent(run, deps(ScriptedChat(forges), tools, store, max_evidence_chars=40_000))
+
+    assert report.status is store.status is RunStatus.NOT_DIAGNOSED
+    assert report.hypotheses == ()
+
+
 @pytest.mark.parametrize(
-    ("error", "status"),
+    ("error", "status", "stop"),
     [
-        (LlmDeferredError(DeferReason.DAY_LIMIT), RunStatus.DEFERRED),
-        (RuntimeError("broken"), RunStatus.FAILED),
+        (
+            LlmDeferredError(DeferReason.DAY_LIMIT, retry_at=LATER),
+            RunStatus.DEFERRED,
+            RunStop(code="day_limit", retry_at=LATER),
+        ),
+        (StaleRecordingError(), RunStatus.FAILED, RunStop(code="recorder.stale")),
+        (ToolAccessError(), RunStatus.FAILED, RunStop(code="agent.tools_unreachable")),
+        (RuntimeError("broken"), RunStatus.FAILED, RunStop(code="internal_error")),
     ],
 )
-async def test_a_run_that_stops_is_stored_and_raises(error: Exception, status: RunStatus) -> None:
+async def test_a_run_that_stops_is_stored_and_raises(
+    error: Exception, status: RunStatus, stop: RunStop
+) -> None:
     def fail(_: ChatRequest) -> str:
         raise error
 
@@ -107,7 +136,7 @@ async def test_a_run_that_stops_is_stored_and_raises(error: Exception, status: R
     with pytest.raises(type(error)):
         await run_agent(run_request(), deps(ScriptedChat(fail), NoTools(), store))
 
-    assert (store.status, store.report) == (status, None)
+    assert (store.status, store.report, store.stop) == (status, None, stop)
 
 
 async def test_an_interrupted_run_is_stored_as_deferred() -> None:
@@ -126,7 +155,7 @@ async def test_an_interrupted_run_is_stored_as_deferred() -> None:
 
     with pytest.raises(asyncio.CancelledError):
         await run
-    assert store.status is RunStatus.DEFERRED
+    assert (store.status, store.stop) == (RunStatus.DEFERRED, RunStop(code="interrupted"))
 
 
 async def test_request_and_route_must_agree_on_a_pinned_model() -> None:

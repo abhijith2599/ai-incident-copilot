@@ -19,6 +19,7 @@ from copilot.engine.agent.contracts import (
     RunReport,
     RunRequest,
     RunStatus,
+    RunStop,
     ToolFailure,
     ToolFailureCode,
     ToolRequest,
@@ -55,6 +56,7 @@ class MemoryRuns:
     def __init__(self) -> None:
         self.status: RunStatus | None = None
         self.report: RunReport | None = None
+        self.stop: RunStop | None = None
         self.evidence: list[Evidence] = []
 
     async def start(self, request: RunRequest, route: Route) -> None:
@@ -63,8 +65,10 @@ class MemoryRuns:
     async def add_evidence(self, run_id: UUID, items: Sequence[Evidence]) -> None:
         self.evidence += items
 
-    async def finish(self, run_id: UUID, status: RunStatus, report: RunReport | None) -> None:
-        self.status, self.report = status, report
+    async def finish(
+        self, run_id: UUID, status: RunStatus, *, report: RunReport | None = None, stop: RunStop | None = None
+    ) -> None:
+        self.status, self.report, self.stop = status, report, stop
 
 
 class InProcessTools:

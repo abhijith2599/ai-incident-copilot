@@ -13,6 +13,7 @@ from copilot.engine.mcp_server.contracts import (
     EVIDENCE_ID_PATTERN,
     LIVE_SCOPE,
     MAX_TOOL_CHARS,
+    PRINTABLE_PATTERN,
     SNAPSHOT_SCOPE_PATTERN,
     CallOutcome,
     DecisionCode,
@@ -22,14 +23,13 @@ from copilot.engine.mcp_server.contracts import (
 # The pattern of contracts.Subject, used for the token subject and id.
 _NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
 _SHA256_PATTERN = r"^[0-9a-f]{64}$"
-_PRINTABLE_PATTERN = r"^[ -~]*$"
 
 _CHECKS = {
     "subject": f"subject ~ '{_NAME_PATTERN}'",
     "role": one_of("role", Role),
     "scope": f"scope = '{LIVE_SCOPE}' OR scope ~ '{SNAPSHOT_SCOPE_PATTERN}'",
     "jti": f"jti ~ '{_NAME_PATTERN}'",
-    "tool": f"char_length(tool) <= {MAX_TOOL_CHARS} AND tool ~ '{_PRINTABLE_PATTERN}'",
+    "tool": f"char_length(tool) <= {MAX_TOOL_CHARS} AND tool ~ '{PRINTABLE_PATTERN}'",
     "decision": one_of("decision", DecisionCode),
     "rejected_size": "rejected_size >= 0",
     "rejected_sha256": f"rejected_sha256 ~ '{_SHA256_PATTERN}'",
