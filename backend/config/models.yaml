@@ -7,6 +7,19 @@
 # Call budgets: Groq's whole call must fit its 8K TPM free tier (evidence <= 4.5K, output <= 1.5K).
 # json_schema/tools: Gemini and Groq flags follow their documented OpenAI-compatible support; OpenRouter flags
 # come from its catalogue; NIM models are false until checked.
+# reasoning_effort (optional): sent as is; leave it out for the provider's default.
+
+# Failover order per tier, never "the next one in the file". A pinned run uses only the first.
+routes:
+  strong: [gemini-flash-lite-strong, groq-gpt-oss-120b]
+
+# Whose quota a key uses, one label per provider. Not a secret and never a key, project id or address.
+# Change the label together with the key, because usage is counted per label.
+accounts:
+  gemini: gemini-main
+  groq: groq-main
+  nim: nim-main
+  openrouter: openrouter-main
 
 models:
   # Gemini (Google AI Studio free tier; quotas are per project and reset at midnight Pacific)

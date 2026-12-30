@@ -135,7 +135,78 @@ def test_duplicate_names_are_rejected() -> None:
         Registry(models=[spec(name="same"), spec(name="same")])
 
 
+def test_route_keeps_its_own_order_and_skips_unavailable_models() -> None:
+    models = [spec(name="a"), spec(name="b", entitled=False), spec(name="c")]
+    registry = Registry(models=models, routes={"strong": ["c", "b", "a"]})
+
+    assert registry.route("strong").models == ("c", "a")
+    assert registry.route("strong", pinned=True).models == ("c",)
+
+
+def test_a_pinned_run_never_moves_to_the_next_model() -> None:
+    models = [spec(name="a", entitled=False), spec(name="b")]
+    registry = Registry(models=models, routes={"strong": ["a", "b"]})
+
+    assert registry.route("strong").models == ("b",)
+    with pytest.raises(KeyError, match="pinned"):
+        registry.route("strong", pinned=True)
+
+
+def test_a_tier_without_a_route_is_an_error() -> None:
+    with pytest.raises(KeyError, match="no usable route"):
+        Registry(models=[spec()]).route("strong")
+
+
+@pytest.mark.parametrize(
+    ("overrides", "route"),
+    [
+        ({}, []),
+        ({}, ["groq-strong", "groq-strong"]),
+        ({}, ["missing"]),
+        ({"tier": "fast"}, ["groq-strong"]),
+        ({"json_schema": False}, ["groq-strong"]),
+    ],
+)
+def test_a_route_that_cannot_work_is_rejected(overrides: dict[str, Any], route: list[str]) -> None:
+    with pytest.raises(ValidationError, match="route 'strong'"):
+        Registry(models=[spec(**overrides)], routes={"strong": route})
+
+
+def test_quota_names_the_account_and_the_providers_model() -> None:
+    registry = Registry(models=[spec()], accounts={Provider.GROQ: "groq-main"})
+
+    quota = registry.quota("groq-strong")
+
+    assert (quota.account, quota.model_id) == ("groq-main", "openai/gpt-oss-120b")
+    with pytest.raises(KeyError, match="no account label"):
+        Registry(models=[spec()]).quota("groq-strong")
+
+
+@pytest.mark.parametrize("label", ["AIzaSyExample", "someone@example.com", "a" * 33, ""])
+def test_an_account_label_cannot_hold_a_key_or_an_address(label: str) -> None:
+    with pytest.raises(ValidationError, match="accounts"):
+        Registry(models=[spec()], accounts={Provider.GROQ: label})
+
+
+def test_limits_are_known_with_requests_per_minute_and_day() -> None:
+    dated = {"reset_tz": "UTC", "verified_on": date(2026, 12, 20), "source": "docs"}
+
+    assert Limits.model_validate({"rpm": 10, "rpd": 100, **dated}).are_known
+    assert not Limits.model_validate({"rpm": 10, **dated}).are_known
+    assert not Limits(reset_tz="UTC").are_known
+
+
+def test_settings_hold_the_reasoning_effort() -> None:
+    assert spec(reasoning_effort="low").settings.reasoning_effort == "low"
+    assert spec().settings.reasoning_effort is None
+    with pytest.raises(ValidationError, match="reasoning_effort"):
+        spec(reasoning_effort="extreme")
+
+
 def test_shipped_models_yaml_is_valid() -> None:
     registry = load_registry(BACKEND_ROOT / "config" / "models.yaml")
     assert {m.provider for m in registry.models} == set(Provider)
     assert all(registry.for_tier(tier) for tier in ("fast", "strong", "classifier"))
+    assert registry.route("strong").models == ("gemini-flash-lite-strong", "groq-gpt-oss-120b")
+    assert all(registry.quota(name).limits.are_known for name in registry.route("strong").models)
+    assert set(registry.accounts) == set(Provider)

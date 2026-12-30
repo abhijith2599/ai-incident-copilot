@@ -14,6 +14,7 @@ from copilot.engine.mcp_server.contracts.identity import Caller
 from copilot.engine.mcp_server.contracts.policy import CheckedCall, DecisionCode
 
 MAX_TOOL_CHARS: Final = 64
+PRINTABLE_PATTERN: Final = r"^[ -~]*$"
 EVIDENCE_ID_PATTERN: Final = r"^ev_[0-9a-f]{16}$"
 _SHA256_PATTERN: Final = r"^[0-9a-f]{64}$"
 
@@ -47,7 +48,7 @@ class ToolCallRecord(BaseModel):
     id: UUID
     called_at: AwareDatetime
     caller: Caller
-    tool: str = Field(max_length=MAX_TOOL_CHARS, pattern=r"^[ -~]*$")
+    tool: str = Field(max_length=MAX_TOOL_CHARS, pattern=PRINTABLE_PATTERN)
     decision: DecisionCode
     arguments: dict[str, Any] | None = None  # the normalised JSON arguments, whose shape depends on the tool
     rejected: RejectedInput | None = None

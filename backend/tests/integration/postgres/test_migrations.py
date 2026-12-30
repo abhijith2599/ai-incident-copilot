@@ -21,12 +21,14 @@ from tests.unit.engine.mcp_server.audit_contract import allowed_call, ok_result,
 
 pytestmark = pytest.mark.integration
 
+TABLES = ("tool_calls", "runs", "evidence", "llm_calls", "quota_reservations")
+NAMES = ", ".join(f"'{table}'" for table in TABLES)
 SCHEMA_QUERIES = (
-    "SELECT conname, pg_get_constraintdef(oid) FROM pg_constraint "
-    "WHERE conrelid = 'tool_calls'::regclass ORDER BY 1",
-    "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'tool_calls' ORDER BY 1",
-    "SELECT column_name, data_type || ' ' || is_nullable FROM information_schema.columns "
-    "WHERE table_name = 'tool_calls' ORDER BY 1",
+    "SELECT conrelid::regclass || '.' || conname, pg_get_constraintdef(oid) FROM pg_constraint "
+    f"WHERE conrelid::regclass::text IN ({NAMES}) ORDER BY 1",
+    f"SELECT indexname, indexdef FROM pg_indexes WHERE tablename IN ({NAMES}) ORDER BY 1",
+    "SELECT table_name || '.' || column_name, concat_ws(' ', data_type, is_nullable, column_default) "
+    f"FROM information_schema.columns WHERE table_name IN ({NAMES}) ORDER BY 1",
 )
 
 
@@ -46,10 +48,11 @@ async def test_models_match_migrations(migrated_database: str) -> None:
     async with engine.connect() as connection:
         assert await connection.run_sync(autogenerate_diff) == []
         migrated = await describe(connection)
-        # Autogenerate ignores CHECK constraints, so build the models' own table and compare the catalog.
-        await connection.execute(text("DROP TABLE tool_calls"))
+        # Autogenerate ignores CHECK constraints, so build the models' own tables and compare the catalog.
+        await connection.execute(text(f"DROP TABLE {', '.join(TABLES)}"))
         await connection.run_sync(Base.metadata.create_all)
         assert await describe(connection) == migrated
+        assert {name.split(".")[0] for name, _ in migrated[2]} == set(TABLES)
         await connection.rollback()
     await engine.dispose()
 
@@ -78,6 +81,19 @@ async def test_downgrade_removes_everything_and_upgrade_returns(migrated_databas
     await migrate("head")
     async with engine.connect() as connection:
         assert (await connection.execute(leftovers)).scalars().first() == "tool_calls"
+    await engine.dispose()
+
+
+async def test_agent_tables_can_be_removed_and_returned(migrated_database: str) -> None:
+    present = text(f"SELECT tablename FROM pg_tables WHERE tablename IN ({NAMES})")
+    engine = create_async_engine(migrated_database)
+
+    await migrate("0003", down=True)
+    async with engine.connect() as connection:
+        assert (await connection.execute(present)).scalars().all() == ["tool_calls"]
+    await migrate("head")
+    async with engine.connect() as connection:
+        assert set((await connection.execute(present)).scalars()) == set(TABLES)
     await engine.dispose()
 
 

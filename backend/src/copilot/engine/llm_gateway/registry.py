@@ -7,15 +7,26 @@ checked and where the number came from.
 from datetime import date
 from enum import StrEnum
 from pathlib import Path
-from typing import Literal, NamedTuple, Self
+from typing import Annotated, Literal, NamedTuple, Self
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import yaml
-from pydantic import BaseModel, ConfigDict, PositiveInt, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PositiveInt,
+    StringConstraints,
+    field_validator,
+    model_validator,
+)
 
 GOOGLE_RESET_TZ = "America/Los_Angeles"
 Tier = Literal["fast", "strong", "classifier"]
 LimitSource = Literal["console", "headers", "docs", "third-party"]
+ReasoningEffort = Literal["none", "minimal", "low", "medium", "high"]
+# A name for whose quota is used. No "@" and no capitals, so neither an address nor most keys fit.
+AccountLabel = Annotated[str, StringConstraints(pattern=r"^[a-z][a-z0-9-]{0,31}$")]
 
 
 class _Endpoint(NamedTuple):
@@ -69,6 +80,11 @@ class Limits(BaseModel):
     verified_on: date | None = None
     source: LimitSource | None = None
 
+    @property
+    def are_known(self) -> bool:
+        """Whether calls can be counted: at least the requests per minute and per day are measured."""
+        return self.rpm is not None and self.rpd is not None
+
     @field_validator("reset_tz")
     @classmethod
     def _known_time_zone(cls, value: str) -> str:
@@ -83,6 +99,51 @@ class Limits(BaseModel):
         has_values = any(v is not None for v in (self.rpm, self.rpd, self.tpm, self.tpd))
         if has_values and (self.verified_on is None or self.source is None):
             raise ValueError("limits with values need verified_on and source")
+        return self
+
+
+class ModelQuota(BaseModel):
+    """Whose limit a call uses up. Built by `Registry.quota`.
+
+    It names the provider's model, not our alias, because two aliases of one model share its limit.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    account: AccountLabel
+    provider: Provider
+    model_id: str
+    limits: Limits
+
+
+class ModelSettings(BaseModel):
+    """What decides a model's answer besides the request; a recording is only valid for the same settings."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    provider: Provider
+    model_id: str
+    max_input_tokens_per_call: PositiveInt
+    max_output_tokens: PositiveInt
+    reasoning_effort: ReasoningEffort | None
+
+
+class Route(BaseModel):
+    """The models a request may be sent to, by our alias, in the order in which they are tried.
+
+    A pinned route has one model: no failover, and an answer served by another model is not accepted.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    tier: Tier
+    models: tuple[str, ...] = Field(min_length=1)
+    pinned: bool = False
+
+    @model_validator(mode="after")
+    def _pinned_means_one_model(self) -> Self:
+        if self.pinned and len(self.models) != 1:
+            raise ValueError("a pinned route has exactly one model")
         return self
 
 
@@ -105,6 +166,13 @@ class ModelSpec(BaseModel):
     price_out_per_mtok: float | None = None
     price_dated: date | None = None
     entitled: bool | None = None
+    # Sent as `reasoning_effort`. None leaves the parameter out, so the provider's default applies.
+    reasoning_effort: ReasoningEffort | None = None
+
+    @property
+    def settings(self) -> ModelSettings:
+        """The settings that a recording keeps."""
+        return ModelSettings.model_validate(self.model_dump(include=set(ModelSettings.model_fields)))
 
     @model_validator(mode="after")
     def _call_fits_token_budget(self) -> Self:
@@ -121,12 +189,14 @@ class ModelSpec(BaseModel):
 
 
 class Registry(BaseModel):
-    """All models, in preference order."""
+    """All models, in preference order, and the explicit failover lists."""
 
     # A typo such as "tmp" for "tpm" must fail loudly instead of silently disabling a check.
     model_config = ConfigDict(extra="forbid")
 
     models: list[ModelSpec]
+    routes: dict[Tier, list[str]] = Field(default_factory=dict)
+    accounts: dict[Provider, AccountLabel] = Field(default_factory=dict)
 
     @field_validator("models")
     @classmethod
@@ -138,9 +208,52 @@ class Registry(BaseModel):
             seen.add(spec.name)
         return models
 
+    @model_validator(mode="after")
+    def _routes_name_usable_models(self) -> Self:
+        specs = {spec.name: spec for spec in self.models}
+        for tier, names in self.routes.items():
+            if not names or len(set(names)) != len(names):
+                raise ValueError(f"route {tier!r} must name at least one model, and each only once")
+            for name in names:
+                spec = specs.get(name)
+                if spec is None or spec.tier != tier or not spec.json_schema:
+                    raise ValueError(f"route {tier!r}: {name!r} is no {tier} model with json_schema")
+        return self
+
     def for_tier(self, tier: Tier) -> list[ModelSpec]:
         """Models of a tier that are not known to be unavailable, in file order."""
         return [m for m in self.models if m.tier == tier and m.entitled is not False]
+
+    def model(self, name: str) -> ModelSpec:
+        """The model with this alias; raise `KeyError` if there is none."""
+        for spec in self.models:
+            if spec.name == name:
+                return spec
+        raise KeyError(f"no model named {name!r}")
+
+    def route(self, tier: Tier, *, pinned: bool = False) -> Route:
+        """The route of a tier without the models known to be unavailable.
+
+        A pinned route is the first model of the list. If that one is unavailable, the next must not
+        silently take its place, so this raises `KeyError`, as it does when no model is left.
+        """
+        names = self.routes.get(tier, [])
+        usable = [name for name in names if self.model(name).entitled is not False]
+        if not usable or (pinned and usable[0] != names[0]):
+            raise KeyError(f"no usable {'pinned model' if pinned else 'route'} for tier {tier!r}")
+        return Route(tier=tier, models=tuple(usable[:1] if pinned else usable), pinned=pinned)
+
+    def quota(self, name: str) -> ModelQuota:
+        """What to reserve for a call of this model; raise `KeyError` without a model or account label."""
+        spec = self.model(name)
+        if spec.provider not in self.accounts:
+            raise KeyError(f"no account label for {spec.provider.value}")
+        return ModelQuota(
+            account=self.accounts[spec.provider],
+            provider=spec.provider,
+            model_id=spec.model_id,
+            limits=spec.limits,
+        )
 
 
 def load_registry(path: Path) -> Registry:
