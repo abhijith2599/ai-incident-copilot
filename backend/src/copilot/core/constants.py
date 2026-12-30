@@ -58,6 +58,8 @@ LogLevelName = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 DEFAULT_NOISY_LOGGERS: dict[str, LogLevelName] = {
     "httpx": "WARNING",
     "httpcore": "WARNING",
+    "httpx2": "WARNING",  # the MCP client; at DEBUG its core logs response headers
+    "httpcore2": "WARNING",
     "asyncio": "WARNING",
     "sqlalchemy.engine": "WARNING",
     "uvicorn.access": "WARNING",

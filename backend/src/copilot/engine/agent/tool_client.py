@@ -31,12 +31,14 @@ from copilot.engine.agent.contracts import (
     ToolRequest,
 )
 from copilot.engine.agent.errors import ToolAccessError
+from copilot.engine.agent.tool_transport import ObservedTransport, private_logs
 from copilot.engine.mcp_server.contracts import EVIDENCE_ID_PATTERN, DecisionCode
 
 # Above the server's own limit of 30 s for a call, so that its answer can still arrive.
 CALL_TIMEOUT_S: Final = 35.0
 # Before the second, third, ... try of a `rate_limited` call.
 RATE_LIMIT_PAUSES_S: Final = (0.5, 1.0, 2.0, 4.0)
+MAX_ANSWER_CHARS: Final = 6_000  # the most the server promises for an answer
 # No service there, or it does not answer to this address; 401 is handled on its own.
 _NO_SERVER_STATUS: Final = frozenset({403, 404, 421})
 _EVIDENCE_LINE: Final = re.compile(r"evidence_id: (?P<id>\S+)")
@@ -49,27 +51,6 @@ log = get_logger(__name__)
 
 class _UnauthorizedError(Exception):
     """The server refused the token."""
-
-
-class _Observed(httpx2.AsyncBaseTransport):
-    """Notes what the SDK does not tell: the HTTP status and why nothing came back.
-
-    Closing it leaves the shared transport open.
-    """
-
-    def __init__(self, shared: httpx2.AsyncBaseTransport) -> None:
-        self._shared = shared
-        self.status: int | None = None
-        self.failure: type[Exception] | None = None
-
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        try:
-            response = await self._shared.handle_async_request(request)
-        except Exception as error:
-            self.failure = type(error)
-            raise
-        self.status = response.status_code
-        return response
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,9 +103,9 @@ class McpEvidenceTools:
             raise ToolAccessError from None
 
     async def _attempt(self, request: ToolRequest, token: str) -> Evidence | ToolFailureCode:
-        seen = _Observed(self.transport)
+        seen = ObservedTransport(self.transport)
         try:
-            with anyio.fail_after(self.timeout_s):
+            with anyio.fail_after(self.timeout_s), private_logs():
                 result = await self._send(request, token, seen)
         except Exception as error:  # whatever one call does, the others go on
             return _failure(error, seen)
@@ -132,7 +113,9 @@ class McpEvidenceTools:
             return _failure(result, seen)
         return _evidence(request, result)
 
-    async def _send(self, request: ToolRequest, token: str, seen: _Observed) -> CallToolResult | Exception:
+    async def _send(
+        self, request: ToolRequest, token: str, seen: ObservedTransport
+    ) -> CallToolResult | Exception:
         """The result, or what went wrong with the call itself."""
         params = CallToolRequestParams(name=request.tool.value, arguments=request.arguments)
         async with httpx2.AsyncClient(
@@ -171,7 +154,7 @@ async def open_tools(
         )
 
 
-def _failure(error: Exception, seen: _Observed) -> ToolFailureCode:
+def _failure(error: Exception, seen: ObservedTransport) -> ToolFailureCode:
     """What to make of a call without a result. The server's words are read only for their code.
 
     Raises:
@@ -180,6 +163,8 @@ def _failure(error: Exception, seen: _Observed) -> ToolFailureCode:
     """
     if seen.status == httpx2.codes.UNAUTHORIZED:
         raise _UnauthorizedError from None
+    if seen.refused is not None:
+        return seen.refused
     unreachable = seen.failure in (httpx2.ConnectError, httpx2.ConnectTimeout)
     if unreachable or seen.status in _NO_SERVER_STATUS:
         raise ToolAccessError from None
@@ -214,6 +199,8 @@ def _evidence(request: ToolRequest, result: CallToolResult) -> Evidence | ToolFa
             pass
         case _:
             return ToolFailureCode.INVALID_ANSWER
+    if len(answer) > MAX_ANSWER_CHARS:
+        return ToolFailureCode.INVALID_ANSWER
     line = _EVIDENCE_LINE.fullmatch(id_line)
     if line is None or not re.fullmatch(EVIDENCE_ID_PATTERN, line["id"]):
         return ToolFailureCode.INVALID_ANSWER
