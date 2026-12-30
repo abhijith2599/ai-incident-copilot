@@ -15,16 +15,19 @@ from copilot.core.logging import get_logger
 from copilot.engine.llm_gateway.contracts import DayExhausted, Reservation, RetryAt
 from copilot.engine.llm_gateway.errors import DeferReason, LlmDeferredError
 from copilot.engine.llm_gateway.models import QuotaRow, QuotaRowKind
-from copilot.engine.llm_gateway.registry import Limits, ModelQuota
+from copilot.engine.llm_gateway.registry import ModelQuota
 
 MINUTE: Final = timedelta(seconds=60)
+DAY: Final = timedelta(hours=24)
+# Right after the reset, a refusal for the day means that the provider's clock has not got there yet.
+RESET_MARGIN: Final = timedelta(minutes=15)
 _DEADLINE_SECONDS: Final = 10.0
 _COUNTED_TOKENS: Final = func.coalesce(QuotaRow.settled_tokens, QuotaRow.reserved_tokens)
 log = get_logger(__name__)
 
 
-class MinuteRow(NamedTuple):
-    """A call of the last minute."""
+class CountedCall(NamedTuple):
+    """An earlier call and the tokens it counts for."""
 
     created_at: datetime
     tokens: int
@@ -119,7 +122,7 @@ async def _settle(session: AsyncSession, reservation_id: UUID, tokens: int) -> N
 async def _block(session: AsyncSession, quota: ModelQuota, wait_s: float | None) -> None:
     now = await _database_now(session)
     if wait_s is None:
-        kind, until = QuotaRowKind.DAY_BLOCK, day_bounds(now, quota.limits.reset_tz)[1]
+        kind, until = QuotaRowKind.DAY_BLOCK, day_block_end(now, quota.limits.reset_tz)
     else:
         kind, until = QuotaRowKind.MINUTE_BLOCK, now + timedelta(seconds=wait_s)
     await session.execute(
@@ -150,12 +153,15 @@ async def _blocked(session: AsyncSession, quota: ModelQuota, now: datetime) -> R
 async def _day_used_up(
     session: AsyncSession, quota: ModelQuota, tokens: int, now: datetime
 ) -> DayExhausted | None:
-    start, end = day_bounds(now, quota.limits.reset_tz)
+    limits = quota.limits
+    if quota.provider.has_rolling_day:
+        until = free_at(await _calls_since(session, quota, now - DAY), limits.rpd, limits.tpd, tokens, DAY)
+        return DayExhausted(until=until) if until is not None else None
+    start, end = day_bounds(now, limits.reset_tz)
     statement = select(func.count(), func.coalesce(func.sum(_COUNTED_TOKENS), 0)).where(
         _is_of(quota), QuotaRow.kind == QuotaRowKind.CALL, QuotaRow.created_at >= start
     )
     calls, used = (await session.execute(statement)).one()
-    limits = quota.limits
     is_full = (limits.rpd is not None and calls >= limits.rpd) or (
         limits.tpd is not None and used + tokens > limits.tpd
     )
@@ -165,13 +171,19 @@ async def _day_used_up(
 async def _minute_used_up(
     session: AsyncSession, quota: ModelQuota, tokens: int, now: datetime
 ) -> RetryAt | None:
+    limits = quota.limits
+    calls = await _calls_since(session, quota, now - MINUTE)
+    at = free_at(calls, limits.rpm, limits.tpm, tokens, MINUTE)
+    return _retry_at(at, now) if at is not None else None
+
+
+async def _calls_since(session: AsyncSession, quota: ModelQuota, since: datetime) -> list[CountedCall]:
     rows = await session.execute(
         select(QuotaRow.created_at, _COUNTED_TOKENS)
-        .where(_is_of(quota), QuotaRow.kind == QuotaRowKind.CALL, QuotaRow.created_at > now - MINUTE)
+        .where(_is_of(quota), QuotaRow.kind == QuotaRowKind.CALL, QuotaRow.created_at > since)
         .order_by(QuotaRow.created_at)
     )
-    at = minute_free_at([MinuteRow(created_at, used) for created_at, used in rows], quota.limits, tokens)
-    return _retry_at(at, now) if at is not None else None
+    return [CountedCall(created_at, used) for created_at, used in rows]
 
 
 def day_bounds(now: datetime, reset_tz: str) -> tuple[datetime, datetime]:
@@ -184,16 +196,28 @@ def day_bounds(now: datetime, reset_tz: str) -> tuple[datetime, datetime]:
     return start, end
 
 
-def minute_free_at(rows: Sequence[MinuteRow], limits: Limits, tokens: int) -> datetime | None:
-    """When a call with `tokens` fits, given the calls of the last minute, oldest first; None means now."""
-    calls, used = len(rows), sum(row.tokens for row in rows)
-    free_at = None
-    for row in rows:
-        if (limits.rpm is None or calls < limits.rpm) and (limits.tpm is None or used + tokens <= limits.tpm):
+def day_block_end(now: datetime, reset_tz: str) -> datetime:
+    """When a refusal for the day, received `now`, is over."""
+    start, end = day_bounds(now, reset_tz)
+    return start + RESET_MARGIN if now < start + RESET_MARGIN else end
+
+
+def free_at(
+    calls: Sequence[CountedCall],
+    max_calls: int | None,
+    max_tokens: int | None,
+    tokens: int,
+    window: timedelta,
+) -> datetime | None:
+    """When a call with `tokens` fits, given the calls of the last `window`, oldest first; None means now."""
+    count, used = len(calls), sum(call.tokens for call in calls)
+    at = None
+    for call in calls:
+        if (max_calls is None or count < max_calls) and (max_tokens is None or used + tokens <= max_tokens):
             break
-        free_at = row.created_at + MINUTE
-        calls, used = calls - 1, used - row.tokens
-    return free_at
+        at = call.created_at + window
+        count, used = count - 1, used - call.tokens
+    return at
 
 
 def _retry_at(at: datetime, now: datetime) -> RetryAt:

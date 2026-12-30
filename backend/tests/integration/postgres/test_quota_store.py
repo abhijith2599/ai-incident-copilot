@@ -16,10 +16,11 @@ from copilot.core.db import Database, create_database
 from copilot.engine.llm_gateway.contracts import DayExhausted, Reservation, RetryAt
 from copilot.engine.llm_gateway.errors import DeferReason, LlmDeferredError
 from copilot.engine.llm_gateway.quota import PostgresQuotaStore
+from copilot.engine.llm_gateway.registry import Provider
 from tests.integration.postgres.quota_rows import add_call, counted_calls, quota
 
 pytestmark = pytest.mark.integration
-LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('quota:groq-main:groq:model-a', 0))"
+LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('quota:main:nim:model-a', 0))"
 # pg_locks shows the locks of every database on the server.
 OUR_LOCKS = (
     "SELECT count(*) FROM pg_locks JOIN pg_database ON pg_database.oid = pg_locks.database "
@@ -138,6 +139,19 @@ async def test_yesterdays_calls_do_not_count(database: Database, store: Postgres
 
     assert isinstance(await store.reserve(quota(rpd=1), 10), Reservation)
     assert isinstance(await store.reserve(quota(rpd=1), 10), DayExhausted)
+
+
+async def test_a_rolling_day_frees_room_call_by_call(database: Database, store: PostgresQuotaStore) -> None:
+    groq = quota(provider=Provider.GROQ, rpd=2, tpd=100)
+    for hours, tokens in ((25, 90), (23, 60), (1, 10)):
+        await add_call(database, age_s=hours * 3600, tokens=tokens, provider=Provider.GROQ)
+
+    refused = await store.reserve(groq, 40)
+
+    assert isinstance(refused, DayExhausted)
+    assert timedelta(minutes=59) < refused.until - datetime.now(UTC) < timedelta(minutes=61)
+    roomy = quota(provider=Provider.GROQ, rpd=3, tpd=100)
+    assert isinstance(await store.reserve(roomy, 30), Reservation)
 
 
 async def test_settled_tokens_replace_the_estimate(store: PostgresQuotaStore) -> None:

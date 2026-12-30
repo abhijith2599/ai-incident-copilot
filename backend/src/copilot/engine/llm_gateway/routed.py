@@ -15,6 +15,7 @@ from copilot.engine.llm_gateway.contracts import (
     DayExhausted,
     QuotaStore,
     Reservation,
+    RetryAt,
 )
 from copilot.engine.llm_gateway.errors import DeferReason, LlmDeferredError
 from copilot.engine.llm_gateway.failures import CallFailure, FailureKind
@@ -29,6 +30,7 @@ _BACKOFF_S: Final = 2.0
 _SEND_TIMEOUT_S: Final = 60.0
 _MIN_SEND_S: Final = 5.0  # with less time left, an attempt would only use up quota
 _MIN_WAIT_S: Final = 0.05
+_MIN_BLOCK_S: Final = 1.0  # a provider that suggests 0 seconds has just refused
 _FINAL: Final = {
     FailureKind.REFUSED: DeferReason.REQUEST_REFUSED,
     FailureKind.TOO_LARGE: DeferReason.REQUEST_TOO_LARGE,
@@ -181,9 +183,8 @@ class RoutedChat:
 
     async def _reserve(self, job: _Job) -> Reservation | _Stop:
         while self._attempts_left > 0 and self._time_left(job) >= _MIN_SEND_S:
-            place = await self._quotas.reserve(job.quota, job.tokens)
+            place = await self._take_place(job)
             if isinstance(place, Reservation):
-                self._attempts_left -= 1
                 return place
             if isinstance(place, DayExhausted):
                 return _Stop(DeferReason.DAY_LIMIT, place.until)
@@ -192,15 +193,25 @@ class RoutedChat:
             await self._clock.sleep(max(place.wait_s, _MIN_WAIT_S))
         return _Stop(DeferReason.ATTEMPTS_USED_UP)
 
+    async def _take_place(self, job: _Job) -> Reservation | RetryAt | DayExhausted:
+        # Taken before the wait for the store, or parallel calls would all see the last attempt as free.
+        self._attempts_left -= 1
+        place = None
+        try:
+            place = await self._quotas.reserve(job.quota, job.tokens)
+        finally:
+            if not isinstance(place, Reservation):
+                self._attempts_left += 1
+        return place
+
     async def _accept(self, job: _Job, place: Reservation, answer: ChatResponse) -> ChatResponse | _Stop:
-        used = answer.input_tokens + answer.output_tokens
-        if used > 0:  # else the provider did not say, and the estimate stays
+        if answer.input_tokens and answer.output_tokens:  # else a count is missing, and the estimate stays
             try:
-                await self._quotas.settle(place.id, used)
+                await self._quotas.settle(place.id, answer.input_tokens + answer.output_tokens)
             except LlmDeferredError:
                 log.warning("llm_usage_not_settled", model=job.spec.name)
         if job.request.route.pinned and not is_same_model(job.spec, answer.served_model):
-            log.warning("llm_other_model_served", model=job.spec.name, served=answer.served_model)
+            log.warning("llm_other_model_served", model=job.spec.name)
             return _Stop(DeferReason.OTHER_MODEL_SERVED)
         return answer
 
@@ -217,13 +228,12 @@ class RoutedChat:
         if failure.kind in _FINAL:
             return _Stop(_FINAL[failure.kind])
         if failure.kind is FailureKind.DAY_LIMIT:
-            await self._quotas.block(job.quota, wait_s=None)
-            return None  # the store now answers with the end of the block
+            return await self._end_for_the_day(job, failure)
         job.unknown_limits += failure.kind is FailureKind.UNKNOWN_LIMIT
         if failure.kind in _LIMITS:
             # Through the store, so that other runs wait as well.
             wait_s = _UNNAMED_WAIT_S if failure.wait_s is None else failure.wait_s
-            await self._quotas.block(job.quota, wait_s=wait_s)
+            await self._quotas.block(job.quota, wait_s=max(wait_s, _MIN_BLOCK_S))
         if job.tries >= _MAX_TRIES_PER_MODEL or job.unknown_limits >= _MAX_UNKNOWN_LIMITS:
             return _Stop(DeferReason.ATTEMPTS_USED_UP)
         if failure.kind not in _LIMITS:
@@ -232,6 +242,19 @@ class RoutedChat:
                 return _Stop(DeferReason.ATTEMPTS_USED_UP)
             await self._clock.sleep(pause)
         return None
+
+    async def _end_for_the_day(self, job: _Job, failure: CallFailure) -> _Stop:
+        wait_s = None
+        # Where the whole day is refilled at once, a suggested wait is about something else.
+        if job.spec.provider.has_rolling_day and failure.wait_s is not None:
+            wait_s = max(failure.wait_s, _MIN_BLOCK_S)
+        await self._quotas.block(job.quota, wait_s=wait_s)
+        # Only the store knows when the block ends, on the clock that all processes share.
+        place = await self._quotas.reserve(job.quota, job.tokens)
+        match place:
+            case RetryAt(at=at) | DayExhausted(until=at):
+                return _Stop(DeferReason.DAY_LIMIT, at)
+        return _Stop(DeferReason.DAY_LIMIT)
 
     def _time_left(self, job: _Job) -> float:
         return job.deadline - self._clock.monotonic()

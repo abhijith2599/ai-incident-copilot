@@ -2,8 +2,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from copilot.engine.llm_gateway.quota import MinuteRow, day_bounds, minute_free_at
-from copilot.engine.llm_gateway.registry import GOOGLE_RESET_TZ, Limits
+from copilot.engine.llm_gateway.quota import MINUTE, CountedCall, day_block_end, day_bounds, free_at
+from copilot.engine.llm_gateway.registry import GOOGLE_RESET_TZ
 
 NOW = datetime(2026, 12, 30, 12, 0, tzinfo=UTC)
 
@@ -28,8 +28,8 @@ def test_the_pacific_day(now: str, start: str, end: str, hours: int) -> None:
     assert bounds[1] - bounds[0] == timedelta(hours=hours)
 
 
-def rows(*ages_and_tokens: tuple[int, int]) -> list[MinuteRow]:
-    return [MinuteRow(NOW - timedelta(seconds=age), tokens) for age, tokens in ages_and_tokens]
+def rows(*ages_and_tokens: tuple[int, int]) -> list[CountedCall]:
+    return [CountedCall(NOW - timedelta(seconds=age), tokens) for age, tokens in ages_and_tokens]
 
 
 @pytest.mark.parametrize(
@@ -47,10 +47,21 @@ def rows(*ages_and_tokens: tuple[int, int]) -> list[MinuteRow]:
 def test_when_a_call_of_20_tokens_fits(
     calls: list[tuple[int, int]], limits: dict[str, int], free_in_s: int | None
 ) -> None:
-    known = Limits.model_validate(
-        {"reset_tz": "UTC", "verified_on": "2026-12-21", "source": "docs", **limits}
-    )
+    at = free_at(rows(*calls), limits["rpm"], limits.get("tpm"), 20, MINUTE)
 
-    free_at = minute_free_at(rows(*calls), known, 20)
+    assert at == (None if free_in_s is None else NOW + timedelta(seconds=free_in_s))
 
-    assert free_at == (None if free_in_s is None else NOW + timedelta(seconds=free_in_s))
+
+@pytest.mark.parametrize(
+    ("now", "end"),
+    [
+        ("2026-12-30T07:59", "2026-12-30T08:00"),
+        ("2026-12-30T08:00", "2026-12-30T08:15"),
+        ("2026-12-30T08:14", "2026-12-30T08:15"),
+        ("2026-12-30T08:15", "2026-12-31T08:00"),
+    ],
+)
+def test_a_day_block_right_after_the_reset_is_short(now: str, end: str) -> None:
+    until = day_block_end(datetime.fromisoformat(f"{now}+00:00"), GOOGLE_RESET_TZ)
+
+    assert until == datetime.fromisoformat(f"{end}+00:00")

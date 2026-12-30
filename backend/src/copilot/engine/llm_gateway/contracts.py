@@ -172,8 +172,9 @@ class QuotaStore(Protocol):
     async def block(self, quota: ModelQuota, *, wait_s: float | None) -> None:
         """Refuse reservations because the provider did: for `wait_s` seconds, answered with `RetryAt`.
 
-        None means the day limit: `DayExhausted` until the next midnight in `quota.limits.reset_tz`. The
-        store computes both ends on the database's clock. An existing later block stays.
+        None means the day limit: `DayExhausted` until the next midnight in `quota.limits.reset_tz`, or only
+        for minutes if that midnight has just passed, because the provider's clock can be behind. The store
+        computes both ends on the database's clock. An existing later block stays.
         """
         ...
 

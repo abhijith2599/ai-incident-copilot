@@ -57,6 +57,11 @@ class Provider(StrEnum):
         """Name of the environment variable that holds this provider's API key."""
         return _ENDPOINTS[self].key_env
 
+    @property
+    def has_rolling_day(self) -> bool:
+        """Whether day limits refill continuously instead of all at once at `reset_tz`'s midnight."""
+        return self is Provider.GROQ
+
 
 _ENDPOINTS = {
     Provider.GEMINI: _Endpoint("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY"),
