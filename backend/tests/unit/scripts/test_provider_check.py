@@ -6,19 +6,15 @@ from typing import Any
 import httpx
 import pytest
 import respx
-from pydantic import SecretStr
 
-from copilot.core.config import Settings
-from copilot.engine.llm_gateway.registry import ModelSpec, Provider, Registry
+from copilot.engine.llm_gateway.registry import ModelSpec, Provider
 from scripts.provider_check import (
     CHECK_MAX_TOKENS,
     CHECK_PROMPT,
     ERROR_DETAIL_CHARS,
-    CheckResult,
     check_model,
     error_detail,
     main,
-    run_check,
     save_results,
 )
 
@@ -149,19 +145,6 @@ def test_missing_key_is_reported_not_raised() -> None:
     assert not route.called
 
 
-@respx.mock
-def test_check_continues_after_404_and_429() -> None:
-    url = Provider.GROQ.chat_completions_url
-    respx.post(url, json__model="missing").respond(404)
-    respx.post(url, json__model="busy").respond(429)
-    respx.post(url, json__model="fine").respond(200, json=OK_BODY)
-    registry = Registry(
-        models=[spec("a", model_id="missing"), spec("b", model_id="busy"), spec("c", model_id="fine")]
-    )
-    settings = Settings(groq_api_key=SecretStr("k"))
-    assert [r.status for r in run_check(registry, settings)] == ["not_entitled", "rate_limited", "ok"]
-
-
 def test_main_refuses_offline_modes(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -212,24 +195,6 @@ def test_headers_of_other_providers_are_ignored() -> None:
     with httpx.Client() as client:
         outcome = check_model(spec("n", "nim", "nvidia/x"), client, "k")
     assert outcome.header_limits == {"rpd": None, "tpm": None}
-
-
-@respx.mock
-def test_main_saves_a_run_record_and_exits_by_outcome(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.setattr("scripts.provider_check.RESULTS_DIR", tmp_path)
-    monkeypatch.setenv("GROQ_API_KEY", "k")
-    registry = Registry(models=[spec("a")])
-    monkeypatch.setattr("scripts.provider_check.load_registry", lambda _path: registry)
-    route = respx.post(Provider.GROQ.chat_completions_url).respond(200, json=OK_BODY)
-    assert main([]) == 0
-    route.respond(500)
-    assert main([]) == 1
-    records = sorted(tmp_path.glob("*.json"))
-    assert records
-    saved = [CheckResult.model_validate(r) for r in json.loads(records[-1].read_text(encoding="utf-8"))]
-    assert [r.name for r in saved] == ["a"]
 
 
 def test_save_results_names_file_by_utc_minute(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

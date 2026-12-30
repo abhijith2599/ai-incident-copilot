@@ -1,13 +1,15 @@
 """Provider check: call every model in models.yaml once and record what each free account can actually use.
 
-Usage (from backend/): uv run python scripts/provider_check.py [--write]
+Usage (from backend/): uv run python -m scripts.provider_check [--write]
 Prints a table, saves config/provider_check/<UTC time>.json, and with --write records entitlement and
 header-derived limits in models.yaml, validated before the file is replaced.
-Each call is tiny (8 output tokens).
+Each call is tiny (8 output tokens) and reserved in the quota store, like every other call. Without that
+database the check still works, but says that its calls are not counted.
 Exit code 1 if no model answered or models.yaml could not be updated.
 """
 
 import argparse
+import asyncio
 import sys
 import time
 from datetime import UTC, date, datetime
@@ -24,6 +26,7 @@ from copilot.core.config import Settings, get_settings
 from copilot.core.constants import REDACTED
 from copilot.core.logging import scrub_text
 from copilot.engine.llm_gateway.registry import ModelSpec, Provider, Registry, load_registry
+from scripts.check_ledger import CheckLedger, open_ledger
 
 CHECK_PROMPT = "Reply with OK."
 CHECK_MAX_TOKENS = 8
@@ -39,7 +42,7 @@ HEADER_LIMITS = {Provider.GROQ: {"rpd": "x-ratelimit-limit-requests", "tpm": "x-
 HEADER_SOURCE = "headers"
 ENTITLED_BY_STATUS = {"ok": True, "not_entitled": False, "forbidden": False}
 
-CheckStatus = Literal["ok", "no_key", "not_entitled", "forbidden", "rate_limited", "error"]
+CheckStatus = Literal["ok", "no_key", "not_entitled", "forbidden", "rate_limited", "limit_reached", "error"]
 
 
 class CheckResult(BaseModel):
@@ -53,6 +56,7 @@ class CheckResult(BaseModel):
     latency_ms: int | None
     header_limits: dict[str, int | None]
     error: str | None = None
+    counted: bool = False  # in our quota store
     checked_at: datetime
 
 
@@ -146,14 +150,27 @@ def check_model(spec: ModelSpec, client: httpx.Client, api_key: str | None) -> C
     )
 
 
-def run_check(registry: Registry, settings: Settings) -> list[CheckResult]:
+async def run_check(registry: Registry, settings: Settings, ledger: CheckLedger) -> list[CheckResult]:
     """Check every model in file order; one failure never stops the rest."""
-    with httpx.Client() as client:
-        results = []
+    results = []
+    with httpx.Client(trust_env=False) as client:
         for spec in registry.models:
             key = settings.api_key(spec.provider.key_env)
-            results.append(check_model(spec, client, key.get_secret_value() if key else None))
-        return results
+            if key is None:
+                results.append(_result(spec, "no_key"))
+                continue
+            place = await ledger.reserve(spec)
+            if place.refusal is not None:
+                results.append(_result(spec, "limit_reached", error=place.refusal))
+                continue
+            outcome = await asyncio.to_thread(check_model, spec, client, key.get_secret_value())
+            results.append(outcome.model_copy(update={"counted": place.counted}))
+    return results
+
+
+async def _check_all(registry: Registry, settings: Settings) -> list[CheckResult]:
+    async with open_ledger(registry, settings) as ledger:
+        return await run_check(registry, settings, ledger)
 
 
 def _represent_null(representer: RoundTripRepresenter, _data: None) -> ScalarNode:
@@ -236,12 +253,12 @@ def save_results(results: list[CheckResult], run_at: datetime) -> Path:
 
 def print_table(results: list[CheckResult]) -> None:
     """Print one line per model."""
-    print(f"{'name':28} {'provider':11} {'status':13} {'http':5} {'ms':>6} {'rpd':>7} {'tpm':>7}")
+    print(f"{'name':28} {'provider':11} {'status':13} {'http':5} {'ms':>6} {'rpd':>7} {'tpm':>7}  counted")
     for r in results:
         rpd, tpm = r.header_limits.get("rpd"), r.header_limits.get("tpm")
         print(
             f"{r.name:28} {r.provider:11} {r.status:13} {r.http_status or '-'!s:5} "
-            f"{r.latency_ms or '-'!s:>6} {rpd or '-'!s:>7} {tpm or '-'!s:>7}"
+            f"{r.latency_ms or '-'!s:>6} {rpd or '-'!s:>7} {tpm or '-'!s:>7}  {'yes' if r.counted else 'no'}"
         )
     for r in results:
         if r.error:
@@ -258,7 +275,7 @@ def main(argv: list[str]) -> int:
         print("live LLM calls are disabled (ALLOW_LIVE_LLM=false or an offline mode); nothing was checked")
         return 1
     run_at = datetime.now(UTC)
-    results = run_check(load_registry(settings.models_file), settings)
+    results = asyncio.run(_check_all(load_registry(settings.models_file), settings))
     print_table(results)
     print(f"saved {save_results(results, run_at)}")
     if args.write:
