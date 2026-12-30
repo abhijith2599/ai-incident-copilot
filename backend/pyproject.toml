@@ -192,6 +192,14 @@ ignore_imports = [
 ]
 
 [[tool.importlinter.contracts]]
+name = "the model gateway is handed its keys and limits and reads no setting"
+type = "forbidden"
+source_modules = ["copilot.engine.llm_gateway"]
+forbidden_modules = ["copilot.core.config"]
+# Core modules such as the logger name `Settings` in signatures.
+ignore_imports = ["copilot.core.* -> copilot.core.config"]
+
+[[tool.importlinter.contracts]]
 name = "model gateway and recorder know neither the agent nor the tool server"
 type = "forbidden"
 source_modules = ["copilot.engine.llm_gateway", "copilot.engine.recorder"]
