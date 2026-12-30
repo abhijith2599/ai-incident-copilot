@@ -16,3 +16,4 @@
 *.zip binary
 *.parquet binary
 backend/tests/fixtures/snapshots/** -text
+backend/tests/fixtures/recordings/** -text

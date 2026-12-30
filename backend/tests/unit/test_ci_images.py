@@ -31,3 +31,16 @@ def test_ci_starts_the_tool_server_and_tests_its_container() -> None:
     assert "scripts/mint_token.py" in commands
     assert "up --wait mcp" in commands
     assert "tests/integration/test_mcp_container.py" in commands
+
+
+def test_ci_replays_a_recorded_run_with_nothing_to_reach() -> None:
+    workflow = yaml.safe_load((REPO_ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8"))
+    steps = workflow["jobs"]["backend"]["steps"]
+    (replay,) = [step["run"] for step in steps if "copilot replay" in step.get("run", "")]
+    mounts = [line for line in replay.splitlines() if line.strip().startswith("-v ")]
+
+    assert "--network none" in replay
+    assert mounts
+    assert all(":ro" in mount for mount in mounts)
+    assert "env-file" not in replay
+    assert "_API_KEY" not in replay

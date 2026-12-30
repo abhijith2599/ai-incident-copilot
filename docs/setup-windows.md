@@ -50,7 +50,26 @@ docker compose -f infra/compose.yaml --profile core up -d --wait
 ```
 All services should report healthy.
 
-## 6. Start the ShopLite demo (optional)
+## 6. Run the agent (optional)
+`copilot run` diagnoses the alert of a recorded incident. It needs:
+- the `core` stack of step 5: Postgres with its tables and the tool server,
+- the key pair of step 5 (the command signs its token for the tool server with the private key),
+- `GEMINI_API_KEY` in `.env` (free tier). With `GROQ_API_KEY` too, a run can move to Groq when Gemini is busy,
+- a snapshot that the command (`SNAPSHOT_DIR`) and the tool server (`MCP_SNAPSHOT_DIR`) both read. Without settings
+  both use `backend/snapshots`.
+
+With the committed practice incident:
+```powershell
+$env:MCP_SNAPSHOT_DIR = (Resolve-Path backend/tests/fixtures/snapshots/recorded).Path
+$env:SNAPSHOT_DIR = $env:MCP_SNAPSHOT_DIR
+docker compose -f infra/compose.yaml --profile core up -d --build --wait
+uv run --directory backend copilot run --snapshot inc-20261227T010000Z-4e1894
+```
+The report goes to the terminal, followed by the run id. `copilot record <run-id> FILE` keeps the run as a file and
+`copilot replay FILE` repeats it without a key, database or network
+([recordings](../backend/tests/fixtures/recordings/README.md)).
+
+## 7. Start the ShopLite demo (optional)
 ```powershell
 docker compose -f infra/compose.yaml --profile demo up -d --build --wait
 curl.exe -s http://127.0.0.1:8101/products/SKU-001
@@ -67,7 +86,7 @@ To inject faults, run the injector's `setup` once; see
 [demo/shoplite/fault_injector/README.md](../demo/shoplite/fault_injector/README.md). From then on, add
 `--env-file data/shoplite-runtime/demo.env` to the compose commands above.
 
-## 7. Start the telemetry backends (optional)
+## 8. Start the telemetry backends (optional)
 ```powershell
 docker compose -f infra/compose.yaml --profile observability up -d --wait
 uv run --directory backend python scripts/check_infra_configs.py
@@ -75,7 +94,7 @@ uv run --directory backend python scripts/check_infra_configs.py
 Prometheus is on port 9090, Alertmanager 9093, Loki 3100 (ready after about 20 s) and Jaeger 16686. Run the second
 command after changing a config under `infra/`. On the 8 GB laptop add `--env-file infra/lean-live.env`.
 
-## 8. Measure RAM (optional)
+## 9. Measure RAM (optional)
 ```powershell
 .\scripts\measure_ram.ps1 -Profile core -Label 16gb
 ```

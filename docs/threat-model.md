@@ -1,16 +1,20 @@
-# Threat model of the MCP tool server
+# Threat model
+
+Two parts: the MCP tool server, and below it [the agent](#the-agent) that uses it.
+
+## The MCP tool server
 
 The server gives an AI agent, or another MCP client, read-only evidence about a running system. The evidence itself is
 untrusted: whoever can send a request to the shop can put text into its logs.
 
-## What is protected
+### What is protected
 - The observed system: nothing here can change it.
 - Secrets that end up in logs, traces or diffs.
 - The boundary between roles, services and incidents.
 - The audit log: which call was made, by whom, and how it ended.
 - The answers of recorded incidents, which would make an evaluation worthless.
 
-## Who might attack
+### Who might attack
 | Attacker | Can do |
 |---|---|
 | Anyone who can reach the port | Send any bytes, open many connections |
@@ -18,7 +22,7 @@ untrusted: whoever can send a request to the shop can put text into its logs.
 | Someone who writes into the telemetry | Put instructions, fake evidence or invisible characters into logs, commits and diffs |
 | A language model misled by that text | Ask for tools, services or incidents it should not see |
 
-## Defences
+### Defences
 | Threat | Defence |
 |---|---|
 | Forged token | EdDSA only, checked issuer and audience; the server holds only the public key |
@@ -34,14 +38,14 @@ untrusted: whoever can send a request to the shop can put text into its logs.
 | Browser on the same machine | Host and Origin are checked; the port listens on 127.0.0.1 only |
 | Break-out from the process | Container without root, capabilities, provider keys or answers; only `/tmp` is writable |
 
-## How it was tested
+### How it was tested
 Before the server was merged, a separate automated review attacked the built container over HTTP with a real database:
 forged tokens, contradicting headers, old protocol versions, injections, floods, cancelled calls and a stopped database.
 No call ran without an audit row, and no secret or forbidden tool leaked. The attacks did find two ways to take the
 server down without a token, silent connections and requests sent without waiting for answers. Both are fixed, were
 attacked again and have tests.
 
-## Known limits
+### Known limits
 - **Prompt injection is reduced, not solved.** The marker helps only if the model respects it. Tools that change
   something will need a person's approval, whatever the model says.
 - Free text of a visible service can mention a hidden one, so a role that must not learn about a service should not read
@@ -61,3 +65,27 @@ attacked again and have tests.
 - If the database stops while a tool runs, the answer is still returned and its outcome is missing from the audit log.
 - Masking knows common key formats and passwords in addresses. A secret in another form passes.
 - A coding agent on the developer's own machine can read the repository, including the answers of practice incidents.
+
+## The agent
+The agent reads evidence that anyone who reaches the shop can write into, and sends it to a language model.
+
+### What holds
+| Threat | Defence |
+|---|---|
+| Instructions inside logs, commits or diffs | Evidence goes to the model as quoted lines inside a block marked as data and never instructions |
+| Made-up or planted evidence ids | Only ids of answers that were really shown in that call are accepted |
+| A model that asks for something it should not | Its checks are validated by code, and by the server again; what is refused is never sent and is named in the report |
+| A redirected model call | Redirects are not followed, so the key is not sent on |
+| Keys in stored data | A recording and the database keep listed fields only, never headers or error bodies |
+| A replay that reaches out | It reads no key file and no provider key, and opens no connection |
+
+### What does not hold
+- **A model that believes a lie in a log can still report a wrong cause**, with a real but meaningless citation. A
+  citation proves where a claim comes from, not that it is relevant. A person has to check the cause.
+- The hashes in a recording catch accidents, not forgery: whoever can change the file can change them too.
+- Much noise can push evidence out of the model's room. What was left out is named as missing, but it is not judged.
+- The command-line process can read the private signing key. Keeping the key away from the agent is order in the code,
+  not a security boundary.
+- Two laptops share one provider quota without knowing it: each counts in its own database.
+- Groq cannot repair very long answers, because the repair request then exceeds its input limit.
+- **Logs, commit messages and code changes are sent to free model providers.** Use synthetic data only.
