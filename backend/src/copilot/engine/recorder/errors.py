@@ -1,7 +1,14 @@
 """How a replay fails."""
 
+from typing import Final
+
+from pydantic import ValidationError
+
+from copilot.common.text import plain_text
 from copilot.core.errors import AppError
 from copilot.engine.recorder.messages import RecorderMessages
+
+_PLACE_CHARS: Final = 80
 
 
 class StaleRecordingError(AppError):
@@ -12,3 +19,16 @@ class StaleRecordingError(AppError):
     """
 
     message = RecorderMessages.STALE
+
+
+def stale(what: str) -> StaleRecordingError:
+    """The error with what exactly is wrong after its usual text."""
+    return StaleRecordingError(f"{RecorderMessages.STALE.text} {what}")
+
+
+def invalid_recording(error: ValidationError) -> StaleRecordingError:
+    """The first problem of a recording, without any of its values."""
+    first = error.errors(include_url=False, include_context=False, include_input=False)[0]
+    place = plain_text(".".join(map(str, first["loc"])))[:_PLACE_CHARS]
+    reason = plain_text(first["msg"])[:_PLACE_CHARS]
+    return stale(RecorderMessages.INVALID.format(place=place or "recording", reason=reason))
