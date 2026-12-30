@@ -33,7 +33,7 @@ LATER = datetime(2026, 12, 2, 8, tzinfo=UTC)
 
 def evidence_id(request: ChatRequest, tool: str, service: str) -> str:
     """The id of an answer, read from the prompt as a model would."""
-    match = re.search(rf"^(ev_\w+) {tool} .*\"{service}\"", request.messages[-1].content, re.MULTILINE)
+    match = re.search(rf"^(ev_\w+) {tool} (?:.* )?{service} ", request.messages[-1].content, re.MULTILINE)
     assert match, f"{tool} of {service} is not in the prompt"
     return match[1]
 
