@@ -20,6 +20,7 @@ class RecorderMessages:
     ASKED_TWICE: Final = "{call} was asked for twice."
     UNUSED: Final = "These recorded calls were not asked for: {calls}."
     OTHER_SETTINGS: Final = "models.yaml has other settings for the model {model}."
+    OTHER_ROUTE: Final = "In models.yaml, {model} is no longer the first model of the route {tier}."
     OTHER_FIELDS: Final = "it differs in: {names}."
     NEW_MESSAGE: Final = "message {number} ({role}) is new."
     MISSING_MESSAGE: Final = "message {number} ({role}) is missing."

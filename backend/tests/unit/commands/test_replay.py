@@ -23,6 +23,7 @@ from tests.unit.engine.agent.test_run import asks_for_more, blames_payments
 from tests.unit.engine.recorder.registry import registry
 
 REGISTRY = """
+routes: {strong: [model-a]}
 models:
   - {name: model-a, provider: groq, model_id: vendor/model-a, tier: strong, limits: {reset_tz: UTC},
      max_input_tokens_per_call: 30000, max_output_tokens: 4000, json_schema: true, tools: true}

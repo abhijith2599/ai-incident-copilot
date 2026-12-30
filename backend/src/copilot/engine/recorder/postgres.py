@@ -8,6 +8,7 @@ from sqlalchemy import insert, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from copilot.core.db import transaction
 from copilot.engine.recorder.contracts import RecordedCall
 from copilot.engine.recorder.errors import invalid_recording
 from copilot.engine.recorder.messages import RecorderMessages
@@ -37,7 +38,7 @@ class PostgresRecordingStore:
             model_settings=call.model_settings.model_dump(mode="json"),
         )
         try:
-            async with self._sessions.begin() as session:
+            async with transaction(self._sessions) as session:
                 await session.execute(statement)
         except IntegrityError:
             # `from None`: the database's text quotes the row, with the whole prompt and answer.
@@ -46,7 +47,7 @@ class PostgresRecordingStore:
     async def load(self, run_id: UUID) -> Sequence[RecordedCall]:
         """See `RecordingStore.load`."""
         statement = select(LlmCall).where(LlmCall.run_id == run_id).order_by(LlmCall.seq)
-        async with self._sessions() as session:
+        async with transaction(self._sessions) as session:
             rows = (await session.scalars(statement)).all()
         try:
             return [_call(row) for row in rows]

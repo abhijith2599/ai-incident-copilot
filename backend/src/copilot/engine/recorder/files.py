@@ -1,8 +1,10 @@
 """The recording file: JSON with the same bytes on every system."""
 
 import json
+import os
 from pathlib import Path
 from typing import Final
+from uuid import uuid4
 
 from pydantic import JsonValue, ValidationError
 
@@ -38,8 +40,23 @@ def export_recording(recording: Recording) -> bytes:
 
 
 def write_recording(path: Path, recording: Recording) -> None:
-    """Export to `path`. Nothing is written when the export fails."""
-    path.write_bytes(export_recording(recording))
+    """Export to `path`. Whatever fails, a file that is there stays as it was.
+
+    Raises:
+        StaleRecordingError: See `export_recording`.
+        OSError: The file cannot be written.
+    """
+    data = export_recording(recording)
+    # In the same folder, because only within one file system does the replacement happen at once.
+    unfinished = path.with_name(f"{path.name}.{uuid4().hex[:8]}.tmp")
+    try:
+        with unfinished.open("xb") as file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())  # some systems report a full disk only now
+        unfinished.replace(path)
+    finally:
+        unfinished.unlink(missing_ok=True)
 
 
 def read_recording(path: Path) -> Recording:

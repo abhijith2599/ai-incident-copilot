@@ -36,7 +36,8 @@ class CommandMessages:
     )
     NO_TOOLS: Final = (
         "The tool server at {url} cannot be used: it is not running there, or it does not accept the token "
-        f"signed with {{key}}. Start it with:\n    {_START}"
+        "signed with {key}. It also refuses the token when the clock of this computer is not the same as the "
+        f"server's, so compare them. Start the server with:\n    {_START}"
     )
     NO_OVERVIEW: Final = (
         "No tool had an answer about {incident}, so no model was asked. The tool server may not have this "
@@ -54,12 +55,19 @@ class CommandMessages:
         "An error above would say that this failed."
     )
     STORED: Final = "Run {run} is stored. Keep it as a file with:\n    copilot record {run} FILE"
-    NO_SUCH_RUN: Final = "There is no run {run} with a report."
+    NO_SUCH_RUN: Final = "There is no run {run}."
+    NOT_USABLE_RUN: Final = (
+        "The run {run} cannot be recorded, because it has no report or no model answers. "
+        "Its status is {status}."
+    )
     LIVE_RUN: Final = "Only a run on a snapshot can be repeated; this one used live data."
     NOT_REPEATABLE: Final = "Not written: a replay of this run does not give its report. {reason}"
     OTHER_REPORT: Final = "First difference: {difference}"
     NO_FOLDER: Final = "There is no folder for the file:\n    {folder}"
     FILE_EXISTS: Final = "The file exists already. Use --overwrite to replace it:\n    {file}"
+    NOT_WRITTEN: Final = (
+        "The file cannot be written ({reason}). If there was one before, it is unchanged:\n    {file}"
+    )
     RECORDED: Final = "A replay gives the same report. Wrote it with {calls} model answers to:\n    {file}"
     SAME: Final = "SAME: the replay gives the recorded report. Model answers used: {calls} of {calls}."
     DIFFERENT: Final = "DIFFERENT: the replay gives another report. If this is intended, record again."

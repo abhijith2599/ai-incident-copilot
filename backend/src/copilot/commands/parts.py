@@ -3,6 +3,7 @@
 from collections.abc import AsyncIterator, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import Any, Final
 
 from pydantic import SecretStr
@@ -12,8 +13,9 @@ from sqlalchemy.exc import ProgrammingError
 from copilot.commands.messages import CommandMessages, SetupError
 from copilot.core.config import Settings
 from copilot.core.db import Database, create_database
+from copilot.core.logging import get_logger
 from copilot.engine.agent.compression import compress
-from copilot.engine.agent.contracts import AgentDeps, RunRequest
+from copilot.engine.agent.contracts import MAX_RUN_SECONDS, AgentDeps, RunRequest
 from copilot.engine.agent.store import PostgresRunStore
 from copilot.engine.agent.store.models import EvidenceRow, Run
 from copilot.engine.agent.tool_client import open_tools
@@ -34,6 +36,9 @@ from copilot.run_token import RunTokenSource
 
 _TABLES: Final[tuple[Any, ...]] = (Run, EvidenceRow, LlmCall, QuotaRow)  # Any: ORM classes
 _DATABASE_SECONDS: Final = 10.0
+# The time cap of a run, and a margin for storing its start and its end.
+_ABANDONED_AFTER: Final = timedelta(seconds=MAX_RUN_SECONDS, minutes=5)
+log = get_logger(__name__)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,7 +72,7 @@ async def gateway_chat(access: ModelAccess) -> AsyncIterator[ChatClient]:
 
 @asynccontextmanager
 async def open_parts(settings: Settings, run: RunRequest, open_chat: OpenChat) -> AsyncIterator[AgentDeps]:
-    """Everything one run needs, checked before the run is stored.
+    """Everything one run needs, checked before the run is stored. Ends the runs that were abandoned.
 
     Raises:
         SetupError: Something is missing; its text says what.
@@ -84,12 +89,15 @@ async def open_parts(settings: Settings, run: RunRequest, open_chat: OpenChat) -
         open_chat(ModelAccess(registry, route, settings, database)) as chat,
         open_tools(str(settings.mcp_url), tokens) as tools,
     ):
+        store = PostgresRunStore(database.sessions)
+        if closed := await store.close_abandoned(_ABANDONED_AFTER):
+            log.info("abandoned_runs_closed", runs=closed)
         recording = RecordingChat(chat, PostgresRecordingStore(database.sessions), registry)
         yield AgentDeps(
             llm=StructuredChat(recording),
             tools=tools,
             compress=compress,
-            store=PostgresRunStore(database.sessions),
+            store=store,
             route=route,
             services=agent_services(settings),
         )

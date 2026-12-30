@@ -1,13 +1,16 @@
 """Runs in Postgres. Every method is one short transaction."""
 
 from collections.abc import Sequence
+from datetime import timedelta
 from uuid import UUID
 
 from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from copilot.core.db import transaction
 from copilot.engine.agent.contracts import Evidence, RunReport, RunRequest, RunStatus, RunStop
+from copilot.engine.agent.report import ABANDONED
 from copilot.engine.agent.store.models import EvidenceRow, Run
 from copilot.engine.agent.store.rules import EXISTS, NOT_RUNNING, check_end, check_evidence
 from copilot.engine.llm_gateway.contracts import Route
@@ -33,14 +36,14 @@ class PostgresRunStore:
         )
         # Only a used id is skipped; any other broken rule still raises.
         once = statement.on_conflict_do_nothing(index_elements=[Run.id]).returning(Run.id)
-        async with self._sessions.begin() as session:
+        async with transaction(self._sessions) as session:
             if await session.scalar(once) is None:
                 raise ValueError(EXISTS)
 
     async def add_evidence(self, run_id: UUID, items: Sequence[Evidence]) -> None:
         """See `RunStore.add_evidence`."""
         check_evidence(items)
-        async with self._sessions.begin() as session:
+        async with transaction(self._sessions) as session:
             # The lock makes two writers of one run take turns, or they would choose the same positions.
             locked = select(Run.status).where(Run.id == run_id).with_for_update()
             if await session.scalar(locked) != RunStatus.RUNNING:
@@ -72,13 +75,36 @@ class PostgresRunStore:
             )
             .returning(Run.id)
         )
-        async with self._sessions.begin() as session:
+        async with transaction(self._sessions) as session:
             if await session.scalar(statement) is None:
                 raise ValueError(NOT_RUNNING)
 
+    async def close_abandoned(self, older_than: timedelta) -> int:
+        """End the runs that are `running` for longer than any run can take; return how many there were.
+
+        Their process was killed or lost the database, so nobody else will end them.
+        """
+        statement = (
+            update(Run)
+            .where(
+                Run.status == RunStatus.RUNNING.value,
+                Run.created_at < func.clock_timestamp() - older_than,
+            )
+            .values(status=RunStatus.DEFERRED.value, finished_at=func.clock_timestamp(), stop_code=ABANDONED)
+            .returning(Run.id)
+        )
+        async with transaction(self._sessions) as session:
+            return len((await session.scalars(statement)).all())
+
+    async def load_end(self, run_id: UUID) -> tuple[RunStatus, str | None] | None:
+        """The status of a run and its stop code; None when there is no such run."""
+        async with transaction(self._sessions) as session:
+            run = await session.get(Run, run_id)
+        return None if run is None else (RunStatus(run.status), run.stop_code)
+
     async def load_report(self, run_id: UUID) -> tuple[RunRequest, RunReport] | None:
         """A finished run and its report; None when there is no such run or it ended without one."""
-        async with self._sessions() as session:
+        async with transaction(self._sessions) as session:
             run = await session.get(Run, run_id)
         if run is None or run.report is None:
             return None
