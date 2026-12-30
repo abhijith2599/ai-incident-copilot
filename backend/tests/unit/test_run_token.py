@@ -6,7 +6,6 @@ from uuid import UUID
 import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives.serialization import load_pem_public_key
 
 from copilot import run_token
 from copilot.engine.agent.errors import ToolAccessError
@@ -32,9 +31,9 @@ def claims(token: str) -> dict[str, object]:
 
 async def test_the_server_accepts_the_token_of_a_replay_with_the_public_key_alone() -> None:
     source = RunTokenSource.throwaway(RUN, SCOPE)
-    key = load_pem_public_key(source.public_key_pem)
+    key = source.public_key
 
-    accepted = await JwtVerifier(key).verify_token(source.token())  # type: ignore[arg-type]  # Ed25519
+    accepted = await JwtVerifier(key).verify_token(source.token())
 
     assert accepted is not None
     assert accepted.claims is not None
@@ -51,7 +50,7 @@ def test_a_throwaway_key_reads_no_live_data() -> None:
 def test_two_replays_have_different_keys() -> None:
     one, other = RunTokenSource.throwaway(RUN, SCOPE), RunTokenSource.throwaway(RUN, SCOPE)
 
-    assert one.public_key_pem != other.public_key_pem
+    assert one.public_key != other.public_key
 
 
 def test_a_token_is_kept_until_shortly_before_its_end() -> None:

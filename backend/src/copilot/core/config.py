@@ -7,7 +7,7 @@ from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
 from pydantic import (
     BeforeValidator,
@@ -69,6 +69,7 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         env_ignore_empty=True,
         extra="ignore",
+        hide_input_in_errors=True,  # an error about the whole object would quote the API keys
     )
 
     mode: RunMode = RunMode.SNAPSHOT
@@ -100,13 +101,17 @@ class Settings(BaseSettings):
     # Compose sets 0.0.0.0; the port is fixed, because the server accepts only the hosts it was built for.
     mcp_host: str = "127.0.0.1"
     mcp_policy_file: Path = BACKEND_ROOT / "config" / "mcp" / "policy.yaml"
-    # The server reads the public key; only scripts/mint_token.py reads the private one.
+    # The server reads the public key. The private one is read by whoever mints: `copilot run`, and
+    # scripts/mint_token.py, which also creates the pair.
     mcp_public_key_file: Path = Field(
         default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / MCP_PUBLIC_KEY_DIR / "public.pem"
     )
     mcp_private_key_file: Path = Field(
         default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / MCP_KEY_DIR / "private.pem"
     )
+
+    # Where the agent finds the tool server; the compose name of the host is `mcp`.
+    mcp_url: HttpUrl = HttpUrl("http://127.0.0.1:8100/mcp")
 
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
@@ -145,3 +150,10 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     """Return the process-wide settings, read from the environment on first use."""
     return Settings()
+
+
+def offline_settings() -> Settings:
+    """Settings of a replay: no `.env` is opened, and no provider key is taken from the environment."""
+    keys = [name for name in Settings.model_fields if name.endswith("_api_key")]
+    offline: dict[str, Any] = {"mode": RunMode.REPLAY, "allow_live_llm": False, **dict.fromkeys(keys)}
+    return Settings(_env_file=None, **offline)

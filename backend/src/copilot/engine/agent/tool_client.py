@@ -193,6 +193,8 @@ def _evidence(request: ToolRequest, result: CallToolResult) -> Evidence | ToolFa
     """
     if result.is_error:
         return ToolFailureCode.FAILED
+    if result.result_type != "complete":  # the server wants something from us first; we never give it
+        return ToolFailureCode.INVALID_ANSWER
     texts = [block.text for block in result.content if block.type == "text"]
     match texts:
         case [answer, id_line] if len(result.content) == len(texts):

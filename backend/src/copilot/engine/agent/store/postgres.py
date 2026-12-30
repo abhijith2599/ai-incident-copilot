@@ -76,6 +76,18 @@ class PostgresRunStore:
             if await session.scalar(statement) is None:
                 raise ValueError(NOT_RUNNING)
 
+    async def load_report(self, run_id: UUID) -> tuple[RunRequest, RunReport] | None:
+        """A finished run and its report; None when there is no such run or it ended without one."""
+        async with self._sessions() as session:
+            run = await session.get(Run, run_id)
+        if run is None or run.report is None:
+            return None
+        request = {"run_id": run.id, "alert": run.alert, "scope": run.scope, "as_of": run.as_of}
+        return (
+            RunRequest.model_validate({**request, "pinned": run.pinned}),
+            RunReport.model_validate(run.report),
+        )
+
 
 def _row(run_id: UUID, position: int, item: Evidence) -> EvidenceRow:
     return EvidenceRow(

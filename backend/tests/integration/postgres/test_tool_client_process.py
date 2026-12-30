@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 import httpx2
 import pytest
+from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from sqlalchemy import text
 
 from copilot.core.config import get_settings
@@ -60,7 +61,8 @@ def run_id() -> UUID:
 @pytest.fixture
 def tokens(run_id: UUID, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> RunTokenSource:
     source = RunTokenSource.throwaway(run_id, SNAPSHOT_SCOPE)
-    (tmp_path / "public.pem").write_bytes(source.public_key_pem)
+    pem = source.public_key.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+    (tmp_path / "public.pem").write_bytes(pem)
     monkeypatch.setenv("MCP_PUBLIC_KEY_FILE", str(tmp_path / "public.pem"))
     monkeypatch.setenv("SNAPSHOT_DIR", str(SNAPSHOTS))
     return source
@@ -102,7 +104,9 @@ async def test_a_run_reads_its_evidence_and_stops_when_the_server_dies(
         process.kill()
         process.wait(timeout=10)
         with pytest.raises(ToolAccessError):
-            await tools.call_many(ASKS)
+            # Connections kept from before can break in their own way first; a new one is always refused.
+            for _ in range(2):
+                await tools.call_many(ASKS)
 
     assert all(isinstance(item, Evidence) for item in results)
     assert {(row[0], row[1], row[2]) for row in rows} == {(str(run_id), f"agent:{run_id}", SNAPSHOT_SCOPE)}

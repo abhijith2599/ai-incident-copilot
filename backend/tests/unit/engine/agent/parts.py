@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator, Callable, Sequence
 from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 from uuid import uuid4
 
 import httpx2
@@ -25,6 +25,7 @@ from copilot.engine.agent.contracts import (
 from copilot.engine.agent.tool_client import McpEvidenceTools, open_tools
 from copilot.engine.llm_gateway.contracts import CallKey, ChatRequest, ChatResponse, Route
 from copilot.engine.llm_gateway.structured import StructuredChat
+from copilot.engine.mcp_server.contracts import ToolName, evidence_id
 from copilot.engine.telemetry.models import TimeWindow
 from copilot.engine.telemetry.snapshot.provider import SnapshotProvider
 from copilot.run_token import RunTokenSource
@@ -34,6 +35,7 @@ from tests.unit.mcp_app.harness import SNAPSHOTS, URL, Served, serve
 RECORDED = SNAPSHOTS / "recorded"
 INCIDENT = "inc-20261227T010000Z-4e1894"
 ROUTE = Route(tier="strong", models=("model-a",), pinned=True)
+SERVICES = frozenset({"gateway", "orders", "payments", "inventory", "shoplite-postgres", "shoplite-redis"})
 Script = Callable[[ChatRequest], dict[str, Any] | str]
 
 
@@ -55,6 +57,33 @@ class NoTools:
 
     async def call_many(self, requests: Sequence[ToolRequest]) -> list[Evidence | ToolFailure]:
         return [ToolFailure(request=request, code=ToolFailureCode.FAILED) for request in requests]
+
+
+class QuietTools:
+    """`EvidenceTools` that know a calm error rate and nothing else."""
+
+    ANSWER: ClassVar[dict[str, Any]] = {
+        "status": "ok",
+        "window": {"start": "2026-12-01T09:50:00Z", "end": "2026-12-01T10:02:00Z"},
+        "service": "web",
+        "series": {
+            "unit": "share",
+            "step_s": 60,
+            "max": {"value": 0, "at": "2026-12-01T09:50:00Z"},
+            "last": {"value": 0, "at": "2026-12-01T10:01:00Z"},
+            "points": [["09:50:00", 0], ["10:01:00", 0]],
+        },
+    }
+
+    async def call_many(self, requests: Sequence[ToolRequest]) -> list[Evidence | ToolFailure]:
+        return [self._answer(request) for request in requests]
+
+    def _answer(self, request: ToolRequest) -> Evidence | ToolFailure:
+        if request.tool is not ToolName.ERROR_RATE:
+            return ToolFailure(request=request, code=ToolFailureCode.FAILED)
+        text = json.dumps(self.ANSWER)
+        name = evidence_id(request.tool.value, request.arguments, text)
+        return Evidence(evidence_id=name, request=request, status="ok", text=text)
 
 
 async def recorded_run() -> RunRequest:
@@ -97,6 +126,7 @@ def deps(chat: ScriptedChat, tools: EvidenceTools, store: RunStore, **changes: A
         "compress": compress,
         "store": store,
         "route": ROUTE,
+        "services": SERVICES,
     }
     return AgentDeps(**(values | changes))
 

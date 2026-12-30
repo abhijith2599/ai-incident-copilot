@@ -25,9 +25,12 @@ class RunState(TypedDict):
     request: RunRequest
     results: Annotated[list[Evidence | ToolFailure], operator.add]
     planned: tuple[ToolRequest, ...]  # for the next `gather`; empty means there is nothing left to ask
+    skipped: tuple[str, ...]  # services that there was no room to look at
     round: int  # diagnosis calls so far
-    compressed: Compressed | None  # what the model saw in its last call
-    diagnosis: Diagnosis | None  # None: not asked yet, or its answer was unusable
+    diagnosis: Diagnosis | None  # the last usable one; None: not asked yet, or no answer was usable
+    compressed: Compressed | None  # what the model saw when it gave `diagnosis`
+    citations_dropped: int  # from `diagnosis`, because they said nothing about their subject
+    second_round_problem: str | None  # why `diagnosis` is still the one of the first round
     rejected: Annotated[list[RejectedCheck], operator.add]
     report: RunReport | None
 
@@ -37,8 +40,11 @@ class StateUpdate(TypedDict, total=False):
 
     results: list[Evidence | ToolFailure]
     planned: tuple[ToolRequest, ...]
+    skipped: tuple[str, ...]
     round: int
+    diagnosis: Diagnosis
     compressed: Compressed
-    diagnosis: Diagnosis | None
+    citations_dropped: int
+    second_round_problem: str | None
     rejected: list[RejectedCheck]
     report: RunReport

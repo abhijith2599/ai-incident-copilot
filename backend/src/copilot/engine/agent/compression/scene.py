@@ -19,7 +19,7 @@ from copilot.engine.agent.compression.blocks import Answer
 from copilot.engine.agent.compression.compare import (
     compare_edges,
     is_incomplete,
-    own_growth_is_small,
+    own_time,
     pair_up,
 )
 from copilot.engine.agent.contracts import AlertFacts
@@ -57,7 +57,7 @@ class Scene:
     @property
     def baseline_end(self) -> datetime:
         """Until when everything counts as normal."""
-        return self.start - _BASELINE_ENDS
+        return baseline_end(self.alert)
 
     def full_address(self, service: str, upstream: str) -> str:
         """`upstream` with its port, which logs often leave out while the graph has it.
@@ -68,6 +68,11 @@ class Scene:
         known = self.addresses.get(service, frozenset())
         with_port = [address for address in known if _host(address) == upstream]
         return with_port[0] if len(with_port) == 1 and upstream not in known else upstream
+
+
+def baseline_end(alert: AlertFacts) -> datetime:
+    """Until when everything counts as normal."""
+    return alert.starts_at - _BASELINE_ENDS
 
 
 def is_active(group: ErrorGroup, alert_start: datetime) -> bool:
@@ -131,4 +136,5 @@ def _quiet_services(
     if not graphs:
         return frozenset()
     edges = compare_edges(pair_up(graphs, alert_start)[0])
-    return frozenset(service for service in calm - noisy if own_growth_is_small(service, edges))
+    times = {service: own_time(service, edges) for service in calm - noisy}
+    return frozenset(service for service, time in times.items() if time and not time.has_grown)

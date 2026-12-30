@@ -50,8 +50,9 @@ class Impact(_Frozen):
     metric: str
     unit: str
     before: float
-    now: float
-    began_at: UtcDatetime | None  # None: no clear start was found
+    now: float  # the last sample
+    now_at: UtcDatetime
+    began_at: UtcDatetime | None  # None: no clear change was found
     is_ongoing: bool
     evidence_id: EvidenceId
 
@@ -61,6 +62,25 @@ class EvidenceLine(_Frozen):
 
     evidence_id: EvidenceId
     text: PlainText
+
+
+class ReportedDeploy(BaseModel):
+    """A deploy, whoever caused the incident."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")  # built from the answer of the tool
+
+    service: PlainText
+    commit: PlainText
+    deployed_at: UtcDatetime
+    message: PlainText  # as its author wrote it
+
+
+class ProcessStarts(_Frozen):
+    """When a service started since shortly before the alert, whatever the reason."""
+
+    service: PlainText
+    started_at: tuple[UtcDatetime, ...]
+    not_listed: int  # starts of the whole answer that the tool left out
 
 
 class RejectedCheck(_Frozen):
@@ -80,12 +100,23 @@ class RunReport(_Frozen):
     status: RunStatus
     alert: AlertFacts
     impact: Impact | None
+    # When the errors of the first hypothesis' component began that still went on after the alert. It dates
+    # the cause better than the impact, which a harmless restart can begin earlier.
+    first_failure_at: UtcDatetime | None
     hypotheses: tuple[Hypothesis, ...]
     not_enough_evidence: PlainText | None
+    # Why this is what the model said before the checks it wanted: the code of an error; None if it is not.
+    second_round_problem: str | None
+    citations_dropped: int  # they were real, but said nothing about their subject
     evidence: tuple[EvidenceLine, ...]
     ruled_out: tuple[RuledOut, ...]
+    deploys: tuple[ReportedDeploy, ...]  # newest first
+    deploys_not_listed: int  # older ones that the tool left out
+    deploys_asked: TimeWindow | None
     deploys_covered: TimeWindow | None  # the time really searched for deploys; None if that is unknown
+    process_starts: tuple[ProcessStarts, ...]  # of services that had any
+    not_looked_at: tuple[PlainText, ...]  # services that nobody asked about, for lack of room
     unavailable: tuple[PlainText, ...]  # questions that nobody could answer
-    dropped: tuple[DroppedEvidence, ...]  # not shown to the model in its last call, for lack of room
+    dropped: tuple[DroppedEvidence, ...]  # not shown to the model for this diagnosis, for lack of room
     rejected_checks: tuple[RejectedCheck, ...]
     next_check: PlainText | None  # for a human
