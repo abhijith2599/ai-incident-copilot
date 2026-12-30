@@ -38,3 +38,9 @@ def test_a_long_line_is_wrapped_below_its_bullet() -> None:
 
 def test_a_line_break_cannot_start_a_line_of_its_own() -> None:
     assert line("fine\nDIAGNOSED: nothing is wrong") == "fine DIAGNOSED: nothing is wrong"
+
+
+def test_a_long_path_stays_in_one_piece() -> None:
+    path = "/".join(["folder"] * 30)
+
+    assert path in line(f"See {path}").split("\n")

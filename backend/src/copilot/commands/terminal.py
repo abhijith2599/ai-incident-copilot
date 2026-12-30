@@ -28,6 +28,7 @@ def line(text: str, indent: int = 0, hang: int = 0) -> str:
         initial_indent=" " * indent,
         subsequent_indent=" " * (indent + hang),
         break_on_hyphens=False,
+        break_long_words=False,  # a path or a command must stay one piece
     )
 
 

@@ -5,10 +5,11 @@ from contextlib import asynccontextmanager
 from functools import partial
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import httpx2
 import pytest
+from sqlalchemy import update
 
 from copilot.commands import parts
 from copilot.commands.messages import SetupError
@@ -19,6 +20,7 @@ from copilot.commands.run import run_incident
 from copilot.core.config import Settings
 from copilot.core.db import create_database
 from copilot.engine.agent.contracts import RunStatus
+from copilot.engine.agent.store.models import Run
 from copilot.engine.agent.tool_client import open_tools
 from copilot.engine.llm_gateway.contracts import CallKey, ChatClient, ChatRequest, ChatResponse
 from tests.integration.postgres.run_rows import read_run
@@ -71,6 +73,56 @@ async def test_a_run_is_stored_recorded_and_replayed(settings: Settings, tmp_pat
     assert await record_run(settings, run.run_id, path) == 2
     replayed = await replay_file(settings, path)
     assert (replayed.differences, replayed.report) == ((), report)
+
+
+async def stored_run(settings: Settings, directory: Path) -> UUID:
+    async with tool_server(directory, RECORDED):
+        run, _ = await run_incident(settings, INCIDENT, pinned=True, open_chat=scripted)
+    return run.run_id
+
+
+async def change_run(settings: Settings, run_id: UUID, **values: Any) -> None:
+    database = create_database(settings)
+    async with database.sessions.begin() as session:
+        await session.execute(update(Run).where(Run.id == run_id).values(**values))
+    await database.close()
+
+
+async def test_a_run_on_live_data_cannot_be_recorded(settings: Settings, tmp_path: Path) -> None:
+    run_id = await stored_run(settings, tmp_path)
+    await change_run(settings, run_id, scope="live")
+
+    with pytest.raises(SetupError, match="Only a run on a snapshot"):
+        await record_run(settings, run_id, tmp_path / "recording.json")
+
+
+async def test_only_a_run_that_can_be_repeated_is_written(settings: Settings, tmp_path: Path) -> None:
+    run_id, path = await stored_run(settings, tmp_path), tmp_path / "recording.json"
+    database = create_database(settings)
+    report = (await read_run(database, run_id)).report
+    await database.close()
+    assert report is not None
+    await change_run(settings, run_id, report=report.model_dump(mode="json") | {"next_check": "Sleep."})
+
+    with pytest.raises(SetupError, match=r"Not written.*report\.next_check: recorded 'Sleep\.'"):
+        await record_run(settings, run_id, path)
+    assert not path.exists()
+
+
+async def test_an_existing_file_is_replaced_only_on_request(settings: Settings, tmp_path: Path) -> None:
+    run_id, path = await stored_run(settings, tmp_path), tmp_path / "recording.json"
+    path.write_text("precious", encoding="utf-8")
+
+    with pytest.raises(SetupError, match="--overwrite"):
+        await record_run(settings, run_id, path)
+    assert path.read_text(encoding="utf-8") == "precious"
+    await record_run(settings, run_id, path, overwrite=True)
+    assert path.read_text(encoding="utf-8").startswith("{")
+
+
+async def test_a_missing_folder_is_named(settings: Settings, tmp_path: Path) -> None:
+    with pytest.raises(SetupError, match="There is no folder"):
+        await record_run(settings, uuid4(), tmp_path / "none" / "recording.json")
 
 
 async def test_a_run_that_does_not_exist_cannot_be_recorded(settings: Settings, tmp_path: Path) -> None:

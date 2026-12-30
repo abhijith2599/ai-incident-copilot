@@ -7,7 +7,6 @@ from typing import Final
 from uuid import UUID, uuid4
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
-from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 from copilot.engine.agent.errors import ToolAccessError
 from copilot.engine.mcp_server.auth import mint_token
@@ -69,11 +68,6 @@ class RunTokenSource:
     def public_key(self) -> Ed25519PublicKey:
         """The key a server needs to accept these tokens."""
         return self._key.public_key()
-
-    @property
-    def public_key_pem(self) -> bytes:
-        """The same as the content of a key file."""
-        return self.public_key.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
 
     def token(self, *, renew: bool = False) -> str:
         """The current token, minted again when it is nearly over or `renew` asks for it."""

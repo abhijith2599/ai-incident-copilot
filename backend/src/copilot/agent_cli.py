@@ -15,6 +15,9 @@ from pathlib import Path
 from typing import Any, Final
 from uuid import UUID
 
+from pydantic import ValidationError
+
+from copilot.commands.interrupts import run_until_done
 from copilot.commands.messages import CommandMessages
 from copilot.commands.record import record_run
 from copilot.commands.replay import replay_file
@@ -49,19 +52,31 @@ def main(argv: Sequence[str] | None = None) -> int:
     """Run one command; return the process exit code."""
     args = build_parser().parse_args(argv)
     _print_everything()
-    settings = offline_settings() if args.command == "replay" else get_settings()
+    try:
+        settings = offline_settings() if args.command == "replay" else get_settings()
+    except ValidationError as error:
+        _tell(CommandMessages.BAD_SETTINGS.format(names=_names(error)))
+        return EXIT_FAILED
     configure_logging(settings, "agent", stream=sys.stderr)
     try:
-        return asyncio.run(_command(args, settings))
+        return run_until_done(_command(args, settings))
     except AppError as error:
         _tell(error.detail)
-    except KeyboardInterrupt:
-        _tell(CommandMessages.INTERRUPTED)
+    except (asyncio.CancelledError, KeyboardInterrupt):
+        is_run = args.command == "run"
+        _tell(CommandMessages.RUN_INTERRUPTED if is_run else CommandMessages.INTERRUPTED)
         return EXIT_INTERRUPTED
     except Exception as error:  # its text can hold anything, so only its kind is shown
         log.error("command_failed", error=type(error).__name__)
         _tell(CommandMessages.UNEXPECTED.format(error=type(error).__name__))
     return EXIT_FAILED
+
+
+def _names(error: ValidationError) -> str:
+    """The settings that are wrong, never their values. Rules about several of them name none."""
+    found = error.errors(include_input=False, include_context=False, include_url=False)
+    names = {str(item["loc"][0]).upper() if item["loc"] else item["msg"] for item in found}
+    return ", ".join(sorted(names))
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -82,6 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
     record = commands.add_parser("record", help="write a stored run to a file for `replay`")
     record.add_argument("run_id", type=UUID)
     record.add_argument("file", type=Path)
+    record.add_argument("--overwrite", action="store_true", help="replace the file if it exists")
     return parser
 
 
@@ -90,7 +106,7 @@ def _command(args: argparse.Namespace, settings: Settings) -> Coroutine[Any, Any
         return _run(settings, args.snapshot, pinned=args.pinned)
     if args.command == "replay":
         return _replay(settings, args.file)
-    return _record(settings, args.run_id, args.file)
+    return _record(settings, args.run_id, args.file, overwrite=args.overwrite)
 
 
 async def _run(settings: Settings, incident_id: str, *, pinned: bool) -> int:
@@ -105,7 +121,6 @@ async def _run(settings: Settings, incident_id: str, *, pinned: bool) -> int:
         return EXIT_FAILED
     _show(report_text(report))
     _tell(CommandMessages.STORED.format(run=run.run_id))
-    _tell(CommandMessages.RECORD.format(run=run.run_id))
     return EXIT_OK if report.status is RunStatus.DIAGNOSED else EXIT_NO_DIAGNOSIS
 
 
@@ -121,8 +136,8 @@ async def _replay(settings: Settings, path: Path) -> int:
     return EXIT_FAILED
 
 
-async def _record(settings: Settings, run_id: UUID, path: Path) -> int:
-    calls = await record_run(settings, run_id, path)
+async def _record(settings: Settings, run_id: UUID, path: Path, *, overwrite: bool) -> int:
+    calls = await record_run(settings, run_id, path, overwrite=overwrite)
     _tell(CommandMessages.RECORDED.format(calls=calls, file=path))
     return EXIT_OK
 
@@ -157,7 +172,10 @@ def _show(text: str) -> None:
 
 
 def _tell(text: str) -> None:
-    sys.stderr.write(f"{line(text)}\n")
+    for part in text.split("\n"):
+        # See `commands.messages`: these are to be copied, so they stay on one line.
+        shown = f"    {harmless(part)}" if part.startswith("    ") else line(part)
+        sys.stderr.write(f"{shown}\n")
 
 
 if __name__ == "__main__":

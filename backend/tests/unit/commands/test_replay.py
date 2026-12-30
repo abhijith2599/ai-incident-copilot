@@ -1,15 +1,17 @@
 """`copilot replay` on a recording that a scripted model made here."""
 
+import asyncio
 import socket
-from collections.abc import Callable
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 
 from copilot.agent_cli import main
 from copilot.commands.replay import differences
-from copilot.core.config import offline_settings
+from copilot.core.config import Settings, offline_settings
 from copilot.engine.agent.prompts import diagnose as prompts
 from copilot.engine.agent.run import run_agent
 from copilot.engine.agent.store import InMemoryRunStore
@@ -53,19 +55,64 @@ def bare_machine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
-    connect: Callable[..., Any] = socket.socket.connect
+def attempts(monkeypatch: pytest.MonkeyPatch) -> Iterator[list[str]]:
+    """Refuse everything that asyncio and blocking code use to reach anybody, this machine included.
 
-    def refuse(self: socket.socket, address: Any) -> None:
-        # The event loop of Windows connects a pair of sockets to itself.
-        if isinstance(address, tuple) and address[1] in (1, 5433, 8100):
-            raise AssertionError(f"connected to {address}")
-        connect(self, address)
+    Every attempt is noted and fails the test at its end, whatever the code under test made of the error.
+    """
+    noted: list[str] = []
 
-    monkeypatch.setattr(socket.socket, "connect", refuse)
+    def refuse(*_: Any, **__: Any) -> Any:
+        noted.append("refused")
+        raise ConnectionRefusedError("no network in this test")
+
+    # Python's own pair of sockets for waking an event loop connects over the loopback on Windows.
+    pair = socket.socketpair
+    connect = socket.socket.connect
+
+    def make_pair(*args: Any, **options: Any) -> tuple[socket.socket, socket.socket]:
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(socket.socket, "connect", connect)
+            return pair(*args, **options)
+
+    monkeypatch.setattr(socket, "socketpair", make_pair)
+    for name in ("connect", "connect_ex", "sendto"):
+        monkeypatch.setattr(socket.socket, name, refuse)
+    for name in ("getaddrinfo", "gethostbyname", "create_connection"):
+        monkeypatch.setattr(socket, name, refuse)
+    for loop in {asyncio.BaseEventLoop, type(asyncio.new_event_loop())}:
+        for name in ("create_connection", "create_datagram_endpoint", "sock_connect", "getaddrinfo"):
+            monkeypatch.setattr(loop, name, refuse)
+    yield noted
+    assert noted == []
 
 
-pytestmark = pytest.mark.usefixtures("bare_machine", "no_network")
+pytestmark = pytest.mark.usefixtures("bare_machine", "attempts")
+
+
+@pytest.mark.parametrize("url", ["http://127.0.0.1:9", "http://192.0.2.1", "http://example.invalid"])
+def test_the_guard_notices_every_connection(url: str, attempts: list[str]) -> None:
+    async def ask() -> None:
+        async with httpx.AsyncClient(trust_env=False) as client:
+            await client.get(url)
+
+    with pytest.raises(httpx.ConnectError):
+        asyncio.run(ask())
+    seen = len(attempts)
+    with pytest.raises(ConnectionRefusedError):
+        socket.create_connection(("127.0.0.1", 9))
+
+    assert 0 < seen < len(attempts)
+    attempts.clear()
+
+
+def test_the_env_file_is_not_read(recorded: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    marker = tmp_path / "marker.env"
+    marker.write_text("MCP_POLICY_FILE=/marker/policy.yaml\n", encoding="utf-8")
+    monkeypatch.setitem(Settings.model_config, "env_file", marker)
+
+    assert Settings().mcp_policy_file == Path("/marker/policy.yaml")  # whoever reads the file notices
+    assert main(["replay", str(recorded)]) == 0
 
 
 def test_the_same_report_exits_with_zero(recorded: Path, capsys: pytest.CaptureFixture[str]) -> None:

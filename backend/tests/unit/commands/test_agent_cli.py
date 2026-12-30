@@ -1,5 +1,6 @@
 """Arguments, exit codes and what is said when something is missing."""
 
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -7,9 +8,11 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from pydantic import ValidationError
 
 from copilot import agent_cli
 from copilot.agent_cli import main
+from copilot.core.config import get_settings
 from copilot.engine.agent.contracts import RunReport, RunRequest, RunStatus
 from copilot.engine.agent.errors import RunNotStoredError, RunTimeoutError
 from copilot.engine.llm_gateway.errors import DeferReason, LlmDeferredError
@@ -42,7 +45,7 @@ def ends_with(outcome: RunStatus | BaseException, seen: dict[str, Any] | None = 
         (LlmDeferredError(DeferReason.ATTEMPTS_USED_UP), 4, "again later"),
         (LlmDeferredError(DeferReason.REQUEST_REFUSED), 4, "will not help"),
         (RunTimeoutError(), 4, "agent.time_used_up"),
-        (KeyboardInterrupt(), 130, "Interrupted"),
+        (asyncio.CancelledError(), 130, "Interrupted"),
         (RuntimeError("secret words"), 1, "unexpected RuntimeError"),
     ],
 )
@@ -132,3 +135,46 @@ def test_a_missing_signing_key_is_named_and_not_made(
 
 def test_a_replay_without_its_file_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     assert "The file cannot be read." in failure(["replay", str(tmp_path / "none.json")], capsys)
+
+
+KEY = "AQ.fake-but-it-looks-real-0123456789-the-end-of-it"
+
+
+@pytest.mark.parametrize(
+    ("changes", "named"),
+    [
+        ({"MODE": "replay"}, "ALLOW_LIVE_LLM"),
+        ({"API_PORT": "ninety"}, "API_PORT"),
+        ({"MODE": "fast"}, "MODE"),
+    ],
+)
+def test_a_bad_setting_is_named_without_any_value(
+    changes: dict[str, str], named: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for name, value in ({"GEMINI_API_KEY": KEY} | changes).items():
+        monkeypatch.setenv(name, value)
+
+    said = failure(RUN, capsys)
+
+    assert named in said
+    assert not [word for word in (KEY[-10:], "ninety", "fast") if word in said]
+
+
+def test_an_error_about_the_settings_quotes_no_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GEMINI_API_KEY", KEY)
+    monkeypatch.setenv("MODE", "replay")
+
+    with pytest.raises(ValidationError) as caught:
+        get_settings()
+
+    assert KEY[-10:] not in str(caught.value)
+
+
+def test_what_is_to_be_copied_is_not_wrapped(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    folder = Path("C:/a folder with spaces") / "/".join(["and a long name"] * 12)
+    monkeypatch.setenv("SNAPSHOT_DIR", str(folder))
+
+    assert main(RUN) == 1
+    assert f"    {folder}" in capsys.readouterr().err.splitlines()

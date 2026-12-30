@@ -28,6 +28,7 @@ from copilot.engine.llm_gateway.structured import StructuredChat
 from copilot.engine.mcp_server.audit import InMemoryAuditLog
 from copilot.engine.mcp_server.contracts import LIVE_SCOPE
 from copilot.engine.recorder import ReplayChat, read_recording
+from copilot.engine.recorder.contracts import Recording
 from copilot.engine.recorder.errors import invalid_recording
 from copilot.mcp_app import MCP_PATH, MCP_PORT, AuditStore, create_mcp_app
 from copilot.run_token import RunTokenSource
@@ -50,7 +51,11 @@ async def replay_file(settings: Settings, path: Path) -> Replayed:
         StaleRecordingError: The file is damaged, or the agent now asks something else than was recorded.
         AppError: The run stopped before a report.
     """
-    recording = read_recording(path)
+    return await replay_recording(settings, read_recording(path))
+
+
+async def replay_recording(settings: Settings, recording: Recording) -> Replayed:
+    """Repeat a recorded run. Raises like `replay_file`."""
     try:
         run = RunRequest.model_validate(recording.run)
     except ValidationError as error:
