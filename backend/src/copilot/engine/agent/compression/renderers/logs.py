@@ -4,7 +4,7 @@ from copilot.engine.agent.compression.answers import LogLine, LogsView
 from copilot.engine.agent.compression.blocks import Answer, Block, Facts, Rank, Unit
 from copilot.engine.agent.compression.scene import Scene
 from copilot.engine.agent.compression.text import clock, code_word, name, quoted
-from copilot.engine.agent.compression.titles import title
+from copilot.engine.agent.compression.titles import title, whole_answer
 
 
 def log_errors(answer: Answer[LogsView], scene: Scene) -> Block:
@@ -22,10 +22,10 @@ def log_errors(answer: Answer[LogsView], scene: Scene) -> Block:
             )
         )
     return Block(
-        title=f"{title(answer, scene.start)}: {_amount(view)}",
+        title=f"{title(answer, scene)}: {_amount(view)}",
         ids=(answer.id,),
         about=Facts.of(service),
-        units=tuple(units) or (Unit(text="", rank=Rank.USEFUL, kind="log lines"),),
+        units=tuple(units) or (whole_answer(answer, scene, Rank.USEFUL),),
         asked_by_model=answer.item.request.asked_by_model,
     )
 

@@ -75,11 +75,20 @@ class MetricView(WindowView):
     series: Series
 
 
+class Counter(_Part):
+    """Docker's count of restarts since the container was created. `max` is the first sample of its height."""
+
+    min: Reading
+    max: Reading
+    last: Reading
+
+
 class RestartsView(WindowView):
     """`process_starts` can be shorter than its total; None means that nobody can tell."""
 
     process_starts: tuple[UtcDatetime, ...] | None = None
     process_starts_total: Count | None = None
+    restarts: Counter | None = None
 
 
 class Edge(_Part):

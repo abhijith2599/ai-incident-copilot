@@ -64,7 +64,7 @@ def decisive_lines(text: str) -> Sequence[bool]:
     lines = text.splitlines()
     return [
         any(" ERROR x105 " in line and '"KeyError: -1"' in line and "round_amount" in line for line in lines),
-        any(ADDRESS in line and "failed 74/137 (0/425)" in line for line in lines),
+        any(ADDRESS in line and "failed 74/137 (0)" in line for line in lines),
         any(f"01:35:22 {FAILING} commit 6a60ab9e3ee2" in line for line in lines),
         any("container_restarts payments" in line and "01:34:10, 01:35:28" in line for line in lines),
         any("divmod(amount.scaleb(2), 1)" in line for line in lines),

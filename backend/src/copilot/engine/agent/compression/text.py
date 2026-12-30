@@ -10,22 +10,21 @@ from copilot.engine.telemetry.limits import SERVICE_NAME_PATTERN, TRUNCATION_MAR
 
 _PLAIN_NAME_RE = re.compile(rf"{SERVICE_NAME_PATTERN}|^[0-9a-f]{{7,64}}$")
 _CODE_WORD_RE = re.compile(r"[A-Za-z_]{1,40}")
+# After quoting, because one emoji becomes twelve characters. Enough for a long line of code with its escapes.
+_MAX_QUOTED_CHARS: Final = 400
 _MAX_LABEL_CHARS: Final = 60
+_DECIMALS: Final = 6
 _FOUR_DIGITS: Final = 999.5  # rounds to 1000
 
 
 def quoted(value: str) -> str:
     """Foreign text as a JSON string. Only ASCII, because other alphabets have line breaks and disguises."""
-    return json.dumps(value)
+    return _quoted(value, _MAX_QUOTED_CHARS)
 
 
 def label(value: str) -> str:
-    """Foreign text shortened to what identifies it. What counts is the length after quoting."""
-    shown, result = value, quoted(value)
-    while len(result) > _MAX_LABEL_CHARS:
-        shown = shown[: min(len(shown) * 3 // 4, _MAX_LABEL_CHARS)]
-        result = quoted(shown + TRUNCATION_MARK)
-    return result
+    """Foreign text shortened to what identifies it."""
+    return _quoted(value, _MAX_LABEL_CHARS)
 
 
 def name(value: str) -> str:
@@ -39,8 +38,11 @@ def code_word(value: str) -> str:
 
 
 def number(value: float) -> str:
-    """Three digits, or all of them in front of the point: never "1e+03"."""
-    return f"{value:.0f}" if abs(value) >= _FOUR_DIGITS else f"{value:.3g}"
+    """Three digits, or all of them in front of the point: never "1e+03" or "4e-05"."""
+    if abs(value) >= _FOUR_DIGITS:
+        return f"{value:.0f}"
+    short = f"{value:.3g}"
+    return f"{value:.{_DECIMALS}f}".rstrip("0").rstrip(".") if "e" in short else short
 
 
 def clock(moment: datetime, day: datetime) -> str:
@@ -62,8 +64,21 @@ def question(request: ToolRequest, day: datetime) -> str:
         if key in ("service", "commit", "trace_id"):
             words.append(name(value))
         else:
-            words.append(f"{key}={json.dumps(value)}")
+            words.append(f"{key}={quoted(value) if isinstance(value, str) else json.dumps(value)}")
     if "start" in request.arguments:
         start, end = (datetime.fromisoformat(request.arguments[key]) for key in ("start", "end"))
         words.append(period(start, end, day))
     return " ".join(words)
+
+
+def _quoted(value: str, limit: int) -> str:
+    whole = json.dumps(value[:limit])
+    if len(value) <= limit and len(whole) <= limit:
+        return whole
+    room, end = limit - len(json.dumps(TRUNCATION_MARK)), 0
+    for char in value[:limit]:
+        room -= len(json.dumps(char)) - len(json.dumps(""))
+        if room < 0:
+            break
+        end += 1
+    return json.dumps(value[:end] + TRUNCATION_MARK)

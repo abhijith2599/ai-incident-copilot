@@ -15,6 +15,9 @@ _LEFT_OUT: Final = "left out for lack of room: "
 _KINDS_PER_NOTE: Final = 4
 _NAMED: Final = 3  # of the things that are left out together
 _NOTES_SHARE: Final = 8  # the notes about what is missing get at most this part of the room, as 1/n
+# An answer the model asked for goes before all others only up to this part of the room, as 1/n; the rest
+# of it takes its turn by rank, so that four long answers cannot push out what the first round found.
+_ASKED_SHARE: Final = 14
 
 
 @dataclass(frozen=True, order=True, slots=True)
@@ -23,6 +26,16 @@ class Place:
 
     block: int
     unit: int
+
+
+@dataclass(frozen=True, slots=True)
+class Page:
+    """Everything there is to show, and the room for it."""
+
+    blocks: Sequence[Block]
+    missing: Sequence[str]  # names what has no answer
+    before: str  # the line that says what "before" is, shown when a title relies on it
+    max_chars: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,45 +65,63 @@ class Selection:
     dropped: tuple[DroppedEvidence, ...]
 
 
-def select(blocks: Sequence[Block], missing: Sequence[str], max_chars: int) -> Selection:
-    """The most needed units that fit, in the order of the blocks. `missing` names what has no answer.
+def select(page: Page) -> Selection:
+    """The most needed units that fit, in the order of the blocks.
 
     A smaller unit can stay although it is needed less than a larger one that does not fit.
 
     Raises:
         ValueError: There is no room for the frame.
     """
-    if max_chars < len(_framed([])):
+    if page.max_chars < len(_framed([])):
         raise ValueError("max_chars has no room for the frame")
-    ranked = _most_needed_first(blocks)
-    everything = _layout(blocks, frozenset(ranked), missing, max_chars)
-    if len(everything) <= max_chars:
+    ranked = _most_needed_first(page)
+    everything = _layout(page, frozenset(ranked))
+    if len(everything) <= page.max_chars:
         return Selection(everything, frozenset(ranked), ())
-    kept = _best_first(blocks, ranked, max_chars - len(_framed([])) - max_chars // _NOTES_SHARE)
-    _use_the_rest(blocks, ranked, kept, missing, max_chars)
+    kept = _best_first(page, ranked)
+    _use_the_rest(page, ranked, kept)
     dropped = [
-        DroppedEvidence(evidence_id=kind.evidence_id, what=kind.named) for kind in _left_out(blocks, kept)
+        DroppedEvidence(evidence_id=kind.evidence_id, what=kind.named)
+        for kind in _left_out(page.blocks, kept)
     ]
-    return Selection(_layout(blocks, kept, missing, max_chars), frozenset(kept), tuple(dropped))
+    return Selection(_layout(page, kept), frozenset(kept), tuple(dropped))
 
 
-def _most_needed_first(blocks: Sequence[Block]) -> list[Place]:
+def _most_needed_first(page: Page) -> list[Place]:
     """What the model asked for comes first. In a rank, every block gets its first unit before any second."""
+    blocks = page.blocks
+    first = _asked_first(page)
 
     def need(place: Place) -> tuple[bool, Rank, int, int]:
-        block = blocks[place.block]
-        return not block.asked_by_model, block.units[place.unit].rank, place.unit, place.block
+        return place not in first, blocks[place.block].units[place.unit].rank, place.unit, place.block
 
     places = [Place(b, u) for b, block in enumerate(blocks) for u in range(len(block.units))]
     return sorted(places, key=need)
 
 
-def _best_first(blocks: Sequence[Block], ranked: Sequence[Place], room: int) -> set[Place]:
+def _asked_first(page: Page) -> set[Place]:
+    """The units that go before all others because the model asked for them: at least one of each answer."""
+    first: set[Place] = set()
+    for number, block in enumerate(page.blocks):
+        if not block.asked_by_model:
+            continue
+        room = page.max_chars // _ASKED_SHARE - len(block.title) - 1
+        for index in sorted(range(len(block.units)), key=lambda index: block.units[index].rank):
+            room -= len(block.units[index].text) + 1
+            if room < 0 and any(place.block == number for place in first):
+                break
+            first.add(Place(number, index))
+    return first
+
+
+def _best_first(page: Page, ranked: Sequence[Place]) -> set[Place]:
     """Units in the order of need. The notes get a fixed part of the room, or their length would decide."""
+    room = page.max_chars - len(_framed([page.before])) - page.max_chars // _NOTES_SHARE
     kept: set[Place] = set()
     opened: set[int] = set()
     for place in ranked:
-        cost = _cost(blocks, place, opened)
+        cost = _cost(page.blocks, place, opened)
         if cost <= room:
             room -= cost
             kept.add(place)
@@ -98,22 +129,16 @@ def _best_first(blocks: Sequence[Block], ranked: Sequence[Place], room: int) -> 
     return kept
 
 
-def _use_the_rest(
-    blocks: Sequence[Block],
-    ranked: Sequence[Place],
-    kept: set[Place],
-    missing: Sequence[str],
-    max_chars: int,
-) -> None:
+def _use_the_rest(page: Page, ranked: Sequence[Place], kept: set[Place]) -> None:
     """Add to `kept` what still fits when the notes are shorter than their part of the room."""
-    free = max_chars - len(_layout(blocks, kept, missing, max_chars))
+    free = page.max_chars - len(_layout(page, kept))
     for place in ranked:
-        if place in kept or _cost(blocks, place, {other.block for other in kept}) > free:
+        if place in kept or _cost(page.blocks, place, {other.block for other in kept}) > free:
             continue
-        size = len(_layout(blocks, kept | {place}, missing, max_chars))
-        if size <= max_chars:
+        size = len(_layout(page, kept | {place}))
+        if size <= page.max_chars:
             kept.add(place)
-            free = max_chars - size
+            free = page.max_chars - size
 
 
 def _cost(blocks: Sequence[Block], place: Place, opened: Collection[int]) -> int:
@@ -123,13 +148,16 @@ def _cost(blocks: Sequence[Block], place: Place, opened: Collection[int]) -> int
     return (len(text) + 1 if text else 0) + (0 if place.block in opened else len(block.title) + 1)
 
 
-def _layout(blocks: Sequence[Block], kept: Collection[Place], missing: Sequence[str], max_chars: int) -> str:
+def _layout(page: Page, kept: Collection[Place]) -> str:
     lines: list[str] = []
-    for number, block in enumerate(blocks):
+    uses_before = False
+    for number, block in enumerate(page.blocks):
         texts = [unit.text for index, unit in enumerate(block.units) if Place(number, index) in kept]
         if texts:
             lines += [block.title, *(text for text in texts if text)]
-    return _framed([*lines, *_notes(_left_out(blocks, kept), missing, max_chars)])
+            uses_before |= block.uses_before_window
+    head = [page.before] if uses_before else []
+    return _framed([*head, *lines, *_notes(_left_out(page.blocks, kept), page.missing, page.max_chars)])
 
 
 def _notes(left_out: Sequence[_LeftOut], missing: Sequence[str], max_chars: int) -> list[str]:
@@ -175,5 +203,6 @@ def _left_out(blocks: Sequence[Block], kept: Collection[Place]) -> list[_LeftOut
             # Units without facts of their own belong to the first answer of the block.
             owner = next((next(iter(unit.facts)) for unit in units if unit.facts), block.ids[0])
             names = tuple(unit.label for unit in units if unit.label)
-            found.append(_LeftOut(min(unit.rank for unit in units), owner, f"{len(units)} {kind}", names))
+            counted = kind if units[0].is_whole else f"{len(units)} {kind}"
+            found.append(_LeftOut(min(unit.rank for unit in units), owner, counted, names))
     return sorted(found, key=lambda entry: entry.rank)

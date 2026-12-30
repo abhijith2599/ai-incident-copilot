@@ -57,10 +57,10 @@ def test_everything_that_is_left_out_is_named() -> None:
 
 
 def test_a_few_left_out_things_are_named_one_by_one() -> None:
-    items = [errors("web", group("first " + "x" * 500), group("second " + "y" * 900))]
-    result = shown(*items, room=1200)
+    groups = [group(f"{word} " + "x" * 350) for word in ("first", "second", "third")]
+    result = shown(errors("web", *groups), room=1200)
 
-    assert '- left out for lack of room: 1 active error groups of web: ERROR "second yyy' in result.text
+    assert '- left out for lack of room: 1 active error groups of web: ERROR "third xxx' in result.text
 
 
 def test_the_order_in_which_things_go() -> None:
@@ -93,7 +93,7 @@ def test_an_answer_the_model_asked_for_is_kept_first_and_the_order_stays() -> No
 
 
 def test_a_wish_that_does_not_fit_is_reported() -> None:
-    wish = diff(one_line_change("a.py", "z" * 2000), by_model=True)
+    wish = diff(one_line_change("a.py", "\n+".join(["z" * 300] * 7)), by_model=True)
     result = shown(errors("web", group()), wish, room=1000)
 
     assert "1 hunks of the change abcdef000000 of web" in result.text

@@ -4,8 +4,8 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from dataclasses import dataclass
-from datetime import datetime
-from typing import Any
+from datetime import datetime, timedelta
+from typing import Any, Final
 
 from copilot.engine.agent.compression.answers import (
     ErrorGroup,
@@ -24,6 +24,9 @@ from copilot.engine.agent.compression.compare import (
 )
 from copilot.engine.agent.contracts import AlertFacts
 
+# What breaks a service starts a few minutes before its alert, so the normal level is taken from earlier.
+_BASELINE_ENDS: Final = timedelta(minutes=5)
+
 
 @dataclass(frozen=True, slots=True)
 class Scene:
@@ -32,22 +35,29 @@ class Scene:
     alert: AlertFacts
     addresses: Mapping[str, AbstractSet[str]]  # by calling service; empty when the lists are incomplete
     quiet: AbstractSet[str]  # services known to have neither active errors nor grown own time
+    before_window: tuple[datetime, datetime] | None  # the usual one of the answers from before the alert
 
     @classmethod
     def of(cls, alert: AlertFacts, answers: Sequence[Answer[Any]]) -> "Scene":
         """Any: answers of all tools."""
         graphs = _of_type(answers, GraphView)
-        is_complete = bool(graphs) and not any(is_incomplete(graph.view) for graph in graphs)
+        has_all = bool(graphs) and not any(is_incomplete(graph.view) for graph in graphs)
         return cls(
             alert=alert,
-            addresses=_addresses(answers) if is_complete else {},
+            addresses=_addresses(answers) if has_all else {},
             quiet=_quiet_services(_of_type(answers, ErrorsView), graphs, alert.starts_at),
+            before_window=_before_window(answers, alert.starts_at),
         )
 
     @property
     def start(self) -> datetime:
         """When the alert began."""
         return self.alert.starts_at
+
+    @property
+    def baseline_end(self) -> datetime:
+        """Until when everything counts as normal."""
+        return self.start - _BASELINE_ENDS
 
     def full_address(self, service: str, upstream: str) -> str:
         """`upstream` with its port, which logs often leave out while the graph has it.
@@ -63,6 +73,17 @@ class Scene:
 def is_active(group: ErrorGroup, alert_start: datetime) -> bool:
     """Whether it still happened after the alert began."""
     return group.last_seen >= alert_start
+
+
+def is_complete(view: ErrorsView) -> bool:
+    """Whether a group that is not listed did not happen."""
+    return not (view.truncated or view.omitted_groups or view.omitted_groups_at_least)
+
+
+def _before_window(answers: Iterable[Answer[Any]], alert_start: datetime) -> tuple[datetime, datetime] | None:
+    """The window of the first answer that can be compared with a later one."""
+    windows = (answer.asked_window for answer in answers if isinstance(answer.view, ErrorsView | GraphView))
+    return next((window for window in windows if window[1] <= alert_start), None)
 
 
 def _of_type[V: View](answers: Iterable[Answer[Any]], view: type[V]) -> list[Answer[V]]:
@@ -106,8 +127,7 @@ def _quiet_services(
         if answer.service is None or view.window.end <= alert_start:
             continue
         has_errors = any(is_active(group, alert_start) for group in view.groups)
-        is_partial = view.truncated or view.omitted_groups or view.omitted_groups_at_least
-        (noisy if has_errors or is_partial else calm).add(answer.service)
+        (noisy if has_errors or not is_complete(view) else calm).add(answer.service)
     if not graphs:
         return frozenset()
     edges = compare_edges(pair_up(graphs, alert_start)[0])

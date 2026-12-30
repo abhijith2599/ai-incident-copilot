@@ -9,10 +9,10 @@ from pydantic import ValidationError
 
 from copilot.engine.agent.compression.answers import VIEWS, Unavailable
 from copilot.engine.agent.compression.blocks import Answer, Block, Facts
-from copilot.engine.agent.compression.budget import Place, Selection, select
+from copilot.engine.agent.compression.budget import Page, Place, Selection, select
 from copilot.engine.agent.compression.renderers import render
 from copilot.engine.agent.compression.scene import Scene
-from copilot.engine.agent.compression.text import code_word, question
+from copilot.engine.agent.compression.text import code_word, period, question
 from copilot.engine.agent.contracts import (
     AlertFacts,
     Compressed,
@@ -41,8 +41,10 @@ def compress(items: Sequence[Evidence | ToolFailure], alert: AlertFacts, max_cha
         else:
             missing["answer not readable"].append(asked)
             unreadable.append(DroppedEvidence(evidence_id=item.evidence_id, what=f"not readable: {asked}"))
-    blocks = render(answers, Scene.of(alert, answers))
-    selection = select(blocks, _notes(missing), max_chars)
+    scene = Scene.of(alert, answers)
+    blocks = render(answers, scene)
+    before = f"before = {period(*scene.before_window, scene.start)}" if scene.before_window else ""
+    selection = select(Page(blocks, _notes(missing), before, max_chars))
     return Compressed(
         text=selection.text,
         shown=tuple(_shown(blocks, selection)),

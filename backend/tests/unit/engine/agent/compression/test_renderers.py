@@ -1,5 +1,10 @@
 """Single tools, where the example answers do not reach."""
 
+import json
+
+import pytest
+
+from copilot.engine.agent.compression.text import number, quoted
 from tests.unit.engine.agent.compression.samples import DAY, NOW, Json, diff, evidence, shown
 
 AT = f"{DAY}T10:01:00Z"
@@ -28,7 +33,7 @@ def trace(*steps: tuple[int, float, float]) -> str:
 def test_a_metric_shows_its_usual_level_and_the_change() -> None:
     text = metric([50, 52, 48, 50, 50, 50, 51, 49, 300, 900, 910, 905])
 
-    assert "baseline 50; first left it at 09:58:00; max 910 at 10:01:00" in text
+    assert "baseline 50; max 910 at 10:01:00" in text
     assert "every 60 s from 09:55:00: 50 51 49 300 900 910 905" in text
 
 
@@ -110,3 +115,79 @@ def test_process_starts_beyond_the_listed_ones_are_counted() -> None:
     text = shown(evidence("container_restarts", answer, service="web", **NOW)).text
 
     assert "process starts 10:01:00 (the first and last of 12)" in text
+
+
+def test_docker_restarts_are_counted_within_the_window() -> None:
+    def text(low: int, high: int, **more: object) -> str:
+        first, reached = ({"value": low, "at": f"{DAY}T09:55:00Z"}, {"value": high, "at": f"{DAY}T10:02:00Z"})
+        series = {"unit": "restarts", "min": first, "max": reached if high > low else first, "last": reached}
+        answer = {"window": NOW, "restarts": series, **more}
+        return shown(evidence("container_restarts", answer, service="db", **NOW)).text
+
+    assert "10:03:00: Docker restarts 4, last 10:02:00\n" in text(0, 4)
+    assert "10:03:00: Docker restarts 1, last 10:02:00\n" in text(4, 5)
+    assert "10:03:00: Docker restarts 0\n" in text(4, 4)
+    assert "process starts 10:01:00; Docker restarts 1, last 10:02:00" in text(0, 1, process_starts=[AT])
+
+
+def test_nothing_known_about_restarts_is_said() -> None:
+    text = shown(evidence("container_restarts", {"window": NOW}, service="db", **NOW)).text
+
+    assert "process starts not known" in text
+
+
+def test_the_rest_of_a_call_is_not_called_the_callers_own_time() -> None:
+    spans = [
+        {"depth": 0, "service": "web", "op": "GET /", "at_ms": 0, "ms": 920},
+        {"depth": 1, "service": "web", "op": "GET", "at_ms": 2, "ms": 916, "target": "orders:80"},
+        {"depth": 2, "service": "orders", "op": "GET /orders", "at_ms": 20, "ms": 18},
+    ]
+    text = shown(
+        evidence("get_trace", {"start": AT, "duration_ms": 920, "spans": spans}, trace_id="3" * 32)
+    ).text
+
+    assert '"GET /" +0 920 own 4\n' in text
+    assert '"GET" > "orders:80" +2 916 not explained by callee 898\n' in text
+    assert '"GET /orders" +20 18\n' in text
+
+
+@pytest.mark.parametrize(("callee_ms", "is_shown"), [(40, True), (60, False), (None, True)])
+def test_only_a_gap_that_explains_half_the_request_is_shown(callee_ms: int | None, is_shown: bool) -> None:
+    gap = {"caller": "web", "target": "orders:80", "caller_ms": 90, "callee_ms": callee_ms}
+    slow = {"trace_id": "3" * 32, "root": "web GET", "start": AT, "duration_ms": 100, "error": False}
+    answer = {"window": NOW, "matched": 1, "traces": [slow | {"widest_gap": gap}]}
+    result = shown(evidence("slow_traces", answer, service="web", **NOW))
+
+    assert ("widest gap" in result.text) is is_shown
+    assert bool(result.shown[0].connections) is is_shown
+
+
+def test_a_tiny_rise_from_zero_is_no_clear_change() -> None:
+    assert "no clear change" in metric([0, 0, 0, 0, 0, 0, 0, 15])
+    assert "no clear change" not in metric([0, 0, 0, 0, 0, 0, 0, 25])
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [(0.00004, "0.00004"), (0.00123, "0.00123"), (0, "0"), (1e-9, "0"), (999.6, "1000"), (12345, "12345")],
+)
+def test_numbers_have_no_exponent(value: float, text: str) -> None:
+    assert number(value) == text
+
+
+@pytest.mark.parametrize("value", ["\U0001f600" * 300, '"' * 300, "x" * 5000, "\x00" * 90])
+def test_the_length_is_limited_after_quoting(value: str) -> None:
+    result = quoted(value)
+
+    assert 380 < len(result) <= 400
+    assert json.loads(result).removesuffix("\u2026") in value
+
+
+def test_a_text_that_just_fits_is_not_cut() -> None:
+    assert quoted("x" * 398) == f'"{"x" * 398}"'
+
+
+def test_a_hunk_keeps_the_line_number_that_a_stack_frame_names() -> None:
+    text = shown(diff("diff --git a/a.py b/a.py\n@@ -18,7 +19,9 @@ def pay():\n-x\n+y\n")).text
+
+    assert ' "@@ +19 def pay():"\n "-x"\n "+y"' in text

@@ -66,8 +66,7 @@ def compare_edges(pair: Pair[GraphView]) -> tuple[ComparedEdge, ...]:
             state = EdgeState.UNKNOWN if is_incomplete(earlier) else EdgeState.NEW
         compared.append(ComparedEdge(edge, old, state))
     lost = EdgeState.UNKNOWN if is_incomplete(current) else EdgeState.GONE
-    still_there = {edge.address for edge in current.edges}
-    gone = [edge for edge in earlier.edges if edge.address not in still_there]
+    gone = [edge for edge in earlier.edges if _same_connection(edge, current.edges) is None]
     return (*compared, *(ComparedEdge(None, edge, lost) for edge in gone))
 
 

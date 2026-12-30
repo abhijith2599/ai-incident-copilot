@@ -12,9 +12,9 @@ ev_0990cfab17bdf8e4 slow_traces orders 10:00:00-10:30:00: 3 requests match, the 
  300 ms at 10:01:40 "gateway gateway 0"; widest gap gateway > "orders-upstream:18102" 299 ms, 20 ms at the callee; trace 22222222222222222222222222222222
  200 ms at 10:03:20 "gateway gateway 0" FAILED; widest gap gateway > "orders-upstream:18102" 199 ms, 20 ms at the callee; error from orders "orders 3" calling "redis-upstream:16379"; trace 33333333333333333333333333333333
  100 ms at 10:00:00 "gateway gateway 0"; widest gap gateway > "orders-upstream:18102" 99 ms, 20 ms at the callee; trace 11111111111111111111111111111111
-ev_90e27e893e62cd12 get_trace 33333333333333333333333333333333: 200 ms from 10:03:20; each step: start, duration and own time (without the steps below) in ms
+ev_90e27e893e62cd12 get_trace 33333333333333333333333333333333: 200 ms from 10:03:20; each step: start, duration and own time (outside the steps below) in ms
  gateway "gateway 0" +0 200 own 1 FAILED "failed"
-  gateway "gateway 1" > "orders-upstream:18102" +1 199 own 179 FAILED "failed"
+  gateway "gateway 1" > "orders-upstream:18102" +1 199 not explained by callee 179 FAILED "failed"
    orders "orders 2" +2 20 own 15 FAILED "failed"
     orders "orders 3" > "redis-upstream:16379" +3 5 FAILED "failed"
 ev_b3d6e994175aaef2 service_graph 10:00:00-10:30:00; p95 is in ms at the caller/callee
@@ -24,7 +24,7 @@ ev_f08d5ef6effd66e7 recent_deploys 10:00:00-10:30:00: 2 deploys
  10:02:00 payments commit b2b2b2b2b2b2 "refactor rounding helper"
  10:00:10 payments commit a1a1a1a1a1a1 "refactor rounding helper"
 ev_f53380a5517f00b1 diff payments b2b2b2b: changed lines of "pricing.py"
- "@@ -1 +1 @@"
+ "@@ +1"
  "-a"
  "+b"
 - no data, no_such_series: latency_p95 gateway 10:00:00-10:30:00; cpu_cores gateway 10:00:00-10:30:00; db_connections gateway 10:00:00-10:30:00

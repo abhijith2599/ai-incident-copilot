@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from enum import IntEnum
 
 from copilot.engine.agent.compression.answers import View
@@ -11,12 +12,13 @@ from copilot.engine.agent.contracts import Connection, Evidence
 class Rank(IntEnum):
     """How much a unit is needed. When room is short, the highest number goes first."""
 
-    CORE = 0  # new addresses, active errors, deploys, the metrics of the alerted service
-    STRONG = 1  # connections that got worse, process starts, changes of suspicious services
-    USEFUL = 2
-    QUIET_CHANGE = 3
-    UNCHANGED = 4
-    ENDED = 5  # over before the alert
+    CORE = 0  # new addresses, active errors, deploys, starts just before the alert, metrics of the alert
+    STRONG = 1  # connections that got worse, other process starts, changes of suspicious services
+    STEPS = 2  # one request step by step: long, but it shows where the time went
+    USEFUL = 3
+    QUIET_CHANGE = 4
+    UNCHANGED = 5
+    ENDED = 6  # over before the alert
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +57,7 @@ class Unit:
     kind: str  # what it is called when it is left out, together with others of its kind
     facts: Mapping[str, Facts] = field(default_factory=dict)  # by evidence id
     label: str | None = None  # names it on its own when it is left out; for what must never go silently
+    is_whole: bool = False  # the only one of its kind in the block, so it is named and not counted
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +69,7 @@ class Block:
     about: Facts
     units: tuple[Unit, ...]
     asked_by_model: bool
+    uses_before_window: bool = False  # the title relies on the line that says what "before" is
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,6 +83,12 @@ class Answer[V: View]:
     def id(self) -> str:
         """Its evidence id."""
         return self.item.evidence_id
+
+    @property
+    def asked_window(self) -> tuple[datetime, datetime]:
+        """Start and end as they were asked for."""
+        arguments = self.item.request.arguments
+        return datetime.fromisoformat(arguments["start"]), datetime.fromisoformat(arguments["end"])
 
     @property
     def service(self) -> str | None:

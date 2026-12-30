@@ -7,10 +7,12 @@ from copilot.engine.agent.compression.answers import DeploysView, DiffView
 from copilot.engine.agent.compression.blocks import Answer, Block, Facts, Rank, Unit
 from copilot.engine.agent.compression.scene import Scene
 from copilot.engine.agent.compression.text import clock, name, question, quoted
-from copilot.engine.agent.compression.titles import title
+from copilot.engine.agent.compression.titles import title, whole_answer
 
 _FILE_RE = re.compile(r"(?m)^(?=diff --git )")
 _HUNK_RE = re.compile(r"(?m)^(?=@@ )")
+# Only the new line number is kept: it ties a hunk to the "file:line" of an exception.
+_POSITION_RE = re.compile(r"^@@ -\S+ \+([0-9]+)\S* @@")
 # In front of the first hunk; the names are in the line above, and nobody can look up the blob ids.
 _REPEATED_RE = re.compile(r"index |--- |\+\+\+ ")
 
@@ -35,10 +37,10 @@ def recent_deploys(answer: Answer[DeploysView], scene: Scene) -> Block:
     elif view.truncated:
         amount += ", list incomplete"
     return Block(
-        title=f"{title(answer, scene.start)}: {amount}",
+        title=f"{title(answer, scene)}: {amount}",
         ids=(answer.id,),
         about=Facts.of(answer.service),
-        units=tuple(units) or (Unit(text="", rank=Rank.CORE, kind="deploys"),),
+        units=tuple(units) or (whole_answer(answer, scene, Rank.CORE),),
         asked_by_model=answer.item.request.asked_by_model,
     )
 
@@ -67,7 +69,7 @@ def diff(answer: Answer[DiffView], scene: Scene) -> Block:
         title=head,
         ids=(answer.id,),
         about=facts,
-        units=tuple(units) or (Unit(text="", rank=rank, kind=kind),),
+        units=tuple(units) or (whole_answer(answer, scene, rank),),
         asked_by_model=answer.item.request.asked_by_model,
     )
 
@@ -85,6 +87,10 @@ def _hunks(text: str) -> Iterator[tuple[str, list[str]]]:
         file = quoted(first.rpartition(" b/")[2])
         notes = [f" {quoted(line)}" for line in rest if line and not _REPEATED_RE.match(line)]
         for body in bodies or [""]:
-            lines = [f" {quoted(line)}" for line in body.split("\n") if line and line[0] not in " \\"]
+            lines = [
+                f" {quoted(line)}"
+                for line in _POSITION_RE.sub(r"@@ +\1", body).split("\n")
+                if line and line[0] not in " \\"
+            ]
             yield file, [*notes, *lines]
             notes = []

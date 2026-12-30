@@ -7,7 +7,7 @@ from copilot.engine.agent.compression.blocks import Block, Facts, Rank, Unit
 from copilot.engine.agent.compression.compare import ComparedEdge, EdgeState, Pair, compare_edges
 from copilot.engine.agent.compression.scene import Scene
 from copilot.engine.agent.compression.text import label, name, number, quoted
-from copilot.engine.agent.compression.titles import title, title_of_earlier
+from copilot.engine.agent.compression.titles import has_usual_window, title, title_of_earlier, whole_answer
 
 _COLUMNS: Final = "p95 is in ms at the caller/callee"
 _KINDS: Final = {
@@ -24,17 +24,18 @@ _CORE_CONNECTIONS: Final = 8
 def service_graph(pair: Pair[GraphView], scene: Scene) -> Block:
     """One line per connection."""
     now, before = pair.now, pair.before
-    head = f"{title(now, scene.start)}{_left_out(now.view)}"
+    head = f"{title(now, scene)}{_left_out(now.view)}"
     if before is not None:
-        head += f"; {title_of_earlier(before, scene.start)}{_left_out(before.view)}, in brackets"
+        head += f"; {title_of_earlier(before, scene)}{_left_out(before.view)}, in brackets"
     edges = compare_edges(pair)
     units = [_unit(edge, pair, index) for index, edge in enumerate(_changes_first(edges))]
     return Block(
         title=f"{head}; {_COLUMNS}" if units else f"{head}: no calls",
         ids=(now.id,) if before is None else (now.id, before.id),
         about=Facts(),
-        units=tuple(units) or (Unit(text="", rank=Rank.STRONG, kind="connections"),),
+        units=tuple(units) or (whole_answer(now, scene, Rank.STRONG),),
         asked_by_model=any(answer.item.request.asked_by_model for answer in (now, before) if answer),
+        uses_before_window=before is not None and has_usual_window(before, scene),
     )
 
 
@@ -87,7 +88,8 @@ def _line(edge: ComparedEdge, pair: Pair[GraphView]) -> str:
 def _side(edge: Edge | None, view: GraphView, absent: str) -> list[str]:
     if edge is None:
         return [absent] * 3
-    failed = f"{edge.errors}/{edge.calls}"
+    # Without failures the calls add nothing: they follow from the rate and the window.
+    failed = f"{edge.errors}/{edge.calls}" if edge.errors else "0"
     if edge.unsampled_errors:
         failed += f" and {edge.unsampled_errors} outside the sample"
     # A database reports no times of its own, which needs no "?" in every line.
