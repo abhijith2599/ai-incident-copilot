@@ -16,6 +16,8 @@ JWT_ALGORITHM: Final = "EdDSA"
 MAX_JWT_LIFETIME: Final = timedelta(hours=1)
 LIVE_SCOPE: Final = "live"
 SNAPSHOT_PREFIX: Final = "snapshot:"
+# The same rule as `Scope` for the database, whose patterns have no `fullmatch`.
+SNAPSHOT_SCOPE_PATTERN: Final = f"^{SNAPSHOT_PREFIX}{INCIDENT_ID_PATTERN.removeprefix('^')}"
 _INCIDENT_ID = re.compile(INCIDENT_ID_PATTERN)
 
 

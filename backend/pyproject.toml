@@ -10,6 +10,9 @@ dependencies = [
     "duckdb>=2.0.1",
     "fastapi>=0.168.3",
     "httpx>=0.29.0",
+    # Exact: a replay must take the same steps. Checkpoints come with approvals, in P4.
+    "langgraph==1.3.6",
+    "langsmith>=0.18.4",
     "mcp>=2.4.1,<2.5",
     "pyarrow>=26.0.1",
     "pydantic>=2.14.4",
@@ -164,3 +167,31 @@ name = "features are layered router > service > repository > models"
 type = "layers"
 containers = ["copilot.features.*"]
 layers = ["(router)", "(dependencies)", "(services) | (service)", "(repository)", "(schemas) : (models)"]
+
+[[tool.importlinter.contracts]]
+name = "the agent reaches telemetry only through the tool client, and no key or setting"
+type = "forbidden"
+source_modules = ["copilot.engine.agent"]
+forbidden_modules = [
+    "copilot.core.config",
+    "copilot.engine.mcp_server.auth",
+    "copilot.engine.mcp_server.tools",
+    "copilot.engine.telemetry.analysis",
+    "copilot.engine.telemetry.external",
+    "copilot.engine.telemetry.live",
+    "copilot.engine.telemetry.provider",
+    "copilot.engine.telemetry.snapshot",
+    "copilot.engine.telemetry.sources",
+]
+ignore_imports = [
+    # A type in the tool server's contracts.
+    "copilot.engine.mcp_server.contracts.resolver -> copilot.engine.telemetry.provider",
+    # Core modules such as the logger name `Settings` in signatures; what counts is that the agent does not.
+    "copilot.core.* -> copilot.core.config",
+]
+
+[[tool.importlinter.contracts]]
+name = "model gateway and recorder know neither the agent nor the tool server"
+type = "forbidden"
+source_modules = ["copilot.engine.llm_gateway", "copilot.engine.recorder"]
+forbidden_modules = ["copilot.engine.agent", "copilot.engine.mcp_server"]

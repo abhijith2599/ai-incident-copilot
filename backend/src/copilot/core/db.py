@@ -4,6 +4,7 @@ Nothing connects or reads settings at import time: the process that needs a data
 closes it on shutdown.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from sqlalchemy import MetaData
@@ -27,6 +28,11 @@ class Base(DeclarativeBase):
     """Base of all ORM models; Alembic compares the migrations against its metadata."""
 
     metadata = MetaData(naming_convention=NAMING_CONVENTION)
+
+
+def one_of(column: str, values: Iterable[str]) -> str:
+    """The SQL of a check that `column` holds one of these fixed values. Only for constants of the code."""
+    return f"{column} IN ({', '.join(f"'{value}'" for value in values)})"
 
 
 @dataclass(frozen=True, slots=True)

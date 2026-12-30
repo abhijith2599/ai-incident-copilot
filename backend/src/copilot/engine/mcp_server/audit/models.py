@@ -1,6 +1,5 @@
 """The `tool_calls` table. P3 extends it; the trigger that makes rows append-only is in the migration."""
 
-from collections.abc import Iterable
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -9,41 +8,34 @@ from sqlalchemy import BigInteger, CheckConstraint, DateTime, Index, Text, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from copilot.core.db import Base
+from copilot.core.db import Base, one_of
 from copilot.engine.mcp_server.contracts import (
     EVIDENCE_ID_PATTERN,
     LIVE_SCOPE,
     MAX_TOOL_CHARS,
-    SNAPSHOT_PREFIX,
+    SNAPSHOT_SCOPE_PATTERN,
     CallOutcome,
     DecisionCode,
     Role,
 )
-from copilot.engine.telemetry.limits import INCIDENT_ID_PATTERN
 
 # The pattern of contracts.Subject, used for the token subject and id.
 _NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$"
 _SHA256_PATTERN = r"^[0-9a-f]{64}$"
 _PRINTABLE_PATTERN = r"^[ -~]*$"
-_SCOPE_PATTERN = f"^{SNAPSHOT_PREFIX}{INCIDENT_ID_PATTERN.removeprefix('^')}"
-
-
-def _one_of(column: str, values: Iterable[str]) -> str:
-    return f"{column} IN ({', '.join(f"'{value}'" for value in values)})"
-
 
 _CHECKS = {
     "subject": f"subject ~ '{_NAME_PATTERN}'",
-    "role": _one_of("role", Role),
-    "scope": f"scope = '{LIVE_SCOPE}' OR scope ~ '{_SCOPE_PATTERN}'",
+    "role": one_of("role", Role),
+    "scope": f"scope = '{LIVE_SCOPE}' OR scope ~ '{SNAPSHOT_SCOPE_PATTERN}'",
     "jti": f"jti ~ '{_NAME_PATTERN}'",
     "tool": f"char_length(tool) <= {MAX_TOOL_CHARS} AND tool ~ '{_PRINTABLE_PATTERN}'",
-    "decision": _one_of("decision", DecisionCode),
+    "decision": one_of("decision", DecisionCode),
     "rejected_size": "rejected_size >= 0",
     "rejected_sha256": f"rejected_sha256 ~ '{_SHA256_PATTERN}'",
     "rejected_pair": "(rejected_size IS NULL) = (rejected_sha256 IS NULL)",
     "arguments_or_rejected": "num_nonnulls(arguments, rejected_size) = 1",
-    "outcome": _one_of("outcome", CallOutcome),
+    "outcome": one_of("outcome", CallOutcome),
     "duration_ms": "duration_ms >= 0",
     "chars": "chars >= 0",
     "sha256": f"sha256 ~ '{_SHA256_PATTERN}'",

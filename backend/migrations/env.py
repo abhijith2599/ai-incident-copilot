@@ -12,7 +12,10 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from copilot.core.config import get_settings
 from copilot.core.db import Base
+from copilot.engine.agent.store import models as run_models  # noqa: F401  registers the tables
+from copilot.engine.llm_gateway import models as quota_models  # noqa: F401  registers the table
 from copilot.engine.mcp_server.audit import models as audit_models  # noqa: F401  registers the table
+from copilot.engine.recorder import models as recorder_models  # noqa: F401  registers the table
 
 target_metadata = Base.metadata
 
