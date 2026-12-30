@@ -11,6 +11,7 @@ needs incidents that nobody has tuned for; those come with the evaluation phase.
 - Three incidents, three runs each, nine in total, with the pinned model `gemini-3.5-flash-lite` and no failover.
 - Every run is listed. A run is repeated only if it ended as `deferred` (limit, provider or tool server down), and that is
   listed too.
+- A run that fails or is killed is listed as such.
 - If prompts, evidence format or call plan change afterwards, all nine are run again and both sets stay in this file with
   their commits.
 - The recording for the replay test in CI is the **first** run of the bad-deploy incident that ends with a report, right or wrong.
@@ -63,3 +64,29 @@ report.
 
 Before these runs, single calls with raw tool answers of the bad-deploy incident had been made on the same day to
 choose the models. They are no agent runs and are not counted.
+
+## Results, set 2 (2026-12-30, commit `f87cc54`)
+**6 right, 3 partial, 0 without a diagnosis.** All nine named the right component, and the right target where there is one.
+No run needed a repair or a second round, blamed a harmless deploy or restart, or was repeated.
+
+| Incident | Run | Result | Model calls (repairs) | Tokens in / out | Tool answers | Time |
+|---|---|---|---|---|---|---|
+| Bad deploy | 1 | **Right:** the newly deployed rounding, and names the commit | 1 (0) | 4,672 / 429 | 31 | 13 s |
+| Bad deploy | 2 | **Right:** the rounding function, broken by the refactoring | 1 (0) | 4,672 / 356 | 31 | 14 s |
+| Bad deploy | 3 | **Right:** the same | 1 (0) | 4,672 / 379 | 31 | 12 s |
+| Wrong Redis address | 1 | **Right:** Redis refuses connections at the address `redis-upstream:16380` | 1 (0) | 4,317 / 388 | 29 | 17 s |
+| Wrong Redis address | 2 | **Right:** the same | 1 (0) | 4,317 / 533 | 29 | 16 s |
+| Wrong Redis address | 3 | **Right:** the wrong port for Redis | 1 (0) | 4,317 / 375 | 29 | 16 s |
+| Slow network | 1 | **Partial:** the right connection, but `failing_dependency` instead of `network` | 1 (0) | 3,812 / 443 | 27 | 13 s |
+| Slow network | 2 | **Partial:** the same | 1 (0) | 3,812 / 379 | 27 | 16 s |
+| Slow network | 3 | **Partial:** says `network`, but the claim leaves open "upstream processing lag" instead of naming a delay on the way | 1 (0) | 3,812 / 396 | 27 | 11 s |
+
+The provider was overloaded once (503) in bad deploy 2, wrong Redis address 1 and slow network 2; each time the next
+attempt worked.
+
+**What was not reached:** no slow-network run met all four columns. The wording change after set 1 removed the unusable
+answer, not the wrong category. There is no more tuning on these incidents: whether the agent can tell a slow network from
+a slow dependency is a question for incidents that nobody has tuned for.
+
+The recording that CI replays is bad deploy 1 of this set
+([recording](../../backend/tests/fixtures/recordings/README.md)).
