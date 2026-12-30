@@ -33,7 +33,7 @@ LATER = datetime(2026, 12, 2, 8, tzinfo=UTC)
 
 def evidence_id(request: ChatRequest, tool: str, service: str) -> str:
     """The id of an answer, read from the prompt as a model would."""
-    match = re.search(rf"^(ev_\w+) {tool} (?:.* )?{service} ", request.messages[-1].content, re.MULTILINE)
+    match = re.search(rf"^(ev_\w+) {tool} (?:.* )?{service} ", request.messages[1].content, re.MULTILINE)
     assert match, f"{tool} of {service} is not in the prompt"
     return match[1]
 
@@ -98,7 +98,7 @@ async def test_a_second_round_is_the_last() -> None:
 @pytest.mark.parametrize("answer", ["", "sorry", "{}"])
 async def test_an_unusable_answer_ends_as_not_diagnosed(answer: str) -> None:
     store = InMemoryRunStore()
-    report = await run_agent(run_request(), deps(ScriptedChat(lambda _: answer), NoTools(), store))
+    report = await run_agent(run_request(), deps(ScriptedChat(*[lambda _: answer] * 2), NoTools(), store))
 
     assert report.status is only_run(store).status is RunStatus.NOT_DIAGNOSED
     assert report.hypotheses == ()
@@ -112,7 +112,9 @@ async def test_a_citation_of_something_never_shown_ends_as_not_diagnosed(tmp_pat
 
     run, store = await recorded_run(), InMemoryRunStore()
     async with tools_for(run, tmp_path) as (tools, _):
-        report = await run_agent(run, deps(ScriptedChat(forges), tools, store, max_evidence_chars=40_000))
+        report = await run_agent(
+            run, deps(ScriptedChat(forges, forges), tools, store, max_evidence_chars=40_000)
+        )
 
     assert report.status is only_run(store).status is RunStatus.NOT_DIAGNOSED
     assert report.hypotheses == ()

@@ -74,11 +74,8 @@ async def test_a_broken_parser_fails_the_replay(
     parse = Diagnosis.model_validate_json
     monkeypatch.setattr(Diagnosis, "model_validate_json", lambda text: parse(text[:-1]))
 
-    report, chat = await replayed(recording, tmp_path)
-
-    assert report.model_dump(mode="json") != recording.report
-    with pytest.raises(StaleRecordingError, match="not asked for"):
-        chat.check_all_used()
+    # The repair that it asks for was never recorded.
+    await replay_fails(recording, tmp_path, "no answer for diagnose call 2")
 
 
 async def replay_fails(recording: Recording, directory: Path, match: str, **changes: Any) -> None:
