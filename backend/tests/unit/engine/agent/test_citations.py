@@ -45,7 +45,11 @@ def test_evidence_about_the_component_or_its_connection_counts() -> None:
         (hypothesis("web", DB), "shows nothing about 'web'"),
         (hypothesis("mail", WEB), "'mail' is no service"),
         (hypothesis(COMMIT, DEPLOY), "is no service"),
-        (hypothesis("db:5432", GRAPH), "'db:5432' is no service"),
+        (
+            hypothesis("db:5432", GRAPH),
+            "the component is a caller and the target this address. Callers: 'web'",
+        ),
+        (hypothesis("orders", GRAPH, target="db:5432"), "that address is called by 'web'"),
         (hypothesis("web", GRAPH, target="orders"), "'orders' is no address"),
         (hypothesis("web", GRAPH, target="cache:6379"), "'cache:6379' is no address that 'web' calls"),
         (hypothesis("web", GRAPH, target=COMMIT), "is no address"),
@@ -103,3 +107,15 @@ def test_what_is_missing_is_ignored_next_to_a_hypothesis() -> None:
 
     assert without_careless_citations(both, COMPRESSED).diagnosis.not_enough_evidence is None
     assert without_careless_citations(alone, COMPRESSED).diagnosis.not_enough_evidence == "Something."
+
+
+def test_the_advice_comes_before_a_long_list_of_callers() -> None:
+    callers = frozenset(Connection(service=f"service-{number}", address="db:5432") for number in range(9))
+    graph = ShownEvidence(evidence_id=GRAPH, services=frozenset({"web"}), connections=callers)
+    compressed = Compressed(text="", shown=(graph,), dropped=())
+    answer = Diagnosis.model_validate(diagnosis(hypotheses=[hypothesis("db:5432", GRAPH)]))
+
+    (problem,) = citation_problems(answer, compressed)
+
+    assert problem.index("the target this address") < problem.index("Callers")
+    assert problem.endswith("and 4 more")

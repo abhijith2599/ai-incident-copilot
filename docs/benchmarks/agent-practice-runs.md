@@ -32,3 +32,34 @@ Also recorded per run: model calls and repairs, tool calls, tokens, time, and wh
 
 For comparison: a script without any model (`backend/scripts/walk_tools.py`) already finds the cause of all three. The agent
 has to be useful on incidents that a script was not written for, and these three cannot show that.
+
+## Results, set 1 (2026-12-30, commit `d87ebb9`)
+**6 right, 2 partial, 1 without a diagnosis.** No run blamed a harmless deploy or restart, and none was repeated.
+
+| Incident | Run | Result | Model calls (repairs) | Tokens in / out | Tool answers | Time |
+|---|---|---|---|---|---|---|
+| Bad deploy | 1 | **Right:** the failing function, broken by the code change | 1 (0) | 4,677 / 338 | 31 | 12 s |
+| Bad deploy | 2 | **Right:** the same, and names the commit | 1 (0) | 4,677 / 446 | 31 | 14 s |
+| Bad deploy | 3 | **Right:** the newly deployed rounding | 2 (1) | 9,760 / 716 | 31 | 15 s |
+| Wrong Redis address | 1 | **Right:** Redis refuses connections at the address `redis-upstream:16380` | 1 (0) | 4,322 / 419 | 29 | 13 s |
+| Wrong Redis address | 2 | **Right:** the same, and says that the address is new | 1 (0) | 4,322 / 400 | 29 | 11 s |
+| Wrong Redis address | 3 | **Right:** the same as run 1 | 1 (0) | 4,322 / 384 | 29 | 11 s |
+| Slow network | 1 | **Not diagnosed:** the address stood in the field for the service, also after the repair | 2 (1) | 8,062 / 762 | 27 | 27 s |
+| Slow network | 2 | **Partial:** the right connection, but `failing_dependency` instead of `network` | 1 (0) | 3,817 / 360 | 27 | 9 s |
+| Slow network | 3 | **Partial:** the same | 2 (1) | 8,122 / 806 | 27 | 19 s |
+
+No run used the second round. The planned calls alone (27 to 31 per run) held the evidence.
+The provider was overloaded once (503) in bad deploy 3 and in slow network 1 and 3; each time the next attempt worked. The
+time includes these waits.
+
+What was changed because of this set, so all nine are run again:
+- the descriptions of the fields `component` and `target`,
+- the repair text, which now says which services call an address,
+- the texts of `network` and `failing_dependency` in the prompt, and two shorter sentences to make room for them.
+
+They are meant to be general, but they were found on these incidents, and the need for a clearer `network` came from one of
+them. The recording for CI therefore comes from the last set, by the same rule: its first bad-deploy run that ends with a
+report.
+
+Before these runs, single calls with raw tool answers of the bad-deploy incident had been made on the same day to
+choose the models. They are no agent runs and are not counted.
