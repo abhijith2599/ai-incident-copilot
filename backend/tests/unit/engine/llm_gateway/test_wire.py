@@ -82,11 +82,11 @@ def test_labels_are_plain_and_short() -> None:
 @pytest.mark.parametrize(
     ("provider", "model_id", "served", "same"),
     [
-        # discuss.ai.google.dev/t/127400 shows the id without prefix; the native API writes "models/".
+        # A real call of 2026-12-30 had no prefix; the native API writes "models/".
         ("gemini", "gemini-3.5-flash-lite", "gemini-3.5-flash-lite", True),
         ("gemini", "gemini-3.5-flash-lite", "models/gemini-3.5-flash-lite", True),
         ("gemini", "gemini-3.5-flash-lite", "gemini-3.5-flash", False),
-        # console.groq.com/docs/api-reference: the id with its vendor.
+        # The id with its vendor, as in a real call of 2026-12-30.
         ("groq", "openai/gpt-oss-120b", "openai/gpt-oss-120b", True),
         ("groq", "openai/gpt-oss-120b", "openai/gpt-oss-20b", False),
         ("groq", "openai/gpt-oss-120b", "gpt-oss-120b", False),

@@ -16,6 +16,7 @@ from copilot.engine.llm_gateway.wire import payload, read_answer
 
 _CONNECT_TIMEOUT_S: Final = 10.0
 _MS_PER_SECOND: Final = 1000
+_MAX_BODY_BYTES: Final = 1_000_000  # far more than any answer within our output limits
 
 
 class HttpSender:
@@ -49,23 +50,26 @@ class HttpSender:
         try:
             # The library's own timeouts count from byte to byte, so a trickle would never end.
             async with asyncio.timeout(timeout_s):
-                response = await self._client.post(
+                async with self._client.stream(
+                    "POST",
                     spec.provider.chat_completions_url,
                     content=content,
                     headers=self._headers(spec.provider),
                     timeout=httpx.Timeout(timeout_s, connect=min(timeout_s, _CONNECT_TIMEOUT_S)),
-                )
+                ) as response:
+                    body = _json(await _limited_body(response))
         except (TimeoutError, httpx.TimeoutException):
             return CallFailure(FailureKind.TIMEOUT)
         except httpx.HTTPError:
             return CallFailure(FailureKind.UNREACHABLE)
         latency_ms = round((time.perf_counter() - started) * _MS_PER_SECOND)
-        return _outcome(spec, response, latency_ms)
+        return _outcome(spec, response, body, latency_ms)
 
     def _headers(self, provider: Provider) -> dict[str, str]:
         return {
             "Authorization": f"Bearer {self._keys[provider].get_secret_value()}",
             "Content-Type": "application/json",
+            "Accept-Encoding": "identity",
         }
 
 
@@ -75,18 +79,34 @@ def _is_usable(key: SecretStr) -> bool:
     return bool(value) and value.isascii() and value.isprintable() and " " not in value
 
 
-def _outcome(spec: ModelSpec, response: httpx.Response, latency_ms: int) -> ChatResponse | CallFailure:
-    body = _json(response)
+async def _limited_body(response: httpx.Response) -> bytes | None:
+    """The body as sent, or None if it is too large.
+
+    Never unpacked, because a small compressed one can become gigabytes. We ask for none, so one that comes
+    anyway is no JSON and ends as unreadable.
+    """
+    body = bytearray()
+    async for part in response.aiter_raw():
+        body += part
+        if len(body) > _MAX_BODY_BYTES:
+            return None
+    return bytes(body)
+
+
+# Any: JSON of a foreign service.
+def _json(body: bytes | None) -> Any:
+    try:
+        return None if body is None else json.loads(body)
+    except (ValueError, RecursionError):
+        return None
+
+
+def _outcome(
+    spec: ModelSpec, response: httpx.Response, body: Any, latency_ms: int
+) -> ChatResponse | CallFailure:
     if not response.is_success:
         return sort_failure(response.status_code, response.headers, body)
     answer = read_answer(body)
     if answer is None:
         return CallFailure(FailureKind.UNREADABLE, response.status_code)
     return ChatResponse(model=spec.name, latency_ms=latency_ms, **answer._asdict())
-
-
-def _json(response: httpx.Response) -> Any:  # Any: JSON of a foreign service
-    try:
-        return response.json()
-    except (ValueError, RecursionError):
-        return None

@@ -1,4 +1,5 @@
 import asyncio
+import gzip
 import json
 import logging
 import traceback
@@ -100,6 +101,29 @@ async def test_a_success_without_an_answer_is_unreadable(
     assert await send(sender) == CallFailure(kind, 200)
 
 
+@pytest.mark.parametrize("status", [200, 429])
+@respx.mock
+async def test_a_compressed_body_is_not_unpacked(sender: HttpSender, status: int) -> None:
+    packed = gzip.compress(json.dumps(BODY if status == 200 else GEMINI_DAY).encode())
+    route = respx.post(URL).respond(status, content=packed, headers={"Content-Encoding": "gzip"})
+
+    kind = FailureKind.UNREADABLE if status == 200 else FailureKind.UNKNOWN_LIMIT
+    assert await send(sender) == CallFailure(kind, status)
+    assert route.calls.last.request.headers["Accept-Encoding"] == "identity"
+
+
+async def test_a_body_without_end_is_cut_off(monkeypatch: pytest.MonkeyPatch) -> None:
+    line = b"x" * 99_999 + b"\n"
+    async with LocalServer(b"HTTP/1.1 200 OK\r\n\r\n" + line * 100) as server:
+        point_gemini_at(server, monkeypatch)
+        sender = HttpSender({Provider.GEMINI: SecretStr(FAKE_KEY)})
+
+        assert await send(sender) == CallFailure(FailureKind.UNREADABLE, 200)
+
+        await sender.close()
+    assert server.sent_bytes < 100 * len(line)
+
+
 @pytest.mark.parametrize("key", ["", "two words", "line\nbreak", "quote\u201d"])
 async def test_a_key_that_no_header_can_hold_is_no_key(key: str) -> None:
     sender = HttpSender({Provider.GEMINI: SecretStr(key)})
@@ -125,6 +149,7 @@ class LocalServer:
         self._answer, self._pause_s = answer, pause_s
         self.requests: list[bytes] = []
         self.port = 0
+        self.sent_bytes = 0
 
     async def __aenter__(self) -> "LocalServer":
         self._server = await asyncio.start_server(self._serve, "127.0.0.1", 0)
@@ -140,6 +165,7 @@ class LocalServer:
             for part in self._answer.splitlines(keepends=True):
                 writer.write(part)
                 await writer.drain()
+                self.sent_bytes += len(part)
                 await asyncio.sleep(self._pause_s)
         except ConnectionError:
             pass
