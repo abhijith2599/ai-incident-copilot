@@ -46,7 +46,8 @@ from copilot.engine.llm_gateway.contracts import Route, StructuredLlm
 from copilot.engine.mcp_server.contracts import Scope
 from copilot.engine.telemetry.models import UtcDatetime
 
-# Rendered evidence per model call, both rounds together. Measured need after round one: 7,118 characters.
+# Rendered evidence per model call, both rounds together. The first round of the practice incidents needs up
+# to 7,335 characters, so a second one can push out details; the text then says what is missing.
 MAX_EVIDENCE_CHARS: Final = 8_500
 MAX_PARALLEL_CALLS: Final = 3
 
