@@ -8,14 +8,14 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
-from mcp import Client
-from mcp.shared.exceptions import MCPError
+import httpx2
 
 from copilot.engine.agent.compression import compress
 from copilot.engine.agent.contracts import (
     AgentDeps,
     AlertFacts,
     Evidence,
+    EvidenceTools,
     RunReport,
     RunRequest,
     RunStatus,
@@ -24,12 +24,14 @@ from copilot.engine.agent.contracts import (
     ToolFailureCode,
     ToolRequest,
 )
+from copilot.engine.agent.tool_client import McpEvidenceTools, open_tools
 from copilot.engine.llm_gateway.contracts import CallKey, ChatRequest, ChatResponse, Route
 from copilot.engine.llm_gateway.structured import StructuredChat
 from copilot.engine.telemetry.models import TimeWindow
 from copilot.engine.telemetry.snapshot.provider import SnapshotProvider
+from copilot.run_token import RunTokenSource
 from tests.unit.engine.llm_gateway.requests import chat_response
-from tests.unit.mcp_app.harness import SNAPSHOTS, Served, serve
+from tests.unit.mcp_app.harness import SNAPSHOTS, URL, Served, serve
 
 RECORDED = SNAPSHOTS / "recorded"
 INCIDENT = "inc-20261227T010000Z-4e1894"
@@ -71,31 +73,6 @@ class MemoryRuns:
         self.status, self.report, self.stop = status, report, stop
 
 
-class InProcessTools:
-    """`EvidenceTools` on the served app, one call after the other."""
-
-    def __init__(self, client: Client) -> None:
-        self._client = client
-
-    async def call_many(self, requests: Sequence[ToolRequest]) -> list[Evidence | ToolFailure]:
-        return [await self._call(request) for request in requests]
-
-    async def _call(self, request: ToolRequest) -> Evidence | ToolFailure:
-        try:
-            result = await self._client.call_tool(request.tool.value, request.arguments)
-        except MCPError:
-            return ToolFailure(request=request, code=ToolFailureCode.REFUSED)
-        text, evidence_id = (block.text for block in result.content if block.type == "text")
-        return Evidence.model_validate(
-            {
-                "evidence_id": evidence_id.removeprefix("evidence_id: "),
-                "request": request,
-                "status": json.loads(text)["status"],
-                "text": text,
-            }
-        )
-
-
 class NoTools:
     """`EvidenceTools` where every call fails."""
 
@@ -116,16 +93,27 @@ async def recorded_run() -> RunRequest:
     )
 
 
+def tokens_for(run: RunRequest, served: Served) -> RunTokenSource:
+    """Tokens as the command line will mint them, signed with the key the served app trusts."""
+    return RunTokenSource(served.signer, run.run_id, run.scope)
+
+
 @asynccontextmanager
-async def tools_for(run: RunRequest, directory: Path) -> AsyncIterator[tuple[InProcessTools, Served]]:
-    """The tools of one run, with a token of its own."""
-    async with serve(directory, snapshot_dir=RECORDED) as served:
-        token = served.token(scope=run.scope, subject=f"agent:{run.run_id}")
-        async with served.client(token) as client:
-            yield InProcessTools(client), served
+async def tools_on(served: Served, run: RunRequest, **options: Any) -> AsyncIterator[McpEvidenceTools]:
+    """The real tool client of one run on the served app."""
+    transport = httpx2.ASGITransport(app=served.app)
+    async with open_tools(URL, tokens_for(run, served), transport=transport, **options) as tools:
+        yield tools
 
 
-def deps(chat: ScriptedChat, tools: InProcessTools | NoTools, store: MemoryRuns, **changes: Any) -> AgentDeps:
+@asynccontextmanager
+async def tools_for(run: RunRequest, directory: Path) -> AsyncIterator[tuple[McpEvidenceTools, Served]]:
+    """The tools of one run on a server of its own."""
+    async with serve(directory, snapshot_dir=RECORDED) as served, tools_on(served, run) as tools:
+        yield tools, served
+
+
+def deps(chat: ScriptedChat, tools: EvidenceTools, store: MemoryRuns, **changes: Any) -> AgentDeps:
     values: dict[str, Any] = {
         "llm": StructuredChat(chat),
         "tools": tools,

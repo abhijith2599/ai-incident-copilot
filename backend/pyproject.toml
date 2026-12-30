@@ -10,6 +10,7 @@ dependencies = [
     "duckdb>=2.0.1",
     "fastapi>=0.168.3",
     "httpx>=0.29.0",
+    "httpx2>=2.18",
     # Exact: a replay must take the same steps. Checkpoints come with approvals, in P4.
     "langgraph==1.3.6",
     "langsmith>=0.18.4",
