@@ -101,7 +101,8 @@ class ReplayClient(ChatClient, Protocol):
     """Answers from one run's recording and never from a model. Implemented by `ReplayChat` in `recorder`.
 
     `ReplayChat(calls, registry)` matches node, call number and request hash, but not the run id, and
-    raises `StaleRecordingError` when `registry` has other settings for a recorded model.
+    raises `StaleRecordingError` when `registry` has other settings for a recorded model or
+    another pinned one.
 
     Its counterpart `RecordingChat(inner, store, registry)` is a plain `ChatClient`: it saves every answer of
     `inner` before returning it, and lets errors pass unrecorded.
