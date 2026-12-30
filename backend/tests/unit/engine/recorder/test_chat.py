@@ -163,3 +163,61 @@ async def test_a_miss_is_harmless_in_a_terminal_and_shows_no_key() -> None:
 
     assert shown.isprintable() and shown.isascii()
     assert key not in shown
+
+
+KEY_A = "gsk_" + "a1" * 25
+KEY_B = "gsk_" + "a1" * 12 + "b2" * 13
+
+
+@pytest.mark.parametrize("lead", ["x = ", "y" * 200 + " ", "y" * 5_000 + " Bearer "])
+async def test_a_difference_inside_a_key_shows_nothing_of_it(lead: str) -> None:
+    shown = await difference(prompt(lead + KEY_A), prompt(lead + KEY_B))
+
+    assert "differs only in a hidden value" in shown
+    assert "a1a1" not in shown and "b2b2" not in shown
+
+
+@pytest.mark.parametrize("width", range(20, 130, 9))
+async def test_a_key_at_the_edge_of_the_excerpt_is_not_cut_open(width: int) -> None:
+    before = "old" + " " * width + KEY_A
+    after = "new" + " " * width + KEY_A
+
+    shown = await difference(prompt(before), prompt(after))
+
+    assert "gsk_" not in shown and "a1a1" not in shown
+
+
+async def test_a_call_is_answered_once() -> None:
+    replay = ReplayChat([recorded(RUN_ID)], registry())
+    await replay.complete(KEY, chat_request())
+
+    with pytest.raises(StaleRecordingError, match="diagnose call 1 was asked for twice"):
+        await replay.complete(KEY, chat_request())
+
+
+def schema(*names: str) -> dict[str, Any]:
+    return {"type": "object", "properties": {name: {"type": "string"} for name in names}}
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        (schema("cause", "claim"), schema("claim", "cause")),
+        ({"type": "object", "minimum": 1}, {"type": "object", "minimum": 1.0}),
+    ],
+)
+async def test_a_change_that_compares_equal_is_still_named(
+    before: dict[str, Any], after: dict[str, Any]
+) -> None:
+    shown = await difference(chat_request(json_schema=before), chat_request(json_schema=after))
+
+    assert "differs in: json_schema." in shown
+
+
+@pytest.mark.parametrize(
+    ("key", "request_"),
+    [(KEY, chat_request(temperature=1)), (SECOND, chat_request())],
+)
+async def test_a_real_difference_suggests_recording_again(key: CallKey, request_: ChatRequest) -> None:
+    with pytest.raises(StaleRecordingError, match="If the change is intended, record again"):
+        await ReplayChat([recorded(RUN_ID)], registry()).complete(key, request_)

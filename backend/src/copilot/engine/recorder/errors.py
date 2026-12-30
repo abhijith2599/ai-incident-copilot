@@ -26,6 +26,11 @@ def stale(what: str) -> StaleRecordingError:
     return StaleRecordingError(f"{RecorderMessages.STALE.text} {what}")
 
 
+def differs(what: str) -> StaleRecordingError:
+    """The error for a recording that is intact but of another version of the agent."""
+    return stale(f"{what} {RecorderMessages.IF_INTENDED}")
+
+
 def invalid_recording(error: ValidationError) -> StaleRecordingError:
     """The first problem of a recording, without any of its values."""
     first = error.errors(include_url=False, include_context=False, include_input=False)[0]

@@ -7,7 +7,7 @@ from copilot.engine.llm_gateway.contracts import CallKey, ChatRequest, ChatRespo
 from copilot.engine.llm_gateway.registry import Registry
 from copilot.engine.recorder.contracts import RecordedCall
 from copilot.engine.recorder.differences import first_difference
-from copilot.engine.recorder.errors import stale
+from copilot.engine.recorder.errors import differs, stale
 from copilot.engine.recorder.messages import RecorderMessages
 
 
@@ -31,11 +31,13 @@ class ReplayChat:
     async def complete(self, key: CallKey, request: ChatRequest) -> ChatResponse:
         """See `ChatClient.complete`."""
         call = self._calls.get(key.seq)
+        if key.seq in self._used:
+            raise stale(RecorderMessages.ASKED_TWICE.format(call=_name(key)))
         if call is None or call.key.node != key.node:
-            raise stale(RecorderMessages.NO_ANSWER.format(call=_name(key)))
+            raise differs(RecorderMessages.NO_ANSWER.format(call=_name(key)))
         if call.request_sha256 != request.sha256():
             difference = first_difference(call.request, request)
-            raise stale(RecorderMessages.OTHER_REQUEST.format(call=_name(key), difference=difference))
+            raise differs(RecorderMessages.OTHER_REQUEST.format(call=_name(key), difference=difference))
         self._used.add(key.seq)
         return call.response
 
@@ -43,7 +45,7 @@ class ReplayChat:
         """See `ReplayClient.check_all_used`."""
         unused = [_name(call.key) for seq, call in sorted(self._calls.items()) if seq not in self._used]
         if unused:
-            raise stale(RecorderMessages.UNUSED.format(calls=", ".join(unused)))
+            raise differs(RecorderMessages.UNUSED.format(calls=", ".join(unused)))
 
 
 def _check_settings(call: RecordedCall, registry: Registry) -> None:
@@ -53,7 +55,7 @@ def _check_settings(call: RecordedCall, registry: Registry) -> None:
         settings = None
     if settings != call.model_settings:
         model = plain_text(call.response.model)[:64]
-        raise stale(RecorderMessages.OTHER_SETTINGS.format(model=model))
+        raise differs(RecorderMessages.OTHER_SETTINGS.format(model=model))
 
 
 def _name(key: CallKey) -> str:

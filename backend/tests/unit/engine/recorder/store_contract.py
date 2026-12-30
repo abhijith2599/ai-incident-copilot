@@ -54,6 +54,16 @@ class RecordingStoreContract:
 
         assert loaded == recorded(run_id, text=HOSTILE)
 
+    async def test_the_order_of_a_schema_is_kept(self, harness: Harness) -> None:
+        run_id = await harness.new_run()
+        request = chat_request(json_schema={"type": "object", "properties": {"z": {}, "a": {}}})
+        key = CallKey(run_id=run_id, node="diagnose", seq=1)
+        await harness.recordings.save(RecordedCall.of(key, request, chat_response(), SETTINGS))
+
+        [loaded] = await harness.recordings.load(run_id)
+
+        assert list(loaded.request.json_schema["properties"]) == ["z", "a"]
+
     async def test_a_number_is_answered_once(self, harness: Harness) -> None:
         run_id = await harness.new_run()
         await harness.recordings.save(recorded(run_id))

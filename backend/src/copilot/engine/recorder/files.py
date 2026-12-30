@@ -4,24 +4,33 @@ import json
 from pathlib import Path
 from typing import Final
 
-from pydantic import ValidationError
+from pydantic import JsonValue, ValidationError
 
+from copilot.common.text import plain_text
+from copilot.core.constants import SECRET_VALUE_PATTERN
 from copilot.engine.recorder.contracts import Recording
 from copilot.engine.recorder.errors import invalid_recording, stale
 from copilot.engine.recorder.messages import RecorderMessages
 
 # A run has at most 4 calls of some 30,000 characters each, so this leaves a wide margin.
 MAX_RECORDING_BYTES: Final = 1024 * 1024
+_PLACE_CHARS: Final = 80
 
 
 def export_recording(recording: Recording) -> bytes:
     """The content of the file.
 
     Raises:
-        StaleRecordingError: The file would be too large, or would not load as this recording.
+        StaleRecordingError: The file would be too large, would not load as this recording, or would hold
+            something that looks like a secret.
     """
     # Not `model_dump_json`: it raises on half a surrogate pair, which a model can answer with.
-    text = json.dumps(recording.model_dump(mode="json"), indent=1, sort_keys=True, ensure_ascii=True)
+    content = recording.model_dump(mode="json")
+    # Refused, not replaced: a changed text would no longer match its hash.
+    place = _secret_place(content, "")
+    if place is not None:
+        raise stale(RecorderMessages.LOOKS_PRIVATE.format(place=plain_text(place)[:_PLACE_CHARS]))
+    text = json.dumps(_in_order(content), indent=1, ensure_ascii=True)
     data = f"{text}\n".encode("ascii")
     if _parse(data) != recording:
         raise stale(RecorderMessages.WOULD_CHANGE)
@@ -45,6 +54,32 @@ def read_recording(path: Path) -> Recording:
     except OSError:
         raise stale(RecorderMessages.UNREADABLE) from None
     return _parse(data)
+
+
+def _in_order(value: JsonValue) -> JsonValue:
+    """Sorted keys, except inside a JSON schema: a model fills the fields in the order it lists them."""
+    if isinstance(value, dict):
+        return {key: value[key] if key == "json_schema" else _in_order(value[key]) for key in sorted(value)}
+    if isinstance(value, list):
+        return [_in_order(item) for item in value]
+    return value
+
+
+def _secret_place(value: JsonValue, place: str) -> str | None:
+    """Where the first thing that looks like a secret is, as a path that does not contain it."""
+    if isinstance(value, str):
+        return place if SECRET_VALUE_PATTERN.search(value) else None
+    if isinstance(value, dict):
+        # A key that is one itself must not become part of a path.
+        if any(SECRET_VALUE_PATTERN.search(key) for key in value):
+            return place
+        parts = list(value.items())
+    elif isinstance(value, list):
+        parts = [(str(index), item) for index, item in enumerate(value)]
+    else:
+        return None
+    found = (_secret_place(item, f"{place}.{name}" if place else name) for name, item in parts)
+    return next((path for path in found if path is not None), None)
 
 
 def _parse(data: bytes) -> Recording:
