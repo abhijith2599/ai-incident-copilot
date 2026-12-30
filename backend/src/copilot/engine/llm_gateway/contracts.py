@@ -5,6 +5,7 @@ A call passes these layers, each a `ChatClient` except the first:
 failover), HTTP. The recorder sits below the parser, so a replay runs the real parser on the raw text.
 """
 
+import json
 from collections.abc import Callable, Sequence
 from datetime import datetime
 from typing import Annotated, Any, Final, Literal, Protocol
@@ -85,8 +86,13 @@ class ChatRequest(_Frozen):
     temperature: float = Field(ge=0, le=2)
 
     def sha256(self) -> str:
-        """The canonical hash of the whole request. Any change of any field, also a new one, changes it."""
-        return canonical_sha256(self.model_dump(mode="json"))
+        """The hash of the whole request. Any change of any field, also a new one, changes it.
+
+        So does another order of the schema's fields, because a model fills them in that order.
+        """
+        content = self.model_dump(mode="json")
+        content["json_schema"] = json.dumps(content["json_schema"])  # as text, which keeps the order
+        return canonical_sha256(content)
 
 
 class ChatResponse(_Frozen):

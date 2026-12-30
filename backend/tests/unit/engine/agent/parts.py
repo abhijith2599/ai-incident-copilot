@@ -1,4 +1,4 @@
-"""Simple parts for the graph: a scripted model, runs in memory and the tool server in this process."""
+"""Simple parts for the graph: a scripted model and the tool server in this process."""
 
 import json
 from collections.abc import AsyncIterator, Callable, Sequence
@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from mcp import Client
 from mcp.shared.exceptions import MCPError
@@ -16,10 +16,8 @@ from copilot.engine.agent.contracts import (
     AgentDeps,
     AlertFacts,
     Evidence,
-    RunReport,
     RunRequest,
-    RunStatus,
-    RunStop,
+    RunStore,
     ToolFailure,
     ToolFailureCode,
     ToolRequest,
@@ -48,27 +46,6 @@ class ScriptedChat:
         self.asked.append((key, request))
         answer = self._scripts.pop(0)(request)
         return chat_response(text=answer if isinstance(answer, str) else json.dumps(answer))
-
-
-class MemoryRuns:
-    """A `RunStore` for one run."""
-
-    def __init__(self) -> None:
-        self.status: RunStatus | None = None
-        self.report: RunReport | None = None
-        self.stop: RunStop | None = None
-        self.evidence: list[Evidence] = []
-
-    async def start(self, request: RunRequest, route: Route) -> None:
-        self.status = RunStatus.RUNNING
-
-    async def add_evidence(self, run_id: UUID, items: Sequence[Evidence]) -> None:
-        self.evidence += items
-
-    async def finish(
-        self, run_id: UUID, status: RunStatus, *, report: RunReport | None = None, stop: RunStop | None = None
-    ) -> None:
-        self.status, self.report, self.stop = status, report, stop
 
 
 class InProcessTools:
@@ -125,7 +102,7 @@ async def tools_for(run: RunRequest, directory: Path) -> AsyncIterator[tuple[InP
             yield InProcessTools(client), served
 
 
-def deps(chat: ScriptedChat, tools: InProcessTools | NoTools, store: MemoryRuns, **changes: Any) -> AgentDeps:
+def deps(chat: ScriptedChat, tools: InProcessTools | NoTools, store: RunStore, **changes: Any) -> AgentDeps:
     values: dict[str, Any] = {
         "llm": StructuredChat(chat),
         "tools": tools,
