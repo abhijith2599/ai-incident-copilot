@@ -16,9 +16,11 @@ async def run_graph(request: RunRequest, deps: AgentDeps) -> RunReport:
         "request": request,
         "results": [],
         "planned": (),
+        "skipped": (),
         "round": 0,
-        "compressed": None,
         "diagnosis": None,
+        "compressed": None,
+        "second_round_failed": False,
         "rejected": [],
         "report": None,
     }

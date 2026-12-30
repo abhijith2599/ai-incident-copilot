@@ -9,7 +9,7 @@ import pytest
 
 from copilot.engine.agent.contracts import Evidence, ToolFailure, ToolFailureCode
 from copilot.engine.agent.errors import ToolAccessError
-from tests.unit.engine.agent.fake_server import Body, Reply, Tokens, client_of, error, good
+from tests.unit.engine.agent.fake_server import GOOD_ID, Body, Reply, Tokens, client_of, error, good, result
 from tests.unit.engine.agent.parts import tool_request
 
 ASK = tool_request(service="web", start="2026-12-01T10:00:00Z", end="2026-12-01T10:02:00Z")
@@ -192,3 +192,14 @@ async def test_cancelling_the_run_cancels_every_call_and_leaves_no_task() -> Non
 
     assert len(cancelled) == 3  # the other two were never sent
     assert asyncio.all_tasks() == before
+
+
+async def test_an_answer_that_first_wants_something_from_us_is_refused() -> None:
+    async def reply(_: httpx2.Request, body: Body) -> httpx2.Response:
+        return result(body, '{"status": "ok"}', f"evidence_id: {GOOD_ID}", kind="input_required")
+
+    async with client_of(reply) as tools:
+        [answer] = await tools.call_many([ASK])
+
+    assert isinstance(answer, ToolFailure)
+    assert answer.code is ToolFailureCode.INVALID_ANSWER

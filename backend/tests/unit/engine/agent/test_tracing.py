@@ -11,7 +11,7 @@ from langsmith import run_trees, utils
 
 from copilot.engine.agent.run import run_agent
 from copilot.engine.agent.store import InMemoryRunStore
-from tests.unit.engine.agent.parts import NoTools, ScriptedChat, deps, diagnosis, run_request
+from tests.unit.engine.agent.parts import QuietTools, ScriptedChat, deps, diagnosis, run_request
 
 
 class Count(TypedDict):
@@ -62,7 +62,9 @@ async def _flush() -> None:
 
 
 async def test_a_run_connects_to_nobody_with_all_variables_set(tracing_everywhere: list[str]) -> None:
-    await run_agent(run_request(), deps(ScriptedChat(lambda _: diagnosis()), NoTools(), InMemoryRunStore()))
+    await run_agent(
+        run_request(), deps(ScriptedChat(lambda _: diagnosis()), QuietTools(), InMemoryRunStore())
+    )
     await _flush()
 
     assert tracing_everywhere == []

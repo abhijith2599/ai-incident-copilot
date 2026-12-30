@@ -7,3 +7,11 @@ class AgentMessages:
     """Codes and default texts."""
 
     TOOLS_UNREACHABLE = Message(code="agent.tools_unreachable", text="The tool server cannot be used.")
+    NO_OVERVIEW = Message(
+        code="agent.no_overview",
+        text="No tool had an answer about the time of the alert, so no model was asked.",
+    )
+    TIME_USED_UP = Message(code="agent.time_used_up", text="The run took too long and was stopped.")
+    NOT_STORED = Message(
+        code="agent.run_not_stored", text="The run is over, but its result could not be stored."
+    )

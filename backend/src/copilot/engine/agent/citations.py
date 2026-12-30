@@ -38,6 +38,7 @@ def _hypothesis_problems(hypothesis: Hypothesis, shown: Shown) -> list[str]:
         hypothesis.evidence_ids,
         shown,
         lambda item: component in item.services or connection in item.connections,
+        target or component,
     )
 
 
@@ -51,14 +52,17 @@ def _ruled_out_problems(ruled_out: RuledOut, shown: Shown) -> list[str]:
             or subject in item.commits
             or any(subject == connection.address for connection in item.connections)
         ),
+        subject,
     )
 
 
-def _uncited(cited: Iterable[str], shown: Shown, concerns: Callable[[ShownEvidence], bool]) -> list[str]:
+def _uncited(
+    cited: Iterable[str], shown: Shown, concerns: Callable[[ShownEvidence], bool], subject: str
+) -> list[str]:
     problems: list[str] = []
     for evidence_id in cited:
         if evidence_id not in shown:
             problems.append(f"{evidence_id!r} is not an evidence id you were shown")
         elif not concerns(shown[evidence_id]):
-            problems.append(f"{evidence_id!r} is about something else")
+            problems.append(f"{evidence_id!r} shows nothing about {subject!r}")
     return problems

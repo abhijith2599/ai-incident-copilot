@@ -50,11 +50,16 @@ def report(status: RunStatus = RunStatus.NOT_DIAGNOSED, **changes: Any) -> RunRe
         "status": status,
         "alert": run_request().alert,
         "impact": None,
+        "first_failure_at": None,
         "hypotheses": (),
         "not_enough_evidence": None,
+        "second_round_failed": False,
         "evidence": (),
         "ruled_out": (),
+        "deploys": (),
+        "deploys_not_listed": 0,
         "deploys_covered": None,
+        "not_looked_at": (),
         "unavailable": (),
         "dropped": (),
         "rejected_checks": (),
@@ -167,6 +172,7 @@ class RunStoreContract:
             now=2,
             began_at=None,
             is_ongoing=True,
+            now_at=RETRY,
             evidence_id="ev_0123456789abcdef",
         )
 
@@ -190,6 +196,7 @@ class RunStoreContract:
             now=2,
             began_at=None,
             is_ongoing=True,
+            now_at=RETRY,
             evidence_id="ev_0123456789abcdef",
         )
 

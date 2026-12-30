@@ -4,7 +4,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-from typing import Final
+from typing import Final, NamedTuple
 
 from copilot.engine.agent.compression.answers import Edge, GraphView, WindowView
 from copilot.engine.agent.compression.blocks import Answer
@@ -70,10 +70,24 @@ def compare_edges(pair: Pair[GraphView]) -> tuple[ComparedEdge, ...]:
     return (*compared, *(ComparedEdge(None, edge, lost) for edge in gone))
 
 
-def own_growth_is_small(service: str, edges: Iterable[ComparedEdge]) -> bool:
-    """Whether the time a service needs itself is known not to have grown.
+class OwnTime(NamedTuple):
+    """How long a service answered before, and how long it would now if its own calls had not changed."""
 
-    That is the growth seen by its callers minus the largest growth among its own calls.
+    before: float
+    now: float
+
+    @property
+    def has_grown(self) -> bool:
+        """Whether the service itself became clearly slower."""
+        return _has_grown(self.before, self.now)
+
+
+def own_time(
+    service: str, edges: Iterable[ComparedEdge], answered: tuple[float, float] | None = None
+) -> OwnTime | None:
+    """The growth seen by the callers of a service minus the largest growth among its own calls.
+
+    `answered` is its response time before and now, for a service that nobody calls. None: not known.
     """
     edges = tuple(edges)
     served = [
@@ -89,11 +103,15 @@ def own_growth_is_small(service: str, edges: Iterable[ComparedEdge]) -> bool:
     ]
     known_served = [(old, new) for old, new in served if old is not None and new is not None]
     known_waits = [(old, new) for old, new in waits if old is not None and new is not None]
-    if not known_served or len(known_served) < len(served) or len(known_waits) < len(waits):
-        return False
+    if len(known_served) < len(served) or len(known_waits) < len(waits):
+        return None
+    if answered is not None and not known_served:
+        known_served = [answered]
+    if not known_served:
+        return None
     old, new = max(known_served, key=lambda times: times[1] - times[0])
     explained = max((later - earlier for earlier, later in known_waits), default=0)
-    return not _has_grown(old, new - max(explained, 0))
+    return OwnTime(old, new - max(explained, 0))
 
 
 def is_incomplete(view: GraphView) -> bool:

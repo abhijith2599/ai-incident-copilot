@@ -26,9 +26,9 @@ class Tokens:
         return f"token-{self.minted}"
 
 
-def result(body: Body, *texts: str, is_error: bool = False) -> httpx2.Response:
+def result(body: Body, *texts: str, is_error: bool = False, kind: str = "complete") -> httpx2.Response:
     content = [{"type": "text", "text": text} for text in texts]
-    answer = {"resultType": "complete", "content": content, "isError": is_error}
+    answer = {"resultType": kind, "content": content, "isError": is_error}
     return httpx2.Response(200, json={"jsonrpc": "2.0", "id": body["id"], "result": answer})
 
 

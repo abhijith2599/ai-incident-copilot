@@ -11,7 +11,7 @@ from copilot.engine.agent.compression.compare import (
     EdgeState,
     Pair,
     compare_edges,
-    own_growth_is_small,
+    own_time,
 )
 from copilot.engine.agent.contracts import Compressed, Connection, Evidence
 from tests.unit.engine.agent.compression.samples import (
@@ -171,10 +171,11 @@ def test_own_time_is_unknown_when_one_of_the_calls_has_no_time() -> None:
     served = edge("web", "orders:80", "orders")
     untimed = {key: value for key, value in edge("orders", "db:1").items() if key != "caller_p95_ms"}
 
-    assert own_growth_is_small("orders", compared(graph(served, window=BEFORE), graph(served)))
-    assert not own_growth_is_small(
-        "orders", compared(graph(served, untimed, window=BEFORE), graph(served, untimed))
-    )
+    known = own_time("orders", compared(graph(served, window=BEFORE), graph(served)))
+    assert known is not None
+    assert not known.has_grown
+    unknown = compared(graph(served, untimed, window=BEFORE), graph(served, untimed))
+    assert own_time("orders", unknown) is None
 
 
 def test_a_window_that_ends_with_the_start_of_the_alert_counts_as_before() -> None:

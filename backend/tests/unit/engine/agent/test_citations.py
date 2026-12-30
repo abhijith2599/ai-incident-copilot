@@ -42,7 +42,7 @@ def test_evidence_about_the_component_or_its_connection_counts() -> None:
     ("answer", "problem"),
     [
         (hypothesis("web", UNSEEN), "not an evidence id you were shown"),
-        (hypothesis("web", DB), "about something else"),
+        (hypothesis("web", DB), "shows nothing about 'web'"),
         (hypothesis("mail", WEB), "'mail' is no service"),
         (hypothesis(COMMIT, DEPLOY), "is no service"),
         (hypothesis("db:5432", GRAPH), "'db:5432' is no service"),

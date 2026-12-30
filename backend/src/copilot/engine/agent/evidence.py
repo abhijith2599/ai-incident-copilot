@@ -110,6 +110,7 @@ class ShownEvidence(_Frozen):
     services: frozenset[str] = frozenset()
     connections: frozenset[Connection] = frozenset()
     commits: frozenset[str] = frozenset()
+    excerpts: tuple[str, ...] = ()  # its shown lines, the most needed first, for the report
 
 
 class DroppedEvidence(_Frozen):

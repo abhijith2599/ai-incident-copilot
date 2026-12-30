@@ -1,64 +1,63 @@
-from typing import Any
+"""The windows of the planned calls. The alert starts at 10:00."""
+
+from datetime import timedelta
 
 import pytest
 
-from copilot.engine.agent.call_plan import grant_checks, service_calls, triage_calls
-from copilot.engine.agent.contracts import WantedCheck
-from tests.unit.engine.agent.parts import run_request, wanted
+from copilot.engine.agent.call_plan import (
+    from_answer,
+    metric_calls,
+    service_calls,
+    slow_requests,
+    triage_calls,
+)
+from copilot.engine.agent.contracts import RunRequest, ToolRequest
+from copilot.engine.mcp_server.contracts import ToolName
+from tests.unit.engine.agent.parts import run_request
 
-RUN = run_request()  # the alert starts at 10:00, "now" is 10:02
+EARLY = run_request()  # "now" is 10:02
+RUN = run_request(as_of=EARLY.alert.starts_at + timedelta(minutes=30))
 
 
-def checks(*values: dict[str, Any]) -> list[WantedCheck]:
-    return [WantedCheck.model_validate(value) for value in values]
+def asked(*requests: ToolRequest) -> list[tuple[str, str, str]]:
+    """Tool and window, as clock times."""
+    return [(r.tool.value, r.arguments["start"][11:16], r.arguments["end"][11:16]) for r in requests]
+
+
+def everything(run: RunRequest) -> tuple[ToolRequest, ...]:
+    metrics = metric_calls(run, ToolName.CPU_CORES, ["web"])
+    return (*triage_calls(run), *service_calls(run, ["web", "db"]), slow_requests(run), *metrics)
+
+
+def test_the_planned_windows() -> None:
+    assert asked(*everything(RUN)) == [
+        ("error_rate", "09:50", "10:03"),
+        ("latency_p95", "09:50", "10:03"),
+        ("service_graph", "09:45", "09:55"),
+        ("service_graph", "10:00", "10:03"),
+        ("recent_deploys", "09:00", "10:03"),
+        *[
+            ("error_signatures", "09:45", "09:55"),
+            ("error_signatures", "09:55", "10:03"),
+            ("container_restarts", "09:45", "10:03"),
+        ]
+        * 2,
+        ("slow_traces", "10:00", "10:03"),
+        ("cpu_cores", "09:45", "10:03"),
+    ]
 
 
 def test_no_planned_call_looks_beyond_now() -> None:
-    ends = {request.arguments["end"] for request in (*triage_calls(RUN), *service_calls(RUN, ["web", "db"]))}
-
-    assert ends == {"2026-12-01T10:02:00Z"}
+    assert max(end for _, _, end in asked(*everything(EARLY))) == "10:02"
 
 
-def test_a_granted_check_gets_the_usual_window() -> None:
-    granted, rejected = grant_checks(checks(wanted("log_errors", service="web", contains="pool")), RUN, ())
+@pytest.mark.parametrize(("symptom", "only_failed"), [("error_rate", True), ("latency", False)])
+def test_failing_requests_are_read_for_an_error_alert(symptom: str, only_failed: bool) -> None:
+    run = run_request(alert=RUN.alert.model_copy(update={"symptom": symptom}))
 
-    assert rejected == []
-    assert granted[0].asked_by_model
-    assert granted[0].arguments == {
-        "service": "web",
-        "contains": "pool",
-        "level": "ERROR",
-        "start": "2026-12-01T09:45:00Z",
-        "end": "2026-12-01T10:02:00Z",
-    }
+    assert slow_requests(run).arguments["errors_only"] is only_failed
 
 
-@pytest.mark.parametrize(
-    "check",
-    [
-        wanted("run_shell", service="web"),
-        wanted("error_rate"),
-        wanted("error_rate", service="web; rm"),
-        wanted("error_rate", service="web", start="yesterday"),
-        wanted("error_rate", service="web", trace_id="0" * 32),
-        wanted("get_trace", trace_id="../secret"),
-    ],
-)
-def test_an_invalid_check_is_rejected_and_kept_for_the_report(check: dict[str, Any]) -> None:
-    granted, rejected = grant_checks(checks(check), RUN, ())
-
-    assert granted == ()
-    assert [item.reason for item in rejected] == ["not a valid call"]
-
-
-def test_repeats_and_checks_beyond_the_fourth_are_rejected() -> None:
-    first = wanted("error_rate", service="web")
-    others = [wanted("error_rate", service=name) for name in ("a", "b", "c", "d")]
-    asked = [grant_checks(checks(wanted("latency_p95", service="web")), RUN, ())[0][0]]
-
-    granted, rejected = grant_checks(
-        checks(first, first, wanted("latency_p95", service="web"), *others), RUN, asked
-    )
-
-    assert [request.arguments["service"] for request in granted] == ["web", "a", "b", "c"]
-    assert [item.reason for item in rejected] == ["already asked", "already asked", "too many checks"]
+def test_values_from_an_answer_must_be_valid_arguments() -> None:
+    assert from_answer(ToolName.GET_TRACE, {"trace_id": "../secret"}) is None
+    assert from_answer(ToolName.DIFF, {"service": "web", "commit": "abcdef012345"}) is not None

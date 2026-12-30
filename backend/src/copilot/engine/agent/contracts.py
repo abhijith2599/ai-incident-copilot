@@ -38,23 +38,27 @@ from copilot.engine.agent.report import (
     EvidenceLine,
     Impact,
     RejectedCheck,
+    ReportedDeploy,
     RunReport,
     RunStatus,
     RunStop,
 )
 from copilot.engine.llm_gateway.contracts import Route, StructuredLlm
-from copilot.engine.mcp_server.contracts import Scope
+from copilot.engine.mcp_server.contracts import Scope, ServiceName
 from copilot.engine.telemetry.models import UtcDatetime
 
 # Rendered evidence per model call, both rounds together. The first round of the practice incidents needs up
 # to 7,335 characters, so a second one can push out details; the text then says what is missing.
 MAX_EVIDENCE_CHARS: Final = 8_500
 MAX_PARALLEL_CALLS: Final = 3
+# Model calls may take 300 s of it, the calls of the tools rarely more than one minute.
+MAX_RUN_SECONDS: Final = 480.0
 
 __all__ = [
     "MAX_EVIDENCE_CHARS",
     "MAX_HYPOTHESES",
     "MAX_PARALLEL_CALLS",
+    "MAX_RUN_SECONDS",
     "MAX_WANTED_CHECKS",
     "REPORTED",
     "SYMPTOM_ERRORS",
@@ -74,6 +78,7 @@ __all__ = [
     "Hypothesis",
     "Impact",
     "RejectedCheck",
+    "ReportedDeploy",
     "RuledOut",
     "RunReport",
     "RunRequest",
@@ -200,4 +205,8 @@ class AgentDeps:
     compress: Compressor
     store: RunStore
     route: Route
+    # Every service that the policy lets the agent ask about. No tool lists them, and the service graph shows
+    # databases only by their address.
+    services: frozenset[ServiceName] = frozenset()
     max_evidence_chars: int = MAX_EVIDENCE_CHARS
+    max_seconds: float = MAX_RUN_SECONDS

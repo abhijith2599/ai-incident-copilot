@@ -8,7 +8,7 @@ from typing import Any, Final
 from pydantic import ValidationError
 
 from copilot.engine.agent.compression.answers import VIEWS, Unavailable
-from copilot.engine.agent.compression.blocks import Answer, Block, Facts
+from copilot.engine.agent.compression.blocks import Answer, Block, Facts, Unit
 from copilot.engine.agent.compression.budget import Page, Place, Selection, select
 from copilot.engine.agent.compression.renderers import render
 from copilot.engine.agent.compression.scene import Scene
@@ -36,7 +36,7 @@ def compress(items: Sequence[Evidence | ToolFailure], alert: AlertFacts, max_cha
             missing[f"no answer, {item.code.value}"].append(asked)
         elif item.status == "unavailable":
             missing[f"no data, {_reason(item)}"].append(asked)
-        elif answer := _read(item):
+        elif answer := read_answer(item):
             answers.append(answer)
         else:
             missing["answer not readable"].append(asked)
@@ -71,7 +71,8 @@ def _without_repeats(items: Iterable[Evidence | ToolFailure]) -> Iterable[Eviden
         yield item
 
 
-def _read(item: Evidence) -> Answer[Any] | None:
+def read_answer(item: Evidence) -> Answer[Any] | None:
+    """The answer as its tool sends it; None if it is something else."""
     try:
         return Answer(item, VIEWS[item.request.tool].model_validate_json(item.text))
     except ValidationError:
@@ -98,4 +99,16 @@ def _shown(blocks: Sequence[Block], selection: Selection) -> Iterable[ShownEvide
                 services=facts.services,
                 connections=facts.connections,
                 commits=facts.commits,
+                excerpts=tuple(_excerpts(block, kept, evidence_id)),
             )
+
+
+def _excerpts(block: Block, kept: Sequence[Unit], evidence_id: str) -> Iterable[str]:
+    """The kept lines about this answer, the most needed first; its title when that says it all."""
+    own = [unit for unit in kept if unit.text and (evidence_id in unit.facts or not unit.facts)]
+    for unit in sorted(own, key=lambda unit: unit.rank):
+        # The steps of a request are read one by one, the lines of a change only together.
+        yield from unit.text.split("\n") if unit.is_whole else [" ".join(unit.text.split("\n"))]
+    if not own:
+        # The title of the later answer ends with what the earlier one says.
+        yield block.title.partition(evidence_id)[2].strip(" :,;")

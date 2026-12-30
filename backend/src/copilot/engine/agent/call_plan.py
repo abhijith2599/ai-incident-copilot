@@ -1,81 +1,85 @@
-"""Which tools are called without asking a model, and which of the model's wishes are granted."""
+"""The calls that are made without asking a model. Minutes count from the start of the alert.
 
-from collections.abc import Iterable, Sequence
+What breaks a service starts a minute or two before its alert. A window of "before" therefore ends well
+before the alert, or it would already hold the problem and hide it.
+"""
+
+from collections.abc import Iterable, Mapping
 from datetime import timedelta
-from typing import Any, Final
+from typing import Any, Final, NamedTuple
 
-from copilot.engine.agent.contracts import (
-    MAX_WANTED_CHECKS,
-    RejectedCheck,
-    RunRequest,
-    ToolRequest,
-    WantedCheck,
-)
-from copilot.engine.mcp_server.contracts import CATALOGUE, ToolName, WindowArgs
+from pydantic import ValidationError
 
-AFTER_ALERT: Final = 3
-DEPLOY_LOOKBACK: Final = -60
+from copilot.engine.agent.contracts import SYMPTOM_ERRORS, RunRequest, ToolRequest
+from copilot.engine.mcp_server.contracts import ToolName
+
+
+class Minutes(NamedTuple):
+    """A window around the start of the alert."""
+
+    start: int
+    end: int
+
+
+BEFORE: Final = Minutes(-15, -5)
+SINCE_ALERT: Final = Minutes(0, 3)
+AROUND_ALERT: Final = Minutes(-5, 3)
+WITH_BASELINE: Final = Minutes(-10, 3)
+WHOLE: Final = Minutes(-15, 3)
+DEPLOYS: Final = Minutes(-60, 3)
+
+
+def window(run: RunRequest, minutes: Minutes) -> dict[str, str]:
+    """As tool arguments; never beyond "now"."""
+    began = run.alert.starts_at
+    end = min(began + timedelta(minutes=minutes.end), run.as_of)
+    return {"start": (began + timedelta(minutes=minutes.start)).isoformat(), "end": end.isoformat()}
 
 
 def triage_calls(run: RunRequest) -> tuple[ToolRequest, ...]:
-    """An overview around the alert."""
-    service = {"service": run.alert.service}
+    """An overview: the alerted metric, who calls whom, and what was deployed."""
+    service = run.alert.service
     return (
-        _planned(ToolName.ERROR_RATE, run, -10, **service),
-        _planned(ToolName.LATENCY_P95, run, -10, **service),
-        _planned(ToolName.SERVICE_GRAPH, run, 0),
-        _planned(ToolName.RECENT_DEPLOYS, run, DEPLOY_LOOKBACK),
+        _call(ToolName.ERROR_RATE, service=service, **window(run, WITH_BASELINE)),
+        _call(ToolName.LATENCY_P95, service=service, **window(run, WITH_BASELINE)),
+        _call(ToolName.SERVICE_GRAPH, **window(run, BEFORE)),
+        _call(ToolName.SERVICE_GRAPH, **window(run, SINCE_ALERT)),
+        _call(ToolName.RECENT_DEPLOYS, **window(run, DEPLOYS)),
     )
 
 
 def service_calls(run: RunRequest, services: Iterable[str]) -> tuple[ToolRequest, ...]:
     """The same questions about every service."""
+    questions = (
+        (ToolName.ERROR_SIGNATURES, BEFORE),
+        (ToolName.ERROR_SIGNATURES, AROUND_ALERT),
+        (ToolName.CONTAINER_RESTARTS, WHOLE),
+    )
     return tuple(
-        _planned(tool, run, start, service=service)
+        _call(tool, service=service, **window(run, minutes))
         for service in services
-        for tool, start in ((ToolName.ERROR_SIGNATURES, -5), (ToolName.CONTAINER_RESTARTS, -15))
+        for tool, minutes in questions
     )
 
 
-def grant_checks(
-    wanted: Sequence[WantedCheck], run: RunRequest, asked: Iterable[ToolRequest]
-) -> tuple[tuple[ToolRequest, ...], list[RejectedCheck]]:
-    """Turn the model's wishes into valid calls; what is invalid, repeated or too much is never sent."""
-    known = {request.fingerprint for request in asked}
-    granted: list[ToolRequest] = []
-    rejected: list[RejectedCheck] = []
-    for check in wanted:
-        request = _requested(check, run)
-        if request is None:
-            reason = "not a valid call"
-        elif request.fingerprint in known:
-            reason = "already asked"
-        elif len(granted) == MAX_WANTED_CHECKS:
-            reason = "too many checks"
-        else:
-            known.add(request.fingerprint)
-            granted.append(request)
-            continue
-        rejected.append(RejectedCheck(check=check, reason=reason))
-    return tuple(granted), rejected
+def slow_requests(run: RunRequest) -> ToolRequest:
+    """The slowest requests, or the slowest failing ones, through the alerted service."""
+    only_failed = {"errors_only": True} if run.alert.symptom == SYMPTOM_ERRORS else {}
+    return _call(ToolName.SLOW_TRACES, service=run.alert.service, **only_failed, **window(run, SINCE_ALERT))
 
 
-def _planned(tool: ToolName, run: RunRequest, start: int, **arguments: str) -> ToolRequest:
-    return ToolRequest(tool=tool, arguments=arguments | _window(run, start))
+def metric_calls(run: RunRequest, tool: ToolName, services: Iterable[str]) -> tuple[ToolRequest, ...]:
+    """One metric of some services, with its level before."""
+    return tuple(_call(tool, service=service, **window(run, WHOLE)) for service in services)
 
 
-def _window(run: RunRequest, start: int) -> dict[str, str]:
-    """From `start` minutes after the alert; never beyond "now"."""
-    began = run.alert.starts_at
-    end = min(began + timedelta(minutes=AFTER_ALERT), run.as_of)
-    return {"start": (began + timedelta(minutes=start)).isoformat(), "end": end.isoformat()}
-
-
-def _requested(check: WantedCheck, run: RunRequest) -> ToolRequest | None:
-    given = check.model_dump(exclude={"tool", "reason"}, exclude_none=True)
+def from_answer(tool: ToolName, arguments: Mapping[str, str]) -> ToolRequest | None:
+    """A call with values from an earlier answer; None if they are no valid arguments."""
     try:
-        tool = ToolName(check.tool)
-        usual: dict[str, Any] = _window(run, -15) if issubclass(CATALOGUE[tool], WindowArgs) else {}
-        return ToolRequest(tool=tool, arguments=usual | given, asked_by_model=True)
-    except ValueError:  # an unknown tool; pydantic's ValidationError is one too
+        return _call(tool, **arguments)
+    except ValidationError:
         return None
+
+
+def _call(tool: ToolName, **arguments: Any) -> ToolRequest:  # Any: they depend on the tool
+    return ToolRequest(tool=tool, arguments=arguments)
