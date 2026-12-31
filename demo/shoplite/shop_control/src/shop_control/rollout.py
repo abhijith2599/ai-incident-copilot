@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from shop_control.compose import DEPLOY_SETTINGS, ComposeRunner
 from shop_control.constants import Service
 from shop_control.deploy_log import DeployLog, DeployRecord
-from shop_control.errors import RefusedError
+from shop_control.errors import RefusedError, ShopError, UnknownStateError
 from shop_control.runtime_env import RuntimeEnv
 
 SHORT_SHA = 12
@@ -35,6 +35,7 @@ class Rollout:
 
         Raises:
             RefusedError: there is no image of this release.
+            UnknownStateError: the change had begun when something failed, the deploy tag included.
         """
         image = image_name(service, sha)
         if not self.compose.has_image(image):
@@ -49,5 +50,8 @@ class Rollout:
             deployed_at=container.started_at,
             image=image,
         )
-        self.log.tag_deploy(record)
+        try:
+            self.log.tag_deploy(record)
+        except ShopError as exc:
+            raise UnknownStateError(str(exc)) from exc
         return record

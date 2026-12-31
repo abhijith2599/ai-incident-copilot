@@ -21,7 +21,8 @@ with exclusive_lock(Path(sys.argv[1])):
 
 def test_lock_can_be_taken_again_after_release(tmp_path: Path) -> None:
     lock = tmp_path / "state" / "lock"
-    with exclusive_lock(lock), pytest.raises(BusyError), exclusive_lock(lock):
+    busy = pytest.raises(BusyError, match="another change to the shop")
+    with exclusive_lock(lock), busy, exclusive_lock(lock):
         pass
     with exclusive_lock(lock):
         pass

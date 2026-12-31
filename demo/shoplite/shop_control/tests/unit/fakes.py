@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from shop_control.constants import Service
+from shop_control.errors import ShopError
 
 DEFAULT_REDIS = "redis://shoplite-redis:6379/0"
 STARTED = "2026-12-25T17:00:54.079474188Z"
@@ -13,6 +14,9 @@ STARTED = "2026-12-25T17:00:54.079474188Z"
 class FakeDocker:
     def __init__(self) -> None:
         self.images: set[str] = set()
+        self.is_running = True
+        self.failing = ""
+        self.fails_after_up = False
         self.calls: list[list[str]] = []
         self.live = {str(service): self._render(service, {}) for service in Service}
         self.live["toxiproxy"] = {"environment": {"TOXIPROXY_AUTH_TOKEN": ""}, "image": "toxiproxy"}
@@ -22,6 +26,9 @@ class FakeDocker:
 
     def __call__(self, args: Sequence[str], timeout_s: float = 0) -> str:
         self.calls.append(list(args))
+        step = args[0] if args[0] != "compose" else ("config" if "config" in args else "up")
+        if step == self.failing and bool(self.ups()[: -1 if step == "up" else None]) == self.fails_after_up:
+            raise ShopError(f"docker {step} failed")
         if args[0] == "images":
             return "0123\n" if args[-1] in self.images else ""
         if args[0] == "ps":
@@ -57,5 +64,5 @@ class FakeDocker:
         environment = entry["environment"]
         assert isinstance(environment, dict)
         config = {"Env": [f"{k}={v}" for k, v in environment.items()], "Image": entry["image"]}
-        state = {"Running": True, "StartedAt": STARTED}
+        state = {"Running": self.is_running, "StartedAt": STARTED}
         return json.dumps([{"State": state, "Config": config, "Image": f"sha256:{name}"}])

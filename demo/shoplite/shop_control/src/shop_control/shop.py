@@ -1,6 +1,9 @@
 """What the action executor does with the shop: look at it, and change one thing.
 
 Call everything inside `Shop.lock()`: the settings file and the containers must not move meanwhile.
+
+A change raises RefusedError when nothing was done, and UnknownStateError when it failed after it had begun:
+then only `state` says what runs now.
 """
 
 from collections.abc import Callable, Iterator, Sequence
@@ -12,7 +15,7 @@ from pathlib import Path
 from shop_control.compose import ComposeRunner
 from shop_control.constants import RESTORABLE_SETTINGS, Service
 from shop_control.deploy_log import DeployLog, DeployRecord
-from shop_control.errors import RefusedError, SettingsMismatchError
+from shop_control.errors import RefusedError, UnknownStateError
 from shop_control.paths import deploy_repo_dir
 from shop_control.proxy import ProxyClient
 from shop_control.rollout import Rollout
@@ -84,21 +87,21 @@ class Shop:
 
     def rollback(self, service: Service, to_commit: str) -> DeployRecord:
         """Run an earlier release, from the image it has; record the deploy and keep it in the settings."""
-        if not self.log.exists() or not self.log.has_commit(to_commit):
-            raise RefusedError(f"that release of {service} is unknown")
-        with self._nothing_done_on_mismatch():
+        with self._refused_unless_begun():
+            if not self.log.exists() or not self.log.has_commit(to_commit):
+                raise RefusedError(f"that release of {service} is unknown")
             return Rollout(self.log, self.compose, self.control.runtime_env).deploy(service, to_commit)
 
     def restore_setting(self, service: Service, setting: str) -> datetime:
         """Start the service with the default of one setting; return when the new container started."""
         self._require_restorable(service, setting)
-        with self._nothing_done_on_mismatch():
+        with self._refused_unless_begun():
             self.control.runtime_env.unset(f"SHOPLITE_{service.upper()}_{setting}")
             return self.compose.recreate(service, changing={setting}).started_at
 
     def restart(self, service: Service) -> datetime:
         """Replace the container by one with the same settings; return when it started."""
-        with self._nothing_done_on_mismatch():
+        with self._refused_unless_begun():
             return self.compose.recreate(service, changing=(), force=True).started_at
 
     def connection_altered(self, address: str) -> bool:
@@ -114,12 +117,14 @@ class Shop:
             raise RefusedError(f"that setting of {service} cannot be restored")
 
     @contextmanager
-    def _nothing_done_on_mismatch(self) -> Iterator[None]:
-        """A recreate that compose never started must leave the settings file as it was."""
+    def _refused_unless_begun(self) -> Iterator[None]:
+        """Until `up` starts nothing is done, so a failure puts the settings file back."""
         env = self.control.runtime_env
         before = env.values()
         try:
             yield
-        except SettingsMismatchError as exc:
+        except UnknownStateError:
+            raise
+        except Exception as exc:
             env.replace(before)
             raise RefusedError(str(exc)) from exc

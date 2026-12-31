@@ -1,5 +1,6 @@
 """The compose `--env-file` that holds what currently differs from the defaults of the stack."""
 
+import os
 import re
 from pathlib import Path
 
@@ -9,6 +10,11 @@ from shop_control.errors import ShopError
 KEY = re.compile(r"SHOPLITE_(GATEWAY|ORDERS|PAYMENTS|INVENTORY)_(IMAGE|RELEASE_SHA|REDIS_URL)")
 # Compose expands `$` and strips quotes and ` #` comments, so none of them may appear.
 VALUE = re.compile(r"[\w.:/@+-]+")
+
+
+def shell_token() -> str:
+    """Return the token set in the shell, as the server reads it: without surrounding blanks."""
+    return os.environ.get(TOKEN_VARIABLE, "").strip()
 
 
 class RuntimeEnv:

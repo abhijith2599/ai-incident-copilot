@@ -34,15 +34,18 @@ def test_the_settings_file_of_an_older_checkout_is_moved_under_the_lock(control:
     assert (control.legacy / "open" / "inc-1").read_text("utf-8") == "record"
 
 
-@pytest.mark.parametrize(("old_age", "winner"), [(100, "new"), (0, "old")])
-def test_when_both_files_exist_the_later_writer_wins(control: ControlDir, old_age: int, winner: str) -> None:
+@pytest.mark.parametrize(("old_age", "winner", "count"), [(100, "new", 3), (0, "old", 2)])
+def test_when_both_files_exist_the_later_writer_wins_and_no_redis_url_comes_back(
+    control: ControlDir, old_age: int, winner: str, count: int
+) -> None:
     key = "SHOPLITE_ORDERS_RELEASE_SHA"
     _write(control.legacy / "demo.env", f"{key}=old\n{IMAGE}", old_age)
     _write(control.path / "demo.env", f"{key}=new\n{REDIS}", 50)
     with control.lock():
         values = control.runtime_env.values()
     assert values[key] == winner
-    assert len(values) == 3
+    assert len(values) == count
+    assert values["SHOPLITE_PAYMENTS_IMAGE"] == "shoplite-payments:abc"
     assert not (control.legacy / "demo.env").exists()
 
 

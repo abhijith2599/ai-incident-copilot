@@ -14,7 +14,7 @@ else:
 
 
 def interrupt_on_terminate() -> None:
-    """Treat a polite termination (and Ctrl+Break) like Ctrl+C, so an injection is rolled back."""
+    """Treat a polite termination (and Ctrl+Break) like Ctrl+C, so the caller can clean up."""
     for number in HANDLED:
         signal.signal(number, signal.default_int_handler)
 

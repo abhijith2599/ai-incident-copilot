@@ -13,5 +13,9 @@ class BusyError(RefusedError):
     """Another run is in progress."""
 
 
+class UnknownStateError(ShopError):
+    """It failed once the change had begun: the container may or may not be replaced, so read it again."""
+
+
 class SettingsMismatchError(ShopError):
     """The container has settings this checkout would not give it, so it was not replaced."""

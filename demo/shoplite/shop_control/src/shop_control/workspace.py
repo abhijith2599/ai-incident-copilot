@@ -1,6 +1,5 @@
 """The folder through which everything that changes the shop takes turns: the lock and the settings file."""
 
-import os
 import secrets
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -11,12 +10,13 @@ from shop_control.constants import (
     CONTROL_DIR,
     LEGACY_CONTROL_DIR,
     LOCK_NAME,
+    REDIS_URL,
     RUNTIME_ENV_NAME,
     TOKEN_VARIABLE,
 )
 from shop_control.locking import exclusive_lock
 from shop_control.paths import main_checkout
-from shop_control.runtime_env import RuntimeEnv
+from shop_control.runtime_env import RuntimeEnv, shell_token
 
 TOKEN_BYTES = 32
 
@@ -60,7 +60,7 @@ class ControlDir:
     def proxy_token(self) -> str | None:
         """Return the token of the Toxiproxy API: the environment's, else the one of the settings file."""
         stored = self.runtime_env.values().get(TOKEN_VARIABLE)
-        return os.environ.get(TOKEN_VARIABLE, "").strip() or stored
+        return shell_token() or stored
 
     def ensure_proxy_token(self) -> None:
         """Create a token for this machine, unless there is one already."""
@@ -75,7 +75,9 @@ class ControlDir:
         if not new.path.exists():
             old.path.replace(new.path)
             return
-        # Both exist when an older checkout wrote again. The later writer is right where they disagree.
+        # Both exist when an older checkout wrote again, and the later writer is right where they disagree.
+        # A Redis URL it lacks stays unset: the default works, a revived override could bring a fault back.
         first, last = sorted((old, new), key=lambda env: env.path.stat().st_mtime_ns)
-        new.replace({**first.values(), **last.values()})
+        kept = {k: v for k, v in first.values().items() if not k.endswith(f"_{REDIS_URL}")}
+        new.replace({**kept, **last.values()})
         old.path.unlink()

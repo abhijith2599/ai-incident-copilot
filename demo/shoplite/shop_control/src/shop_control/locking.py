@@ -33,5 +33,5 @@ def exclusive_lock(path: Path) -> Iterator[None]:
         try:
             _try_lock(file)
         except OSError as exc:
-            raise BusyError("another inject or clear is running") from exc
+            raise BusyError("another change to the shop is running") from exc
         yield

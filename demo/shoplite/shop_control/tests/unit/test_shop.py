@@ -5,7 +5,6 @@ import pytest
 import yaml
 
 from shop_control import compose
-from shop_control.compose import ComposeRunner
 from shop_control.constants import (
     MANAGED_ADDRESSES,
     REDIS_URL,
@@ -13,42 +12,13 @@ from shop_control.constants import (
     TOKEN_VARIABLE,
     Service,
 )
-from shop_control.deploy_log import DeployLog, DeployRecord
-from shop_control.errors import RefusedError
-from shop_control.proxy import ProxyClient
+from shop_control.deploy_log import DeployRecord
+from shop_control.errors import RefusedError, ShopError
 from shop_control.shop import Shop
-from shop_control.workspace import ControlDir
-from tests.unit.fakes import DEFAULT_REDIS, FakeDocker
+from tests.unit.fakes import DEFAULT_REDIS, STARTED, FakeDocker
 
 AT = datetime(2026, 12, 25, 16, 0, tzinfo=UTC)
 ROOT = Path(__file__).resolve().parents[5]
-
-
-@pytest.fixture
-def docker(monkeypatch: pytest.MonkeyPatch) -> FakeDocker:
-    monkeypatch.delenv(TOKEN_VARIABLE, raising=False)
-    fake = FakeDocker()
-    monkeypatch.setattr(compose, "run_docker", fake)
-    return fake
-
-
-def _commit(log: DeployLog, message: str) -> str:
-    log.git("commit", "-q", "--allow-empty", "-m", message, at=AT)
-    return log.git("rev-parse", "HEAD").strip()
-
-
-@pytest.fixture
-def commits(tmp_path: Path) -> tuple[str, str]:
-    log = DeployLog(tmp_path / "repo")
-    log.init()
-    return _commit(log, "one"), _commit(log, "two")
-
-
-@pytest.fixture
-def shop(tmp_path: Path, commits: tuple[str, str]) -> Shop:
-    control = ControlDir(tmp_path / "control", tmp_path / "runtime")
-    runner = ComposeRunner(tmp_path, control.runtime_env)
-    return Shop(control, runner, DeployLog(tmp_path / "repo"), ProxyClient())
 
 
 def _image(sha: str) -> str:
@@ -150,6 +120,42 @@ def test_toxiproxy_is_replaced_only_when_its_token_changed(shop: Shop, docker: F
     token = shop.control.proxy_token()
     assert token
     assert token not in " ".join(up)
+
+
+def test_state_reports_the_container_not_the_settings_file(shop: Shop, docker: FakeDocker) -> None:
+    shop.control.runtime_env.set("SHOPLITE_PAYMENTS_RELEASE_SHA", "a" * 40)
+    docker.is_running = False
+    state = shop.state(Service.PAYMENTS)
+    assert state is not None
+    assert state.commit == "baseline"
+    assert not state.is_running
+    assert state.started_at == datetime.fromisoformat(STARTED)
+
+
+def test_a_recreate_waits_until_the_container_is_healthy(shop: Shop, docker: FakeDocker) -> None:
+    shop.restart(Service.PAYMENTS)
+    (up,) = docker.ups()
+    assert up[up.index("--wait") : up.index("--wait") + 3] == ["--wait", "--wait-timeout", "90"]
+
+
+def test_toxiproxy_is_not_replaced_from_a_linked_worktree(
+    shop: Shop, docker: FakeDocker, tmp_path: Path
+) -> None:
+    (tmp_path / ".git").write_text("gitdir: elsewhere\n", encoding="utf-8")
+    shop.compose.apply_proxy_token()
+    shop.control.ensure_proxy_token()
+    with pytest.raises(ShopError, match="main checkout"):
+        shop.compose.apply_proxy_token()
+    assert not docker.ups()
+
+
+@pytest.mark.parametrize(("shell", "sent"), [(" abc \n", "abc"), ("  ", None), ("", None)])
+def test_compose_gets_the_token_our_clients_send(
+    shop: Shop, docker: FakeDocker, monkeypatch: pytest.MonkeyPatch, shell: str, sent: str | None
+) -> None:
+    monkeypatch.setenv(TOKEN_VARIABLE, shell)
+    assert compose._child_env().get(TOKEN_VARIABLE) == sent
+    assert shop.control.proxy_token() == sent
 
 
 def _compose_file() -> dict[str, dict[str, dict[str, object]]]:

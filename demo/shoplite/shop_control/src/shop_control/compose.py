@@ -17,10 +17,10 @@ from shop_control.constants import (
     TOKEN_VARIABLE,
     Service,
 )
-from shop_control.errors import SettingsMismatchError, ShopError
+from shop_control.errors import SettingsMismatchError, ShopError, UnknownStateError
 from shop_control.interrupts import hold_interrupts
 from shop_control.processes import run
-from shop_control.runtime_env import KEY, RuntimeEnv
+from shop_control.runtime_env import KEY, RuntimeEnv, shell_token
 
 COMMAND_TIMEOUT_S = 120
 # Below COMMAND_TIMEOUT_S, so compose normally gives up by itself.
@@ -46,7 +46,11 @@ class Container:
 
 def _child_env() -> dict[str, str]:
     """Shell variables beat env files in compose, so drop those that would override the settings file."""
-    return {k: v for k, v in os.environ.items() if not KEY.fullmatch(k) and not k.startswith("COMPOSE_")}
+    env = {k: v for k, v in os.environ.items() if not KEY.fullmatch(k) and not k.startswith("COMPOSE_")}
+    # Compose must get the value our clients send; a blank one would hide the settings file's.
+    env.pop(TOKEN_VARIABLE, None)
+    token = shell_token()
+    return {**env, TOKEN_VARIABLE: token} if token else env
 
 
 def run_docker(args: Sequence[str], timeout_s: float = COMMAND_TIMEOUT_S) -> str:
@@ -100,6 +104,9 @@ class ComposeRunner:
         """Replace the Toxiproxy container when it was started with another API token than it gets now.
 
         This drops its connections and toxics, so it is for a stack without a fault.
+
+        Raises:
+            ShopError: it would have to be replaced from a linked worktree, whose files it would then mount.
         """
         ids = container_ids(PROXY_SERVICE, "-a")
         if not ids:
@@ -107,6 +114,12 @@ class ComposeRunner:
         entries = json.loads(run_docker(["inspect", ids[0]]))[0]["Config"]["Env"]
         running = dict(entry.split("=", 1) for entry in entries if "=" in entry).get(TOKEN_VARIABLE, "")
         if running != _environment(self._rendered(PROXY_SERVICE)).get(TOKEN_VARIABLE, ""):
+            # A linked worktree has a `.git` file instead of a folder.
+            if (self._root / ".git").is_file():
+                raise ShopError(
+                    "Toxiproxy has another API token. Replacing it from a linked worktree would tie it to "
+                    "files that go away with the worktree; run `setup` from the main checkout"
+                )
             with hold_interrupts():
                 self._compose("up", "-d", "--no-deps", "--pull", "never", "--wait", PROXY_SERVICE)
 
@@ -140,17 +153,21 @@ class ComposeRunner:
         Raises:
             SettingsMismatchError: the stack was started with other settings, which this would
                 silently replace.
-            ShopError: compose failed.
+            UnknownStateError: it failed from `up` on.
+            ShopError: it failed before, and the container is as it was.
         """
         with hold_interrupts():
             self._require_same_settings(service, changing)
             options = ["--wait", "--wait-timeout", str(WAIT_TIMEOUT_S)]
             if force:
                 options.append("--force-recreate")
-            self._compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", *options, service)
-            container = self.container(service)
+            try:
+                self._compose("up", "-d", "--no-deps", "--no-build", "--pull", "never", *options, service)
+                container = self.container(service)
+            except Exception as exc:
+                raise UnknownStateError(str(exc)) from exc
         if container is None:
-            raise ShopError(f"{service} has no single container after it was recreated")
+            raise UnknownStateError(f"{service} has no single container after it was recreated")
         return container
 
     def has_image(self, image: str) -> bool:
