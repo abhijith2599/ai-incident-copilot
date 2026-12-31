@@ -4,10 +4,10 @@ import pytest
 
 from fault_injector.changes import MESSAGES
 from fault_injector.cli import main
-from fault_injector.constants import Service
 from fault_injector.errors import InjectorError
 from fault_injector.faults.bad_deploy import PATCHES, VARIATIONS, BadDeploy
-from fault_injector.incident import format_utc
+from shop_control.constants import Service
+from shop_control.times import format_utc
 from tests.unit.conftest import World
 
 

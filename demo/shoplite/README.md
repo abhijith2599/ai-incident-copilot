@@ -3,6 +3,7 @@
 Four small FastAPI services (`gateway`, `orders`, `payments`, `inventory`) that the Incident Copilot monitors and
 that demo faults are injected into. One package (`shoplite`), one image per service (selected by
 `SHOPLITE_SERVICE`). Faults are injected by [`fault_injector/`](fault_injector/README.md).
+What it shares with the action executor is in [`shop_control/`](shop_control/README.md).
 
 ```powershell
 uv sync

@@ -137,3 +137,8 @@ def test_checks_compose_dockerfiles_with_any_name(tmp_path: Path) -> None:
 @pytest.mark.parametrize("line", ["!e*", "!*/external", "!**/*.yaml", "!eval?", "![e]vals"])
 def test_wildcard_reinclude_counts_as_reincluding(tmp_path: Path, line: str) -> None:
     assert find_image_leaks(make_repo(tmp_path, "FROM x\n", f"{IGNORE_ALL}{line}\n"))
+
+
+def test_flags_a_copy_of_the_control_folder(tmp_path: Path) -> None:
+    repo = make_repo(tmp_path, "FROM x\nCOPY data/shoplite-control/demo.env ./\n")
+    assert any("takes data/shoplite-control" in finding for finding in find_image_leaks(repo))

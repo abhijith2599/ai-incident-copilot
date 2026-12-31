@@ -84,7 +84,12 @@ Baseline figures: [docs/benchmarks/shoplite-baseline.md](benchmarks/shoplite-bas
 
 To inject faults, run the injector's `setup` once; see
 [demo/shoplite/fault_injector/README.md](../demo/shoplite/fault_injector/README.md). From then on, add
-`--env-file data/shoplite-runtime/demo.env` to the compose commands above.
+`--env-file data/shoplite-control/demo.env` to the compose commands above. Without it, `up` puts back the default
+releases and opens the Toxiproxy API.
+
+`setup` also makes a token for the Toxiproxy API, keeps it in that file and replaces the Toxiproxy container so that
+it asks for it; the injector and the executor read it from there. To use your own, set `TOXIPROXY_AUTH_TOKEN` in the
+shell of every command, not in `.env`. To call the API by hand then, send `Authorization: Bearer <token>`.
 
 ## 8. Start the telemetry backends (optional)
 ```powershell

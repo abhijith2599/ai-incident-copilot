@@ -66,6 +66,7 @@ def scan(tmp_path: Path, volume: str, service: str = "api", extra: str = "") -> 
         "'../backend/data:/data'",
         "'../backend/data/rcaeval/case:/case'",
         "'../data/shoplite-runtime/demo.env:/demo.env'",
+        "'../data/shoplite-control:/control'",
         "'../data:/data'",
         "'${HOST_DIR:-..}:/repo'",
         "'/:/host'",
@@ -103,14 +104,16 @@ def test_allows_legitimate_mounts(tmp_path: Path, volume: str) -> None:
     assert scan(tmp_path, volume) == []
 
 
+@pytest.mark.parametrize("folder", ["shoplite-runtime", "shoplite-control"])
 @pytest.mark.parametrize("service", ["gateway", "orders", "payments", "inventory", "toxiproxy"])
-def test_fault_state_is_open_to_the_faulted_services(tmp_path: Path, service: str) -> None:
-    assert scan(tmp_path, "'../data/shoplite-runtime:/runtime'", service=service) == []
+def test_fault_state_is_open_to_the_faulted_services(tmp_path: Path, service: str, folder: str) -> None:
+    assert scan(tmp_path, f"'../data/{folder}:/runtime'", service=service) == []
 
 
+@pytest.mark.parametrize("folder", ["shoplite-runtime", "shoplite-control"])
 @pytest.mark.parametrize("service", ["api", "worker", "prometheus", "locust", "new-service"])
-def test_fault_state_is_closed_to_every_other_service(tmp_path: Path, service: str) -> None:
-    assert len(scan(tmp_path, "'../data/shoplite-runtime:/runtime'", service=service)) == 1
+def test_fault_state_is_closed_to_every_other_service(tmp_path: Path, service: str, folder: str) -> None:
+    assert len(scan(tmp_path, f"'../data/{folder}:/runtime'", service=service)) == 1
 
 
 @pytest.mark.parametrize(

@@ -8,6 +8,7 @@ dependencies = [
     "httpx>=0.29.0",
     "psutil>=7.2.2",
     "pydantic>=2.14.4",
+    "shop-control",
 ]
 
 [dependency-groups]
@@ -18,6 +19,9 @@ dev = [
     "ruff>=0.17.6",
     "types-psutil>=7.2.2.20261223",
 ]
+
+[tool.uv.sources]
+shop-control = { path = "../shop_control", editable = true }
 
 [build-system]
 requires = ["hatchling"]
@@ -31,7 +35,7 @@ extend = "../pyproject.toml"
 src = ["src", "."]
 
 [tool.ruff.lint.isort]
-known-first-party = ["fault_injector", "tests"]
+known-first-party = ["fault_injector", "shop_control", "tests"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "PLR2004", "D"]

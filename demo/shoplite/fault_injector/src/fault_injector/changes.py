@@ -8,8 +8,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from fault_injector.constants import Service
 from fault_injector.errors import InjectorError
+from shop_control.constants import Service
 
 # Each has to be true of a reworded docstring, a constant and a small refactoring.
 MESSAGES: Final = (

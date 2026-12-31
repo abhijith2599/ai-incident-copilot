@@ -6,15 +6,18 @@ The caller holds the workspace lock while it changes something.
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from fault_injector.constants import LOCK_NAME, OPEN_INCIDENTS_NAME, RECOVERED_AT_NAME, FaultId
+from fault_injector.constants import OPEN_INCIDENTS_NAME, RECOVERED_AT_NAME, FaultId
 from fault_injector.errors import InjectorError, OpenIncidentError
 from fault_injector.faults.base import Fault, FaultContext, InjectionResult
 from fault_injector.faults.registry import FAULTS
 from fault_injector.ground_truth import GroundTruth, close, write_ground_truth
-from fault_injector.incident import format_utc, new_incident_id
-from fault_injector.interrupts import hold_interrupts
+from fault_injector.incident import new_incident_id
 from fault_injector.open_incidents import OpenIncidents
 from fault_injector.paths import record_path
+from shop_control.constants import CONTROL_DIR
+from shop_control.interrupts import hold_interrupts
+from shop_control.times import format_utc
+from shop_control.workspace import ControlDir
 
 PRECHECK_TIMEOUT_S = 15
 RECOVERY_TIMEOUT_S = 90
@@ -28,9 +31,9 @@ class Workspace:
     state_dir: Path
 
     @property
-    def lock(self) -> Path:
-        """The file that allows one run at a time."""
-        return self.state_dir / LOCK_NAME
+    def control(self) -> ControlDir:
+        """The lock and the settings file. Beside the state folder, which holds the answers."""
+        return ControlDir(self.state_dir.with_name(Path(CONTROL_DIR).name), self.state_dir)
 
     @property
     def open_incidents(self) -> OpenIncidents:

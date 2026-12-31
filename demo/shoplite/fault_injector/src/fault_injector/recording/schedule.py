@@ -12,10 +12,11 @@ from dataclasses import dataclass
 from itertools import accumulate
 from typing import Final
 
-from fault_injector.constants import DecoyKind, FaultId, Service
+from fault_injector.constants import DecoyKind, FaultId
 from fault_injector.faults.bad_deploy import DeployVariation
 from fault_injector.faults.base import Fault, Variation
 from fault_injector.faults.registry import get_fault
+from shop_control.constants import Service
 
 EVENTS_PER_KIND: Final = 2
 # The alert follows the fault by 86 to 127 s. Events this close are hard to tell apart by

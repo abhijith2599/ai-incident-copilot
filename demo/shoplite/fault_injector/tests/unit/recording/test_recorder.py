@@ -3,12 +3,13 @@ from datetime import timedelta
 
 import pytest
 
-from fault_injector.constants import DecoyKind, Service
+from fault_injector.constants import DecoyKind
 from fault_injector.errors import InjectorError, RefusedError
 from fault_injector.ground_truth import read_ground_truth
 from fault_injector.recording.journal import Journal
 from fault_injector.recording.recorder import foreign_markers
 from fault_injector.recording.schedule import Case, plan_case
+from shop_control.constants import Service
 from tests.unit.fakes import NOW
 from tests.unit.recording.conftest import Studio
 

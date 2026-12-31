@@ -6,10 +6,12 @@ from typing import Annotated, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, PlainSerializer, ValidationError
 
-from fault_injector.constants import DecoyKind, FaultId, Service
+from fault_injector.constants import DecoyKind, FaultId
 from fault_injector.errors import InjectorError
-from fault_injector.incident import INCIDENT_ID_PATTERN, format_utc
+from fault_injector.incident import INCIDENT_ID_PATTERN
 from fault_injector.paths import record_path
+from shop_control.constants import Service
+from shop_control.times import format_utc
 
 UtcTime = Annotated[AwareDatetime, PlainSerializer(format_utc, return_type=str)]
 

@@ -3,10 +3,11 @@ from typing import cast
 import pytest
 import respx
 
-from fault_injector.constants import SERVICE_URLS, Service
+from fault_injector.constants import SERVICE_URLS
 from fault_injector.errors import InjectorError
 from fault_injector.shopper import Shopper
 from fault_injector.stack import POLL_INTERVAL_S, Stack
+from shop_control.constants import Service
 
 READY = {"status": "ok", "failing": []}
 

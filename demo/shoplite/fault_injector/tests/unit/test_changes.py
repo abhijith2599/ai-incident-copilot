@@ -7,10 +7,10 @@ from pathlib import Path
 import pytest
 
 from fault_injector.changes import CHANGES, MESSAGES, OrdinaryChange
-from fault_injector.constants import Service
 from fault_injector.deploy_repo import RELEASE_PREFIX, DeployRepo
 from fault_injector.errors import InjectorError
 from fault_injector.faults.bad_deploy import PATCHES, VARIATIONS
+from shop_control.constants import Service
 from tests.unit.conftest import SHOPLITE, World
 from tests.unit.fakes import NOW
 

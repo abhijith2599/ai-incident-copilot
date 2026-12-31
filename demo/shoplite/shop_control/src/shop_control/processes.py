@@ -7,7 +7,7 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from fault_injector.errors import InjectorError
+from shop_control.errors import ShopError
 
 STDERR_TAIL = 500
 KILL_TIMEOUT_S = 15
@@ -58,7 +58,7 @@ def run(args: Sequence[str], env: Mapping[str, str], timeout_s: float, cwd: Path
         )
         output, errors = _communicate(process, timeout_s)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise InjectorError(f"{name} did not finish: {type(exc).__name__}") from exc
+        raise ShopError(f"{name} did not finish: {type(exc).__name__}") from exc
     if process.returncode != 0:
-        raise InjectorError(f"{name} failed: {(errors.strip() or output.strip())[-STDERR_TAIL:]}")
+        raise ShopError(f"{name} failed: {(errors.strip() or output.strip())[-STDERR_TAIL:]}")
     return output

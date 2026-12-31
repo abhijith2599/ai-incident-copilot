@@ -1,9 +1,9 @@
 from collections.abc import Callable
 from dataclasses import replace
 
-from fault_injector.constants import Service
 from fault_injector.recording.rehearsal import build_ahead
 from fault_injector.recording.schedule import Case
+from shop_control.constants import Service
 from tests.unit.recording.conftest import Studio
 
 

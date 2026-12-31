@@ -4,8 +4,9 @@ from pathlib import Path
 
 import pytest
 
-from fault_injector.constants import Service
-from fault_injector.deploy_repo import SOURCE_FILES, DeployRecord, DeployRepo
+from fault_injector.deploy_repo import SOURCE_FILES, DeployRepo
+from shop_control.constants import Service
+from shop_control.deploy_log import DeployRecord
 from tests.unit.conftest import SHOPLITE
 
 AT = datetime(2026, 12, 25, 18, 0, 30, 123456, tzinfo=UTC)

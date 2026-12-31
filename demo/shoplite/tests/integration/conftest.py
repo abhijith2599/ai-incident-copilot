@@ -1,6 +1,7 @@
 """Fixtures for tests against the running compose `demo` profile. No telemetry collector is needed."""
 
 import json
+import os
 import subprocess
 import uuid
 from collections.abc import Callable, Iterator
@@ -11,6 +12,7 @@ import httpx
 import pytest
 
 COMPOSE_FILE = Path(__file__).resolve().parents[4] / "infra" / "compose.yaml"
+SETTINGS_FILE = COMPOSE_FILE.parents[1] / "data" / "shoplite-control" / "demo.env"
 # 127.0.0.1, not localhost: on Windows localhost tries IPv6 first and stalls for seconds.
 GATEWAY_URL = "http://127.0.0.1:8101"
 TOXIPROXY_URL = "http://127.0.0.1:8474"
@@ -35,9 +37,18 @@ def gateway() -> Iterator[httpx.Client]:
         yield client
 
 
+def _toxiproxy_headers() -> dict[str, str]:
+    """Send the API token the running server was given, if any."""
+    token = os.environ.get("TOXIPROXY_AUTH_TOKEN", "")
+    if not token and SETTINGS_FILE.is_file():
+        lines = SETTINGS_FILE.read_text(encoding="utf-8").splitlines()
+        token = dict(line.split("=", 1) for line in lines if "=" in line).get("TOXIPROXY_AUTH_TOKEN", "")
+    return {"Authorization": f"Bearer {token}"} if token else {}
+
+
 @pytest.fixture
 def toxiproxy() -> Iterator[httpx.Client]:
-    with httpx.Client(base_url=TOXIPROXY_URL, timeout=10) as client:
+    with httpx.Client(base_url=TOXIPROXY_URL, timeout=10, headers=_toxiproxy_headers()) as client:
         yield client
 
 

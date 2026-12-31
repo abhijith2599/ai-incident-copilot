@@ -6,11 +6,11 @@ import pytest
 
 from fault_injector import injector
 from fault_injector.cli import main
-from fault_injector.constants import FaultId, Service
+from fault_injector.constants import FaultId
 from fault_injector.errors import InjectorError
 from fault_injector.ground_truth import GroundTruth, write_ground_truth
 from fault_injector.injector import Workspace
-from fault_injector.locking import exclusive_lock
+from shop_control.constants import Service
 from tests.unit.conftest import World
 from tests.unit.fakes import CONTAINER_START
 
@@ -33,7 +33,8 @@ def test_inject_writes_only_allowed_paths(world: World, command: list[str]) -> N
     after = world.files()
     changed = {name for name, text in after.items() if before.get(name) != text}
     (record,) = world.records()
-    state = {f"data/shoplite-runtime/{name}" for name in ("demo.env", "lock", f"open/{record.stem}")}
+    state = {f"data/shoplite-control/{name}" for name in ("demo.env", "lock")}
+    state |= {f"data/shoplite-runtime/{name}" for name in ("lock", f"open/{record.stem}")}
     assert changed <= {f"evals/ground_truth/{record.name}", *state}
     assert set(before) <= set(after)
 
@@ -217,7 +218,7 @@ def test_clear_from_another_checkout_closes_the_record(world: World, tmp_path: P
 @pytest.mark.parametrize("command", [LATENCY, ["clear"]])
 def test_refused_while_another_run_holds_the_lock(world: World, command: list[str]) -> None:
     before = world.files()
-    with exclusive_lock(world.workspace.lock):
+    with world.workspace.control.lock():
         assert main(command) == 2
     assert {k: v for k, v in world.files().items() if not k.endswith("lock")} == before
     assert main(command) == 0

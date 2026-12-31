@@ -6,12 +6,12 @@ from datetime import datetime
 from typing import Protocol
 
 from fault_injector.breaking import BreakingChanges
-from fault_injector.compose import ComposeRunner
 from fault_injector.constants import DecoyKind, FaultId, Symptom
 from fault_injector.deployer import Deployer
-from fault_injector.runtime_env import RuntimeEnv
 from fault_injector.stack import Stack
 from fault_injector.toxiproxy import ToxiproxyClient
+from shop_control.compose import ComposeRunner
+from shop_control.runtime_env import RuntimeEnv
 
 
 @dataclass(frozen=True)

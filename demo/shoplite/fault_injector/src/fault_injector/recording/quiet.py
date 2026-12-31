@@ -5,11 +5,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Final
 
-from fault_injector.constants import Service
 from fault_injector.errors import InjectorError
 from fault_injector.faults.base import FaultContext
 from fault_injector.injector import Workspace
 from fault_injector.recording.telemetry import MAX_GAP_S, Telemetry
+from shop_control.constants import Service
 
 QUIET: Final = timedelta(minutes=20)
 # Twice the p95 of an idle laptop (docs/benchmarks/shoplite-baseline.md).

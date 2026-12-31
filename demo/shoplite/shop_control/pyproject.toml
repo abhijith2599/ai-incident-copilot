@@ -1,0 +1,51 @@
+[project]
+name = "shop-control"
+version = "0.1.0"
+description = "Looks at and changes the running ShopLite demo: what the fault injector and the action executor share."
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "httpx>=0.29.0",
+    "pydantic>=2.14.4",
+]
+
+[dependency-groups]
+dev = [
+    "mypy>=2.4.1",
+    "pytest>=9.2.0",
+    "respx>=0.23.1",
+    "ruff>=0.17.6",
+    "types-pyyaml>=6.0.12.20261206",
+    "pyyaml>=6.0.4",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/shop_control"]
+
+[tool.ruff]
+extend = "../pyproject.toml"
+src = ["src", "."]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004", "D"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["shop_control", "tests"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+mypy_path = "src"
+explicit_package_bases = true
+files = ["src", "tests"]
+enable_error_code = ["ignore-without-code"]
+plugins = ["pydantic.mypy"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", "."]
+addopts = "-ra --strict-markers --strict-config"

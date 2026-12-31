@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from fault_injector.constants import DecoyKind, FaultId, Service
+from fault_injector.constants import DecoyKind, FaultId
 from fault_injector.errors import InjectorError
 from fault_injector.ground_truth import (
     Circumstances,
@@ -16,6 +16,7 @@ from fault_injector.ground_truth import (
     read_ground_truth,
     write_ground_truth,
 )
+from shop_control.constants import Service
 
 INCIDENT = "inc-20261225T160000Z-0a1b2c"
 STARTED = datetime(2026, 12, 25, 16, 42, 7, 123456, tzinfo=UTC)

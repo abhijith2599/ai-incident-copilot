@@ -287,6 +287,8 @@ services:
     environment:
       # At the default level Toxiproxy logs every toxic, which would give an injected fault away.
       LOG_LEVEL: warn
+      # Empty: the API is open. The injector's `setup` makes a token and keeps it in the settings file.
+      TOXIPROXY_AUTH_TOKEN: ${TOXIPROXY_AUTH_TOKEN:-}
     ports: ["127.0.0.1:8474:8474"]
     volumes: ["./toxiproxy:/config:ro"]
     networks:

@@ -52,7 +52,7 @@ def test_27_only_the_public_key_snapshots_and_deploys_are_mounted_read_only(
     assert not any(mount["RW"] for mount in mounts.values())
     for mount in mounts.values():
         source = mount["Source"].replace("\\", "/").casefold()
-        for forbidden in ("evals", "backend/data", "shoplite-runtime", "private"):
+        for forbidden in ("evals", "backend/data", "shoplite-runtime", "shoplite-control", "private"):
             assert forbidden not in source
     assert mounts["/run/mcp/public"]["Source"].endswith("public")
 
@@ -68,6 +68,6 @@ def test_27_the_image_holds_no_private_key_answers_or_fault_state(container: dic
     # -xdev: the image's own files. The mounted key folder is listed by itself.
     script = (
         "find / -xdev \\( -name '*.pem' -path '*mcp*' -o -name ground_truth -o -name evals "
-        "-o -name shoplite-runtime \\) 2>/dev/null; ls -A /run/mcp/public"
+        "-o -name shoplite-runtime -o -name shoplite-control \\) 2>/dev/null; ls -A /run/mcp/public"
     )
     assert _docker("exec", container["Id"], "sh", "-c", script).split() == ["public.pem"]

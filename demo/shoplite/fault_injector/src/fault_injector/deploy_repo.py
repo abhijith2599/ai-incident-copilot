@@ -6,14 +6,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Annotated
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, PlainSerializer, ValidationError
-
-from fault_injector.constants import Service
-from fault_injector.errors import InjectorError
-from fault_injector.git_repo import GitRepo
-from fault_injector.incident import format_utc
+from shop_control.deploy_log import DeployLog
 
 # Everything an image is built from, and nothing else. New files must be added here on purpose.
 SOURCE_FILES = (".dockerignore", ".python-version", "pyproject.toml", "uv.lock")
@@ -22,19 +16,6 @@ BASELINE_MESSAGE = "release: baseline"
 UPDATE_MESSAGE = "release: update services"
 RELEASE_PREFIX = "release: "
 BASELINE_DATE = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
-TAG_PREFIX = "refs/tags/deploy/"
-
-
-class DeployRecord(BaseModel):
-    """One deploy; stored as the message of its tag."""
-
-    model_config = ConfigDict(frozen=True)
-
-    service: Service
-    sha: str
-    previous_sha: str | None
-    deployed_at: Annotated[AwareDatetime, PlainSerializer(format_utc, return_type=str)]
-    image: str
 
 
 @dataclass(frozen=True)
@@ -52,8 +33,8 @@ def source_files(source: Path) -> dict[str, bytes]:
     return {path.relative_to(source).as_posix(): path.read_bytes().replace(b"\r\n", b"\n") for path in paths}
 
 
-class DeployRepo(GitRepo):
-    """Commits are releases on `main`; annotated tags `deploy/<service>/<time>` are deploys."""
+class DeployRepo(DeployLog):
+    """Commits are releases on `main`; the deploys are tags, as `DeployLog` writes them."""
 
     def commits(self) -> list[Commit]:
         """Return the history of `main`, newest first."""
@@ -124,25 +105,6 @@ class DeployRepo(GitRepo):
     def is_included(self, sha: str, later: str) -> bool:
         """True when the history of `later` contains `sha`."""
         return self.git("merge-base", sha, later).strip() == sha
-
-    def tag_deploy(self, record: DeployRecord) -> None:
-        """Mark a deploy with an annotated tag."""
-        stamp = f"{record.deployed_at.astimezone(UTC):%Y%m%dT%H%M%SZ}"
-        name = f"deploy/{record.service}/{stamp}"
-        self.git("tag", "-a", name, "-m", record.model_dump_json(), record.sha, at=record.deployed_at)
-
-    def deploys(self, service: Service) -> list[DeployRecord]:
-        """Return the deploys of a service, newest first."""
-        output = self.git("for-each-ref", "--format=%(contents)%00", f"{TAG_PREFIX}{service}/")
-        try:
-            records = [DeployRecord.model_validate_json(text) for text in output.split("\0") if text.strip()]
-        except ValidationError as exc:
-            raise InjectorError(f"the deploy repo has a malformed deploy tag of {service}") from exc
-        return sorted(records, key=lambda record: record.deployed_at, reverse=True)
-
-    def last_deploy(self, service: Service) -> DeployRecord | None:
-        """Return what the service should be running, or None before its first deploy."""
-        return next(iter(self.deploys(service)), None)
 
     def export(self, sha: str, folder: Path) -> None:
         """Write the files of a commit to `folder`, without any git data."""

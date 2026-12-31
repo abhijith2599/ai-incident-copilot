@@ -14,7 +14,6 @@ from fault_injector.errors import InjectorError, RefusedError
 from fault_injector.faults.base import FaultContext
 from fault_injector.faults.registry import FAULTS
 from fault_injector.ground_truth import Circumstances, Decoy, add_circumstances, read_ground_truth
-from fault_injector.incident import format_utc
 from fault_injector.injector import Workspace
 from fault_injector.recording.exporter import AFTER_ALERT_S, Exporter
 from fault_injector.recording.host import HostMonitor, overload
@@ -23,6 +22,7 @@ from fault_injector.recording.quiet import QuietCheck
 from fault_injector.recording.rehearsal import build_ahead
 from fault_injector.recording.schedule import Case, PlannedDecoy, plan_case
 from fault_injector.recording.telemetry import Telemetry
+from shop_control.times import format_utc
 
 QUIET_TIMEOUT: Final = timedelta(minutes=90)
 QUIET_POLL_S: Final = 30.0

@@ -10,24 +10,17 @@ import pytest
 
 from fault_injector import cli
 from fault_injector.breaking import BreakingChanges
-from fault_injector.compose import ComposeRunner
-from fault_injector.constants import (
-    BREAKING_CHANGES_NAME,
-    COMPOSE_FILE,
-    DEPLOY_REPO_DIR,
-    RUNTIME_ENV_NAME,
-    SHOPLITE_SOURCE,
-    STATE_DIR,
-)
+from fault_injector.constants import BREAKING_CHANGES_NAME, SHOPLITE_SOURCE, STATE_DIR
 from fault_injector.deploy_repo import DeployRepo, source_files
 from fault_injector.deployer import Deployer
 from fault_injector.faults.base import FaultContext
 from fault_injector.injector import Workspace
-from fault_injector.paths import find_repo_root
 from fault_injector.releases import set_up
-from fault_injector.runtime_env import RuntimeEnv
 from fault_injector.stack import Stack
 from fault_injector.toxiproxy import ToxiproxyClient
+from shop_control.compose import ComposeRunner
+from shop_control.constants import COMPOSE_FILE, DEPLOY_REPO_DIR
+from shop_control.paths import find_repo_root
 from tests.unit.fakes import NOW, FakeCompose, FakeStack, FakeToxiproxy
 
 
@@ -65,7 +58,7 @@ def make_world(root: Path) -> World:
     (root / COMPOSE_FILE).write_text("name: copilot\n", encoding="utf-8")
     (root / "evals").mkdir(exist_ok=True)
     workspace = Workspace(root, root / STATE_DIR)
-    runtime_env = RuntimeEnv(workspace.state_dir / RUNTIME_ENV_NAME)
+    runtime_env = workspace.control.runtime_env
     compose = FakeCompose(runtime_env)
     toxiproxy = FakeToxiproxy()
     stack = FakeStack(compose)

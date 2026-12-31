@@ -2,6 +2,7 @@
 
 import signal
 import sys
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from types import FrameType
@@ -13,7 +14,7 @@ else:
 
 
 def interrupt_on_terminate() -> None:
-    """Treat a polite termination (and Ctrl+Break) like Ctrl+C, so an injection is rolled back."""
+    """Treat a polite termination (and Ctrl+Break) like Ctrl+C, so the caller can clean up."""
     for number in HANDLED:
         signal.signal(number, signal.default_int_handler)
 
@@ -24,6 +25,10 @@ def hold_interrupts() -> Iterator[None]:
 
     Killing `docker compose` halfway leaves its plugin process running, which would race with the rollback.
     """
+    # Only the main thread receives signals, and only it may set handlers.
+    if threading.current_thread() is not threading.main_thread():
+        yield
+        return
     received: list[tuple[int, FrameType | None]] = []
     previous = {number: signal.getsignal(number) for number in HANDLED}
     for number in HANDLED:

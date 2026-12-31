@@ -8,8 +8,9 @@ from http import HTTPStatus
 
 import httpx
 
-from fault_injector.constants import SERVICE_URLS, Service
+from fault_injector.constants import SERVICE_URLS
 from fault_injector.errors import InjectorError
+from shop_control.constants import Service
 
 TIMEOUT_S = 5.0
 # These mirror demo/shoplite/load/locustfile.py; a unit test compares them.

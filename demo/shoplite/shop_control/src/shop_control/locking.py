@@ -1,4 +1,4 @@
-"""One injector run at a time on this machine, whichever checkout it is started from."""
+"""One run at a time on this machine, whichever checkout it is started from."""
 
 import sys
 from collections.abc import Iterator
@@ -6,7 +6,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
 
-from fault_injector.errors import BusyError
+from shop_control.errors import BusyError
 
 if sys.platform == "win32":
     import msvcrt
@@ -33,5 +33,5 @@ def exclusive_lock(path: Path) -> Iterator[None]:
         try:
             _try_lock(file)
         except OSError as exc:
-            raise BusyError("another inject or clear is running") from exc
+            raise BusyError("another change to the shop is running") from exc
         yield

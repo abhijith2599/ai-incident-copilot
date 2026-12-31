@@ -10,9 +10,9 @@ from typing import Final
 
 from fault_injector.constants import GROUND_TRUTH_DIR, SNAPSHOT_DIR
 from fault_injector.errors import InjectorError
-from fault_injector.incident import format_utc
-from fault_injector.processes import run
 from fault_injector.recording.journal import Recording
+from shop_control.processes import run
+from shop_control.times import format_utc
 
 WINDOW_MINUTES: Final = 15
 AFTER_ALERT_S: Final = 300

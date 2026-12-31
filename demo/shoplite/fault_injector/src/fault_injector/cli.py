@@ -10,18 +10,14 @@ from pathlib import Path
 
 from fault_injector import injector, releases
 from fault_injector.breaking import BreakingChanges
-from fault_injector.compose import ComposeRunner, load_container, run_docker
-from fault_injector.constants import BREAKING_CHANGES_NAME, RUNTIME_ENV_NAME, FaultId, Service
-from fault_injector.deploy_repo import DeployRecord, DeployRepo
+from fault_injector.constants import BREAKING_CHANGES_NAME, FaultId
+from fault_injector.deploy_repo import DeployRepo
 from fault_injector.deployer import Deployer
 from fault_injector.errors import InjectorError, RefusedError
 from fault_injector.faults.base import FaultContext
 from fault_injector.faults.registry import get_fault
-from fault_injector.incident import format_utc
 from fault_injector.injector import Workspace
-from fault_injector.interrupts import interrupt_on_terminate
-from fault_injector.locking import exclusive_lock
-from fault_injector.paths import deploy_repo_dir, find_repo_root, state_dir
+from fault_injector.paths import state_dir
 from fault_injector.recording.awake import stay_awake
 from fault_injector.recording.exporter import Exporter
 from fault_injector.recording.host import HostMonitor
@@ -30,10 +26,15 @@ from fault_injector.recording.quiet import QuietCheck
 from fault_injector.recording.recorder import Recorder, journal_dir
 from fault_injector.recording.schedule import Case
 from fault_injector.recording.telemetry import Telemetry
-from fault_injector.runtime_env import RuntimeEnv
 from fault_injector.shopper import Shopper
 from fault_injector.stack import Stack
 from fault_injector.toxiproxy import ToxiproxyClient
+from shop_control.compose import ComposeRunner, load_container, run_docker
+from shop_control.constants import Service
+from shop_control.deploy_log import DeployRecord
+from shop_control.interrupts import interrupt_on_terminate
+from shop_control.paths import deploy_repo_dir, find_repo_root
+from shop_control.times import format_utc
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -47,11 +48,11 @@ def _now() -> datetime:
 
 def build_context(workspace: Workspace, env_files: Sequence[Path]) -> FaultContext:
     """Connect to the local stack."""
-    runtime_env = RuntimeEnv(workspace.state_dir / RUNTIME_ENV_NAME)
+    runtime_env = workspace.control.runtime_env
     compose = ComposeRunner(workspace.root, runtime_env, env_files)
     return FaultContext(
         compose=compose,
-        toxiproxy=ToxiproxyClient(),
+        toxiproxy=ToxiproxyClient(workspace.control.proxy_token),
         runtime_env=runtime_env,
         stack=Stack(Shopper(load_container, run_docker)),
         deployer=Deployer(DeployRepo(deploy_repo_dir(workspace.root)), compose, runtime_env, _now),
@@ -181,7 +182,7 @@ def _run(args: argparse.Namespace) -> int:
     ctx = build_context(workspace, [path.resolve() for path in args.env_file])
     if args.command == "status":
         return _status(workspace, ctx)
-    with exclusive_lock(workspace.lock):
+    with workspace.control.lock():
         return _change(args, workspace, ctx)
 
 
