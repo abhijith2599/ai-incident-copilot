@@ -19,7 +19,7 @@ from copilot.commands.parts import agent_services
 from copilot.core.config import Settings
 from copilot.core.errors import AppError
 from copilot.engine.agent.compression import compress
-from copilot.engine.agent.contracts import AgentDeps, RunReport, RunRequest
+from copilot.engine.agent.contracts import AgentDeps, Evidence, RunReport, RunRequest
 from copilot.engine.agent.run import run_agent
 from copilot.engine.agent.store import InMemoryRunStore
 from copilot.engine.agent.tool_client import McpEvidenceTools, open_tools
@@ -41,6 +41,7 @@ class Replayed:
     report: RunReport
     calls: int
     differences: tuple[str, ...]  # empty when the report is the recorded one
+    evidence: tuple[Evidence, ...]
 
 
 async def replay_file(settings: Settings, path: Path) -> Replayed:
@@ -62,12 +63,13 @@ async def replay_recording(settings: Settings, recording: Recording) -> Replayed
         raise invalid_recording(error) from None
     _check_scope(settings, run)
     chat = ReplayChat(recording.calls, load_registry(settings.models_file))
+    store = InMemoryRunStore()
     async with _tools_in_process(settings, run) as tools:
         deps = AgentDeps(
             llm=StructuredChat(chat),
             tools=tools,
             compress=compress,
-            store=InMemoryRunStore(),
+            store=store,
             route=recording.calls[0].request.route,
             services=agent_services(settings),
         )
@@ -76,7 +78,8 @@ async def replay_recording(settings: Settings, recording: Recording) -> Replayed
         raise outcome
     chat.check_all_used()
     found = tuple(differences(recording.report, outcome.model_dump(mode="json")))
-    return Replayed(report=outcome, calls=len(recording.calls), differences=found)
+    evidence = tuple(store.get(run.run_id).evidence)
+    return Replayed(report=outcome, calls=len(recording.calls), differences=found, evidence=evidence)
 
 
 async def _outcome(run: RunRequest, deps: AgentDeps) -> RunReport | AppError:
