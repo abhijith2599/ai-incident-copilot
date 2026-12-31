@@ -4,6 +4,7 @@ from typing import Protocol
 
 import asyncpg
 
+from shoplite.common.db import connection
 from shoplite.orders.schemas import Order
 
 SCHEMA = """
@@ -39,15 +40,24 @@ class PgOrderRepository:
 
     async def ensure_schema(self) -> None:
         """Create the table; safe to run on every start."""
-        await self._pool.execute(SCHEMA)
+        async with connection(self._pool) as conn:
+            await conn.execute(SCHEMA)
 
     async def save(self, order: Order) -> None:
         """Persist an order."""
-        await self._pool.execute(
-            INSERT, order.order_id, order.status, order.sku, order.quantity, order.customer_id, order.total
-        )
+        async with connection(self._pool) as conn:
+            await conn.execute(
+                INSERT,
+                order.order_id,
+                order.status,
+                order.sku,
+                order.quantity,
+                order.customer_id,
+                order.total,
+            )
 
     async def get(self, order_id: str) -> Order | None:
         """Return the order or None."""
-        row = await self._pool.fetchrow(SELECT, order_id)
+        async with connection(self._pool) as conn:
+            row = await conn.fetchrow(SELECT, order_id)
         return Order(**dict(row)) if row else None

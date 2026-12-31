@@ -26,6 +26,12 @@ STOCK_CACHE_TTL_S = 30
 DEFAULT_HTTP_TIMEOUT_S = 2.0
 DB_POOL_MIN = 1
 DEFAULT_DB_POOL_MAX = 5
+# A request that gets no connection this quickly fails instead of waiting for ever.
+POOL_ACQUIRE_TIMEOUT_S = 0.5
+# Returning a connection would otherwise inherit the short limit above and fail on a busy machine.
+POOL_RELEASE_TIMEOUT_S = 5.0
+# A product number comes from the customer; this much of it is enough to find a typing mistake.
+MAX_LOGGED_SKU_CHARS = 200
 
 # Prices carry GST, so charged amounts have more than two decimals and rounding matters.
 TAX_MULTIPLIER = Decimal("1.18")
