@@ -48,6 +48,8 @@ from copilot.engine.actions.action import (
     action_sha256,
     seal,
 )
+from copilot.engine.actions.build_options import build_options
+from copilot.engine.actions.catalogue import catalogue_of, live_catalogue
 from copilot.engine.actions.errors import (
     ActionFailedError,
     ActionImpossibleError,
@@ -128,6 +130,9 @@ __all__ = [
     "ShopControl",
     "ShopState",
     "action_sha256",
+    "build_options",
+    "catalogue_of",
+    "live_catalogue",
     "proposal_status",
     "seal",
 ]
