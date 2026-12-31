@@ -59,6 +59,12 @@ def commit_breaking_change(deployer: Deployer, variation: int, announce: Callabl
     return deployer.repo.commit_patch(patch, message, deployer.now(), announce)
 
 
+def changed_service(deployer: Deployer, sha: str) -> Service:
+    """Return the service whose file a breaking commit changes."""
+    (path,) = deployer.repo.git("diff", "--name-only", f"{sha}~1", sha).split()
+    return Service(Path(path).parent.name)
+
+
 class BadDeploy:
     """Commits a breaking change with an ordinary message and deploys it."""
 
@@ -109,14 +115,10 @@ class BadDeploy:
 
         The other services never ran the broken code, but the diff of their next release would show it.
         """
-        repo, message = ctx.deployer.repo, ctx.deployer.next_message(self._changed_service(ctx, sha))
+        repo, message = ctx.deployer.repo, ctx.deployer.next_message(changed_service(ctx.deployer, sha))
         if undone_by is None or not repo.is_included(undone_by, repo.head()):
             undone_by = repo.undo(sha, message, ctx.now(), announce=partial(ctx.breaking.mark_undone, sha))
         deploys = [last for service in Service if (last := repo.last_deploy(service)) is not None]
         for last in sorted(deploys, key=lambda deploy: deploy.sha != sha):
             if repo.is_included(sha, last.sha) and not repo.is_included(undone_by, last.sha):
                 ctx.deployer.deploy(last.service, repo.head())
-
-    def _changed_service(self, ctx: FaultContext, sha: str) -> Service:
-        (path,) = ctx.deployer.repo.git("diff", "--name-only", f"{sha}~1", sha).split()
-        return Service(Path(path).parent.name)

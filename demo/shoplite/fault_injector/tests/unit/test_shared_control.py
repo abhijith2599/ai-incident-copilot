@@ -37,6 +37,18 @@ def test_clear_and_restore_work_after_the_executor_rolled_back(shop: World) -> N
     assert main(LATENCY) == 0
 
 
+def test_no_release_ships_the_breaking_change_again_after_a_rollback(shop: World) -> None:
+    before = shop.ctx.deployer.current(Service.PAYMENTS).sha
+    assert main(["inject", "bad_deploy", "--variation", "1"]) == 0
+    with _executor(shop).lock():
+        _executor(shop).rollback(Service.PAYMENTS, before)
+    assert main(["release", "payments"]) == 1
+    assert shop.ctx.deployer.current(Service.PAYMENTS).sha == before
+    assert main(["release", "orders"]) == 0
+    assert main(["clear"]) == 0
+    assert main(["release", "payments"]) == 0
+
+
 def test_an_incident_injected_before_the_control_folder_existed_can_be_cleared(shop: World) -> None:
     assert main(["inject", "bad_redis_url", "--variation", "1"]) == 0
     control = shop.workspace.control
