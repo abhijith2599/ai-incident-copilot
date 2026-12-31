@@ -6,19 +6,21 @@ from typing import Any
 
 from sqlalchemy import event
 
-from copilot.core.config import get_settings
+from copilot.core.config import Settings, get_settings
 from copilot.core.database_logins import DatabaseLogin
 from copilot.core.db import Database, create_database
 
 
 @asynccontextmanager
-async def database_as(login: DatabaseLogin) -> AsyncIterator[Database]:
+async def database_as(
+    login: DatabaseLogin, settings: Settings | None = None, timeout_s: float = 30.0
+) -> AsyncIterator[Database]:
     """The migrated test database with the rights of `login`.
 
     The owner takes over its identity, which gives exactly its rights. Entering with a password would need
     one, and logins belong to the whole server: a test would change the real ones of this laptop.
     """
-    database = create_database(get_settings())
+    database = create_database(settings or get_settings(), timeout_s=timeout_s)
 
     # Any: the driver's connection, wrapped by SQLAlchemy.
     @event.listens_for(database.engine.sync_engine, "connect")
