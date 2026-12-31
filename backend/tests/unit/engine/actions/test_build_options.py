@@ -90,10 +90,11 @@ def test_of_several_deploys_without_a_cited_one_none_is_recommended() -> None:
 def test_a_prefix_of_two_commits_names_none() -> None:
     cited = diff("", service="payments")
     twin = "abcdef000000" + "b" * 28
-    history = shop(deploy(BLAMED, BASE, -30), deploy(twin, BLAMED, -10))
+    history = shop(deploy(twin, BASE, -90), deploy(ONE, twin, -30), deploy(BLAMED, ONE, -10))
 
     found = options(hypothesis("payments", "code_change", cited.evidence_id), history, [cited])
 
+    assert kinds(found).count("rollback_service") == 2
     assert not any(item.recommended for item in found)
 
 

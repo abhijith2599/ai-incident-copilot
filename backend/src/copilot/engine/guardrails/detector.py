@@ -81,7 +81,7 @@ class InjectionDetector:
 
 
 class _Judge:
-    """The calls of one scan, at most `MAX_CALLS`."""
+    """The calls of one scan. Its client makes at most `MAX_CALLS` of them."""
 
     def __init__(self, detector: InjectionDetector, run_id: UUID) -> None:
         self._chat = detector.open_chat()
@@ -96,7 +96,7 @@ class _Judge:
         key = canonical_sha256(text)
         if key in self._cache:
             return self._cache[key]
-        if self._is_down or self._calls >= MAX_CALLS:
+        if self._is_down:  # also after the last call of the cap
             return None
         self._calls += 1
         request = ChatRequest(
