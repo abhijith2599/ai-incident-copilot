@@ -160,7 +160,7 @@ class Gateway:
     """Its state at any time. `at` is a `HealthAt`."""
 
     def __init__(self, state: Callable[[datetime, datetime], HealthState]) -> None:
-        self._state = state
+        self.look_at = state
         self.asked: list[tuple[datetime, datetime]] = []
 
     def at(self, until: datetime) -> "_At":
@@ -168,7 +168,7 @@ class Gateway:
 
     def look(self, since: datetime, until: datetime) -> RouteHealth:
         self.asked.append((since, until))
-        state = self._state(since, until)
+        state = self.look_at(since, until)
         judged = state in {HealthState.HEALTHY, HealthState.UNHEALTHY}
         worst = RouteTraffic(route="/checkout", requests=36, error_share=0.5, median_s=0.1)
         return RouteHealth(state=state, since=since, until=until, worst=worst if judged else None)

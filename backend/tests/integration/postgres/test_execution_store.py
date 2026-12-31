@@ -11,7 +11,7 @@ from copilot.core.config import get_settings
 from copilot.core.database_logins import DatabaseLogin
 from copilot.core.db import Database, create_database, require_login, transaction
 from copilot.core.errors import WrongDatabaseLoginError
-from copilot.engine.actions import ActionType, Outcome, Proposal
+from copilot.engine.actions import ActionType, Outcome, Proposal, ProposalContent, seal
 from copilot.engine.actions.execution_store import PostgresExecutionStore
 from copilot.engine.actions.models import ActionExecutionRow, ActionProposalRow, ExecutorHeartbeatRow
 from copilot.engine.incidents import ActionEnded, ActionStarted, Recovery, RecoveryChecked
@@ -112,7 +112,10 @@ async def test_a_changed_proposal_cannot_be_claimed(owner: Database, journal: Po
     stored = await OFFER.store(owner)
     changed = stored.model_copy(update={"action": action(to_commit="c" * 40)})
 
+    sealed_again = seal(ProposalContent.model_validate(changed.model_dump(exclude={"sha256"})))
+
     assert not await journal.claim(changed)
+    assert not await journal.claim(sealed_again)
     assert not await journal.claim(changed.model_copy(update={"sha256": "0" * 64}))
     assert await journal.claim(stored)
 
