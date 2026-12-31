@@ -26,13 +26,14 @@ from copilot.core.paths import (
     ANSWER_DIRS,
     FAULT_STATE_DIR,
     MCP_KEY_DIR,
+    SHOP_CONTROL_DIR,
     is_same_branch,
     path_parts,
     protected_paths,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PROTECTED = (*ANSWER_DIRS, FAULT_STATE_DIR, MCP_KEY_DIR)
+PROTECTED = (*ANSWER_DIRS, FAULT_STATE_DIR, SHOP_CONTROL_DIR, MCP_KEY_DIR)
 SKIPPED_DIRS = frozenset({".git", ".venv", "node_modules"})
 ANY_DEPTH = "**"
 WILDCARDS = frozenset("*?[")

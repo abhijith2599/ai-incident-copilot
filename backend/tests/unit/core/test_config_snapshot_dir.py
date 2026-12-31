@@ -21,6 +21,7 @@ REPO_ROOT = BACKEND_ROOT.parent
         BACKEND_ROOT / "data",
         BACKEND_ROOT / "data" / "rcaeval",
         REPO_ROOT / "data" / "shoplite-runtime",
+        REPO_ROOT / "data" / "shoplite-control",
         REPO_ROOT / "data",
     ],
 )

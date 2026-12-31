@@ -30,6 +30,7 @@ from copilot.core.paths import (
     FAULT_STATE_DIR,
     MCP_KEY_DIR,
     MCP_PUBLIC_KEY_DIR,
+    SHOP_CONTROL_DIR,
     is_same_branch,
     main_checkout,
     protected_paths,
@@ -132,7 +133,8 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _snapshots_stay_clear_of_answers(self) -> Self:
-        for protected, path in protected_paths(BACKEND_ROOT.parent, *ANSWER_DIRS, FAULT_STATE_DIR):
+        hidden = (*ANSWER_DIRS, FAULT_STATE_DIR, SHOP_CONTROL_DIR)
+        for protected, path in protected_paths(BACKEND_ROOT.parent, *hidden):
             if is_same_branch(self.snapshot_dir.resolve(), path):
                 raise ValueError(SNAPSHOT_DIR_ERROR.format(protected=protected))
         return self

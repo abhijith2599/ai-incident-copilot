@@ -10,6 +10,8 @@ from typing import Final
 ANSWER_DIRS: Final = ("evals", "backend/data")
 # Live fault state written by the fault injector.
 FAULT_STATE_DIR: Final = "data/shoplite-runtime"
+# The settings that differ from the shop's defaults, which show an injected fault, and the Toxiproxy token.
+SHOP_CONTROL_DIR: Final = "data/shoplite-control"
 # The deploy history the agent may read. Like the fault state, there is one per machine.
 DEPLOY_REPO_DIR: Final = "data/shoplite-deploy-repo"
 # Signs the tokens of the tool server, so it decides who may read what. One key pair per machine.
