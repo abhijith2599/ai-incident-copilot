@@ -24,9 +24,12 @@ class WireAnswer(NamedTuple):
 # Any: JSON for a foreign service.
 def payload(spec: ModelSpec, request: ChatRequest) -> dict[str, Any]:
     """The body of the request to `spec`."""
+    messages = [message.model_dump() for message in request.messages]
+    if spec.tier == "classifier":  # it answers with a score and takes no other field
+        return {"model": spec.model_id, "messages": messages}
     body: dict[str, Any] = {
         "model": spec.model_id,
-        "messages": [message.model_dump() for message in request.messages],
+        "messages": messages,
         # Deprecated at Groq in favour of `max_completion_tokens`, but the one name all four accept. It
         # limits reasoning and answer together.
         "max_tokens": request.max_output_tokens,
