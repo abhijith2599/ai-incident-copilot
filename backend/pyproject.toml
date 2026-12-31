@@ -42,10 +42,18 @@ dev = [
     "ruamel-yaml>=0.19.1",
     "ruff>=0.17.6",
     "types-pyyaml>=6.0.12.20261206",
+    { include-group = "executor" },
+]
+# For the action executor on the host alone: `uv sync --no-dev --group executor`. No image installs it.
+executor = [
+    "shop-control",
 ]
 external = [
     "huggingface-hub>=2.8.0",
 ]
+
+[tool.uv.sources]
+shop-control = { path = "../demo/shoplite/shop_control", editable = true }
 
 [build-system]
 requires = ["hatchling"]
