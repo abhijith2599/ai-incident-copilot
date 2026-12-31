@@ -12,11 +12,14 @@ ImageId = Annotated[str, StringConstraints(pattern=IMAGE_ID_PATTERN)]
 
 
 class ShopState(FrozenModel):
-    """What really runs. Every field is None for an action without a service."""
+    """What really runs. The first four fields are None for an action without a service."""
 
     commit: FullCommit | None = None  # None also for a container that never came from a deploy
     container_started_at: UtcDatetime | None = None
     image_id: ImageId | None = None
+    is_running: bool | None = None
+    is_altered: bool | None = None  # the setting is not the default, or the connection is not normal
+    restored_value: str | None = None  # the default that a setting would get, by the shop's own files
 
 
 class ShopControl(Protocol):

@@ -14,13 +14,13 @@ import logging
 import sys
 from collections.abc import Mapping
 from logging.handlers import TimedRotatingFileHandler
-from typing import Any, TextIO
+from pathlib import Path
+from typing import Any, Protocol, TextIO
 
 import structlog
 from pydantic import BaseModel
 from structlog.types import EventDict, Processor, WrappedLogger
 
-from copilot.core.config import Settings
 from copilot.core.constants import (
     ERROR_DETAIL_PATTERN,
     HEADER_LOGGERS,
@@ -35,6 +35,35 @@ from copilot.core.constants import (
 HANDLER_NAME_PREFIX = "copilot"
 DEFAULT_PROCESS_NAME = "api"
 ROTATE_AT = "midnight"
+
+
+class LogSettings(Protocol):
+    """What `configure_logging` needs of the settings of a process."""
+
+    @property
+    def log_level(self) -> str:
+        """The level of everything that is not a noisy library."""
+        ...
+
+    @property
+    def log_json(self) -> bool:
+        """JSON on the console instead of readable text."""
+        ...
+
+    @property
+    def log_dir(self) -> Path | None:
+        """Where the daily file goes; None for no file."""
+        ...
+
+    @property
+    def log_retention_days(self) -> int:
+        """How many daily files are kept."""
+        ...
+
+    @property
+    def noisy_loggers(self) -> Mapping[str, str]:
+        """The levels of libraries that say too much."""
+        ...
 
 
 def is_sensitive_key(key: str) -> bool:
@@ -101,7 +130,7 @@ def _formatter(renderer: Processor) -> logging.Formatter:
     )
 
 
-def _build_handlers(settings: Settings, process_name: str, stream: TextIO) -> list[logging.Handler]:
+def _build_handlers(settings: LogSettings, process_name: str, stream: TextIO) -> list[logging.Handler]:
     console_renderer: Processor = (
         structlog.processors.JSONRenderer()
         if settings.log_json
@@ -136,7 +165,7 @@ def _replace_own_handlers(root: logging.Logger, handlers: list[logging.Handler])
         root.addHandler(handler)
 
 
-def _set_library_levels(settings: Settings) -> None:
+def _set_library_levels(settings: LogSettings) -> None:
     # The settings may leave the header loggers out, or name only a child such as httpcore.http11.
     for name, level in {
         **dict.fromkeys(HEADER_LOGGERS, settings.log_level),
@@ -149,7 +178,7 @@ def _set_library_levels(settings: Settings) -> None:
 
 
 def configure_logging(
-    settings: Settings, process_name: str = DEFAULT_PROCESS_NAME, *, stream: TextIO | None = None
+    settings: LogSettings, process_name: str = DEFAULT_PROCESS_NAME, *, stream: TextIO | None = None
 ) -> None:
     """Set up logging for the whole process (`api` or `worker`). Safe to call more than once.
 
