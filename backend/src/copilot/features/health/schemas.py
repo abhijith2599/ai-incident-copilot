@@ -12,12 +12,11 @@ class LivenessResponse(BaseModel):
 
 
 class ReadinessResponse(BaseModel):
-    """Body of `/readyz`: the state of each dependency."""
+    """Body of `/readyz`: the state of each dependency of the api."""
 
     db: ComponentState
-    redis: ComponentState
 
     @property
     def is_ready(self) -> bool:
         """True when every dependency is up."""
-        return self.db == "ok" and self.redis == "ok"
+        return self.db == "ok"
