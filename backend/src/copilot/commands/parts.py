@@ -19,6 +19,7 @@ from copilot.engine.agent.contracts import MAX_RUN_SECONDS, AgentDeps, RunReques
 from copilot.engine.agent.store import PostgresRunStore
 from copilot.engine.agent.store.models import EvidenceRow, Run
 from copilot.engine.agent.tool_client import open_tools
+from copilot.engine.incidents.models import RunJobRow
 from copilot.engine.llm_gateway.contracts import ChatClient, Route
 from copilot.engine.llm_gateway.models import QuotaRow
 from copilot.engine.llm_gateway.quota import PostgresQuotaStore
@@ -34,7 +35,7 @@ from copilot.engine.recorder import PostgresRecordingStore, RecordingChat
 from copilot.engine.recorder.models import LlmCall
 from copilot.run_token import RunTokenSource
 
-_TABLES: Final[tuple[Any, ...]] = (Run, EvidenceRow, LlmCall, QuotaRow)  # Any: ORM classes
+_TABLES: Final[tuple[Any, ...]] = (Run, EvidenceRow, LlmCall, QuotaRow, RunJobRow)  # Any: ORM classes
 _DATABASE_SECONDS: Final = 10.0
 # The time cap of a run, and a margin for storing its start and its end.
 _ABANDONED_AFTER: Final = timedelta(seconds=MAX_RUN_SECONDS, minutes=5)
@@ -72,35 +73,27 @@ async def gateway_chat(access: ModelAccess) -> AsyncIterator[ChatClient]:
 
 @asynccontextmanager
 async def open_parts(settings: Settings, run: RunRequest, open_chat: OpenChat) -> AsyncIterator[AgentDeps]:
-    """Everything one run needs, checked before the run is stored. Ends the runs that were abandoned.
+    """Everything one run of a command needs, checked before the run is stored.
 
     Raises:
         SetupError: Something is missing; its text says what.
     """
-    registry = load_registry(settings.models_file)
-    route = _route(settings, registry, pinned=run.pinned)
-    try:
-        key = load_private_key(settings.mcp_private_key_file)
-    except KeyFileError as error:
-        raise SetupError(CommandMessages.NO_SIGNING_KEY.format(reason=error.detail)) from None
-    tokens = RunTokenSource(key, run.run_id, run.scope)
-    async with (
-        checked_database(settings) as database,
-        open_chat(ModelAccess(registry, route, settings, database)) as chat,
-        open_tools(str(settings.mcp_url), tokens) as tools,
-    ):
-        store = PostgresRunStore(database.sessions)
-        if closed := await store.close_abandoned(_ABANDONED_AFTER):
-            log.info("abandoned_runs_closed", runs=closed)
-        recording = RecordingChat(chat, PostgresRecordingStore(database.sessions), registry)
-        yield AgentDeps(
-            llm=StructuredChat(recording),
-            tools=tools,
-            compress=compress,
-            store=store,
-            route=route,
-            services=agent_services(settings),
-        )
+    access = _access(settings, run)
+    async with checked_database(settings) as database, _parts(settings, access, open_chat, database) as deps:
+        yield deps
+
+
+@asynccontextmanager
+async def parts_on(
+    database: Database, settings: Settings, run: RunRequest, open_chat: OpenChat
+) -> AsyncIterator[AgentDeps]:
+    """The same for a process that has its database open, such as the worker.
+
+    Raises:
+        SetupError: Something is missing; its text says what.
+    """
+    async with _parts(settings, _access(settings, run), open_chat, database) as deps:
+        yield deps
 
 
 @asynccontextmanager
@@ -118,6 +111,46 @@ def agent_services(settings: Settings) -> frozenset[str]:
     """The services that the tool server's policy lets the agent ask about."""
     role = load_policy(settings.mcp_policy_file).roles.get(Role.AGENT)
     return frozenset(role.services) if role else frozenset()
+
+
+@dataclass(frozen=True, slots=True)
+class _Access:
+    registry: Registry
+    route: Route
+    tokens: RunTokenSource
+
+
+def _access(settings: Settings, run: RunRequest) -> _Access:
+    registry = load_registry(settings.models_file)
+    route = _route(settings, registry, pinned=run.pinned)
+    try:
+        key = load_private_key(settings.mcp_private_key_file)
+    except KeyFileError as error:
+        raise SetupError(CommandMessages.NO_SIGNING_KEY.format(reason=error.detail)) from None
+    return _Access(registry, route, RunTokenSource(key, run.run_id, run.scope))
+
+
+@asynccontextmanager
+async def _parts(
+    settings: Settings, access: _Access, open_chat: OpenChat, database: Database
+) -> AsyncIterator[AgentDeps]:
+    """Ends the runs that were abandoned, too."""
+    async with (
+        open_chat(ModelAccess(access.registry, access.route, settings, database)) as chat,
+        open_tools(str(settings.mcp_url), access.tokens) as tools,
+    ):
+        store = PostgresRunStore(database.sessions)
+        if closed := await store.close_abandoned(_ABANDONED_AFTER):
+            log.info("abandoned_runs_closed", runs=closed)
+        recording = RecordingChat(chat, PostgresRecordingStore(database.sessions), access.registry)
+        yield AgentDeps(
+            llm=StructuredChat(recording),
+            tools=tools,
+            compress=compress,
+            store=store,
+            route=access.route,
+            services=agent_services(settings),
+        )
 
 
 async def _check(database: Database, settings: Settings) -> None:

@@ -3,6 +3,7 @@
 This is the only module that reads configuration. Everything else calls `get_settings()`.
 """
 
+import tempfile
 from datetime import timedelta
 from enum import StrEnum
 from functools import lru_cache
@@ -13,6 +14,7 @@ from pydantic import (
     BeforeValidator,
     Field,
     HttpUrl,
+    NonNegativeInt,
     PositiveFloat,
     PositiveInt,
     PostgresDsn,
@@ -33,6 +35,7 @@ from copilot.core.paths import (
     MCP_KEY_DIR,
     MCP_PUBLIC_KEY_DIR,
     SHOP_CONTROL_DIR,
+    WEBHOOK_TOKEN_DIR,
     is_same_branch,
     main_checkout,
     protected_paths,
@@ -128,6 +131,18 @@ class Settings(BaseSettings):
 
     # Where the agent finds the tool server; the compose name of the host is `mcp`.
     mcp_url: HttpUrl = HttpUrl("http://127.0.0.1:8100/mcp")
+
+    # False while incidents are recorded, or every fault would start the agent. Read by the api, which then
+    # queues nothing, and by the worker, which then starts nothing.
+    runs_enabled: bool = True
+    # Alertmanager sends it. Made by scripts/create_webhook_token.py; without it the webhook refuses all.
+    webhook_token_file: Path = Field(
+        default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / WEBHOOK_TOKEN_DIR / "token"
+    )
+    # Limits of the worker. The cooldown counts from the last run about an alert with the same name.
+    run_cooldown_minutes: NonNegativeInt = 10
+    max_runs_per_day: NonNegativeInt = 20  # in any 24 hours, requested ones included
+    worker_alive_file: Path = Path(tempfile.gettempdir()) / "copilot-worker.alive"
 
     gemini_api_key: SecretStr | None = None
     groq_api_key: SecretStr | None = None
