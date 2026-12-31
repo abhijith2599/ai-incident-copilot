@@ -5,6 +5,7 @@ import re
 from datetime import datetime
 from typing import Final
 
+from copilot.engine.agent.compression.personal_data import masked
 from copilot.engine.agent.contracts import ToolRequest
 from copilot.engine.telemetry.limits import SERVICE_NAME_PATTERN, TRUNCATION_MARK
 
@@ -72,6 +73,7 @@ def question(request: ToolRequest, day: datetime) -> str:
 
 
 def _quoted(value: str, limit: int) -> str:
+    value = masked(value)  # before the cut, which could leave half an address
     whole = json.dumps(value[:limit])
     if len(value) <= limit and len(whole) <= limit:
         return whole
