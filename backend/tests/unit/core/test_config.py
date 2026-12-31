@@ -1,7 +1,18 @@
+from pathlib import Path
+from uuid import uuid4
+
 import pytest
 from pydantic import ValidationError
 
-from copilot.core.config import BACKEND_ROOT, LOCAL_DATABASE_URL, RunMode, Settings, get_settings
+from copilot.core.config import (
+    BACKEND_ROOT,
+    LOCAL_DATABASE_URL,
+    RunMode,
+    Settings,
+    get_settings,
+    offline_settings,
+)
+from copilot.core.database_logins import database_url
 from copilot.core.paths import main_checkout
 
 
@@ -40,6 +51,26 @@ def test_unknown_mode_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_infrastructure_urls_default_to_local_services() -> None:
     assert str(load().database_url) == LOCAL_DATABASE_URL
+
+
+def test_the_owner_uses_the_password_of_the_set_up(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    kept = uuid4().hex
+    (tmp_path / "copilot.password").write_text(f"{kept}\n", encoding="utf-8")
+    monkeypatch.setenv("DATABASE_LOGIN_DIR", str(tmp_path))
+
+    assert f"copilot:{kept}@127.0.0.1:5433/" in str(load().database_url)
+    assert str(offline_settings().database_url) == LOCAL_DATABASE_URL
+
+    own = database_url("other", uuid4().hex, "db:5432")
+    monkeypatch.setenv("DATABASE_URL", own)
+    assert str(load().database_url) == own
+
+
+def test_the_passwords_of_a_laptop_lie_beside_its_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_LOGIN_DIR")
+    folder = load().database_login_dir
+
+    assert folder == main_checkout(BACKEND_ROOT.parent) / "data" / "database-logins"
 
 
 def test_invalid_database_url_is_rejected(monkeypatch: pytest.MonkeyPatch) -> None:

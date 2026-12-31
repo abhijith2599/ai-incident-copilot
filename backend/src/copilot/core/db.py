@@ -8,18 +8,15 @@ from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 
-from asyncpg.exceptions import (  # type: ignore[import-untyped]  # it ships no stubs
-    InterfaceError,
-    PostgresError,
-)
-from sqlalchemy import MetaData
+from sqlalchemy import MetaData, text
 from sqlalchemy.exc import DataError, IntegrityError, ProgrammingError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
 from copilot.core.config import Settings
 from copilot.core.constants import DEFAULT_DB_TIMEOUT_SECONDS
-from copilot.core.errors import DatabaseLostError
+from copilot.core.database_logins import OWNER, DatabaseLogin
+from copilot.core.errors import DatabaseLostError, WrongDatabaseLoginError
 from copilot.core.logging import get_logger
 
 # Fixed names, so a migration can name the constraint it changes and drift checks can compare them.
@@ -88,8 +85,33 @@ async def transaction(sessions: async_sessionmaker[AsyncSession]) -> AsyncIterat
             yield session
     except (DataError, IntegrityError, ProgrammingError):
         raise
-    except (SQLAlchemyError, PostgresError, InterfaceError, OSError, TimeoutError) as error:
-        # The driver's own two come from connecting, which SQLAlchemy does not wrap.
+    except (SQLAlchemyError, OSError, TimeoutError) as error:
+        # A closed port and a time limit come as Python's own errors, which SQLAlchemy does not wrap.
         # Only the type: driver messages carry the address and the values.
         log.warning("database_lost", error=type(error).__name__)
         raise DatabaseLostError from None
+
+
+async def require_login(database: Database, login: DatabaseLogin, *, allow_owner: bool = False) -> None:
+    """Refuse to go on unless the database knows this process as `login`.
+
+    Api, worker and executor call it once at their start, before any other work.
+
+    Args:
+        database: The one the process will use.
+        login: The login of this process.
+        allow_owner: `settings.dev_allow_database_owner`; the owner is then accepted with a warning.
+
+    Raises:
+        WrongDatabaseLoginError: It is another login.
+        DatabaseLostError: The database does not answer.
+    """
+    async with transaction(database.sessions) as session:
+        found = await session.scalar(text("SELECT session_user"))
+    if found == login:
+        return
+    if found == OWNER and allow_owner:
+        log.warning("database_owner_allowed", login=login.value)
+        return
+    log.error("wrong_database_login", login=login.value, found=found)
+    raise WrongDatabaseLoginError

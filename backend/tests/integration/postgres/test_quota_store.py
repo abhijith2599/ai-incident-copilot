@@ -21,10 +21,11 @@ from tests.integration.postgres.quota_rows import add_call, counted_calls, quota
 
 pytestmark = pytest.mark.integration
 LOCK = "SELECT pg_advisory_xact_lock(hashtextextended('quota:main:nim:model-a', 0))"
-# pg_locks shows the locks of every database on the server.
+# pg_locks shows the locks of every database on the server, and a worker of pg_search holds one in each.
 OUR_LOCKS = (
-    "SELECT count(*) FROM pg_locks JOIN pg_database ON pg_database.oid = pg_locks.database "
-    "WHERE datname = current_database() AND locktype = 'advisory' AND granted = :granted"
+    "SELECT count(*) FROM pg_locks JOIN pg_stat_activity USING (pid) "
+    "WHERE datname = current_database() AND backend_type = 'client backend' "
+    "AND locktype = 'advisory' AND granted = :granted"
 )
 
 

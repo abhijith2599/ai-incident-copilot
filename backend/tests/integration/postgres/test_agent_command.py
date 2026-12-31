@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 import httpx2
 import pytest
-from sqlalchemy import update
+from sqlalchemy import text, update
 
 from copilot.commands import parts
 from copilot.commands.messages import SetupError
@@ -84,7 +84,10 @@ async def stored_run(settings: Settings, directory: Path) -> UUID:
 async def change_run(settings: Settings, run_id: UUID, **values: Any) -> None:
     database = create_database(settings)
     async with database.sessions.begin() as session:
+        # Only the owner of the table can do this: an ended run stays ended.
+        await session.execute(text("ALTER TABLE runs DISABLE TRIGGER runs_update"))
         await session.execute(update(Run).where(Run.id == run_id).values(**values))
+        await session.execute(text("ALTER TABLE runs ENABLE ALWAYS TRIGGER runs_update"))
     await database.close()
 
 

@@ -18,6 +18,7 @@ from copilot.engine.agent.contracts import (
     RunStop,
     RunStore,
 )
+from copilot.engine.agent.errors import RunEndedElsewhereError
 from copilot.engine.agent.store import StoredRun
 from tests.unit.engine.agent.parts import ROUTE, run_request, tool_request
 
@@ -150,9 +151,9 @@ class RunStoreContract:
         run_id = (await harness.started()).run_id
         await harness.store.finish(run_id, RunStatus.FAILED, stop=RunStop(code="x"))
 
-        with pytest.raises(ValueError, match="not running"):
+        with pytest.raises(RunEndedElsewhereError):
             await harness.store.add_evidence(run_id, [evidence(1)])
-        with pytest.raises(ValueError, match="not running"):
+        with pytest.raises(RunEndedElsewhereError):
             await harness.store.finish(run_id, RunStatus.FAILED, stop=RunStop(code="y"))
 
         stored = await harness.stored(run_id)
@@ -160,9 +161,9 @@ class RunStoreContract:
 
     @pytest.mark.parametrize("items", [[], [evidence(1)]])
     async def test_an_unknown_run_takes_nothing(self, harness: Harness, items: list[Evidence]) -> None:
-        with pytest.raises(ValueError, match="not running"):
+        with pytest.raises(RunEndedElsewhereError):
             await harness.store.add_evidence(uuid4(), items)
-        with pytest.raises(ValueError, match="not running"):
+        with pytest.raises(RunEndedElsewhereError):
             await harness.store.finish(uuid4(), RunStatus.FAILED, stop=RunStop(code="x"))
 
     @pytest.mark.parametrize("bad", ["a\x00b", "a\ud800b"])

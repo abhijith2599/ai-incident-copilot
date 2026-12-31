@@ -1,5 +1,7 @@
 # Core services: uv run --directory backend python scripts/mint_token.py --role agent   (once: the key pair)
 #                docker compose -f infra/compose.yaml --profile core up -d --wait
+# After backend/scripts/setup_database_logins.py was run, every command for `core` needs its file as well:
+#                docker compose --env-file data/database-logins/compose.env -f infra/compose.yaml --profile core ...
 # ShopLite demo:  docker compose -f infra/compose.yaml --profile demo up -d --build --wait
 # Telemetry:      docker compose -f infra/compose.yaml --profile observability up -d --wait
 name: copilot
@@ -38,9 +40,6 @@ x-mcp-hardening: &mcp-hardening
   cap_drop: [ALL]
   security_opt: ["no-new-privileges:true"]
 
-x-mcp-database-url: &mcp-database-url
-  DATABASE_URL: ${MCP_DATABASE_URL:-postgresql+asyncpg://copilot:copilot@postgres:5432/copilot}
-
 x-shoplite-env: &shoplite-env
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
   OTEL_EXPORTER_OTLP_PROTOCOL: grpc
@@ -65,7 +64,8 @@ services:
     logging: *default-logging
     environment:
       POSTGRES_USER: copilot
-      POSTGRES_PASSWORD: copilot
+      # Read for a new, empty volume only; the set-up command changes an existing database.
+      POSTGRES_PASSWORD: ${COPILOT_OWNER_PASSWORD:-copilot}
       POSTGRES_DB: copilot
     ports: ["127.0.0.1:5433:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
@@ -101,7 +101,8 @@ services:
       - path: ../.env
         required: false
     environment:
-      DATABASE_URL: postgresql+asyncpg://copilot:copilot@postgres:5432/copilot
+      # Without the set-up of the logins every process is the owner.
+      DATABASE_URL: ${COPILOT_API_DATABASE_URL:-postgresql+asyncpg://copilot:copilot@postgres:5432/copilot}
       REDIS_URL: redis://redis:6379/0
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
@@ -122,7 +123,8 @@ services:
     mem_limit: 256m
     working_dir: /app
     command: ["alembic", "upgrade", "head"]
-    environment: *mcp-database-url
+    environment:
+      DATABASE_URL: ${COPILOT_OWNER_DATABASE_URL:-postgresql+asyncpg://copilot:copilot@postgres:5432/copilot}
     depends_on:
       postgres: {condition: service_healthy}
 
@@ -139,7 +141,7 @@ services:
     # On a busy laptop Python takes more than the default 10 s to exit, and the process would be killed.
     stop_grace_period: 30s
     environment:
-      <<: *mcp-database-url
+      DATABASE_URL: ${MCP_DATABASE_URL:-postgresql+asyncpg://copilot:copilot@postgres:5432/copilot}
       PROMETHEUS_URL: http://prometheus:9090
       LOKI_URL: http://loki:3100
       JAEGER_URL: http://jaeger:16686

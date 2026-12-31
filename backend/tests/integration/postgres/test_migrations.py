@@ -21,7 +21,19 @@ from tests.unit.engine.mcp_server.audit_contract import allowed_call, ok_result,
 
 pytestmark = pytest.mark.integration
 
-TABLES = ("tool_calls", "runs", "evidence", "llm_calls", "quota_reservations")
+AGENT_TABLES = ("tool_calls", "runs", "evidence", "llm_calls", "quota_reservations")
+WORKFLOW_TABLES = (
+    "incidents",
+    "incident_alerts",
+    "run_jobs",
+    "incident_events",
+    "action_proposals",
+    "action_decisions",
+    "action_executions",
+    "api_tokens",
+    "executor_heartbeat",
+)
+TABLES = (*AGENT_TABLES, *WORKFLOW_TABLES)
 NAMES = ", ".join(f"'{table}'" for table in TABLES)
 SCHEMA_QUERIES = (
     "SELECT conrelid::regclass || '.' || conname, pg_get_constraintdef(oid) FROM pg_constraint "
@@ -94,6 +106,29 @@ async def test_agent_tables_can_be_removed_and_returned(migrated_database: str) 
     await migrate("head")
     async with engine.connect() as connection:
         assert set((await connection.execute(present)).scalars()) == set(TABLES)
+    await engine.dispose()
+
+
+async def test_workflow_tables_can_be_removed_and_returned(migrated_database: str) -> None:
+    tables = text(f"SELECT tablename FROM pg_tables WHERE tablename IN ({NAMES})")
+    functions = text(
+        "SELECT proname FROM pg_proc WHERE proname = 'refuse_change' OR proname LIKE '%_guard_%'"
+    )
+    granted = text(
+        "SELECT count(*) FROM information_schema.column_privileges WHERE grantee LIKE 'copilot\\_%'"
+    )
+    engine = create_async_engine(migrated_database)
+
+    await migrate("0004", down=True)
+    async with engine.connect() as connection:
+        assert set((await connection.execute(tables)).scalars()) == set(AGENT_TABLES)
+        assert (await connection.execute(functions)).scalars().all() == ["tool_calls_guard_update"]
+        assert (await connection.execute(granted)).scalar_one() == 0
+    await migrate("head")
+    async with engine.connect() as connection:
+        assert set((await connection.execute(tables)).scalars()) == set(TABLES)
+        assert len((await connection.execute(functions)).scalars().all()) == 7
+        assert (await connection.execute(granted)).scalar_one() > 0
     await engine.dispose()
 
 

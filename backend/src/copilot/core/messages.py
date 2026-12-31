@@ -21,6 +21,11 @@ class CoreMessages:
         code="database_lost",
         text="The database stopped answering. Check that it is running, then try again.",
     )
+    WRONG_LOGIN = Message(
+        code="wrong_database_login",
+        text="This process may not start with this database login. Run scripts/setup_database_logins.py and "
+        "give the process its own DATABASE_URL.",
+    )
     REQUEST_REJECTED = Message(code="request_rejected", text="The request was rejected.")
 
 

@@ -28,6 +28,12 @@ class RunTimeoutError(AppError):
     message = AgentMessages.TIME_USED_UP
 
 
+class RunEndedElsewhereError(AppError):
+    """The store has no running run with this id: another process took it for abandoned and ended it."""
+
+    message = AgentMessages.ENDED_ELSEWHERE
+
+
 class RunNotStoredError(AppError):
     """The diagnosis is there, but the store did not take it. The stored run is not what `report` says."""
 

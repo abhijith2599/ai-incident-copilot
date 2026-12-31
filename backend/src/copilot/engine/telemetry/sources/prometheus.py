@@ -14,6 +14,7 @@ from copilot.engine.telemetry.sources.http import HttpBackend, QueryParams
 from copilot.engine.telemetry.sources.timestamps import UnixSeconds, from_unix_seconds, to_rfc3339
 
 QUERY_RANGE_PATH: Final = "/api/v1/query_range"
+QUERY_PATH: Final = "/api/v1/query"
 
 
 FIRING: Final = 'ALERTS{alertstate="firing"}'
@@ -27,6 +28,23 @@ class FiringAlert(NamedTuple):
     times: list[datetime]
 
 
+class InstantSample(NamedTuple):
+    """The value of one series at the time of the query; it may be NaN."""
+
+    labels: dict[str, str]
+    value: float
+
+
+class _VectorSample(BaseModel):
+    metric: dict[str, str]
+    value: tuple[UnixSeconds, float]
+
+
+class _Vector(BaseModel):
+    result_type: Literal["vector"] = Field(alias="resultType")
+    result: list[_VectorSample]
+
+
 class _Series(BaseModel):
     metric: dict[str, str]
     values: list[tuple[UnixSeconds, float]]
@@ -37,10 +55,10 @@ class _Matrix(BaseModel):
     result: list[_Series]
 
 
-class _Response(BaseModel):
+class _Response[T: BaseModel](BaseModel):
     status: str
     error_type: str | None = Field(default=None, alias="errorType")
-    data: _Matrix | None = None
+    data: T | None = None
 
 
 class PrometheusSource:
@@ -71,6 +89,12 @@ class PrometheusSource:
             for series in await self._matrix(FIRING, start, end, MIN_STEP_S)
         ]
 
+    async def instant(self, promql: str, at: datetime) -> list[InstantSample]:
+        """The value of every series of a query at one time."""
+        params: QueryParams = {"query": promql, "time": to_rfc3339(at)}
+        data = _data(await self._backend.get(QUERY_PATH, params, _Response[_Vector]))
+        return [InstantSample(sample.metric, sample.value[1]) for sample in data.result]
+
     async def _matrix(self, promql: str, start: datetime, end: datetime, step_s: int) -> list[_Series]:
         params: QueryParams = {
             "query": promql,
@@ -78,10 +102,13 @@ class PrometheusSource:
             "end": to_rfc3339(end),
             "step": step_s,
         }
-        response = await self._backend.get(QUERY_RANGE_PATH, params, _Response)
-        if response.status != "success" or response.data is None:
-            raise source_error("prometheus", f"query failed ({response.error_type or 'no data'})")
-        return response.data.result
+        return _data(await self._backend.get(QUERY_RANGE_PATH, params, _Response[_Matrix])).result
+
+
+def _data[T: BaseModel](response: _Response[T]) -> T:
+    if response.status != "success" or response.data is None:
+        raise source_error("prometheus", f"query failed ({response.error_type or 'no data'})")
+    return response.data
 
 
 def _to_points(series: _Series, window: TimeWindow) -> list[MetricPoint]:

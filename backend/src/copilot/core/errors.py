@@ -51,6 +51,12 @@ class DatabaseLostError(AppError):
     message = CoreMessages.DATABASE_LOST
 
 
+class WrongDatabaseLoginError(AppError):
+    """A process entered the database as somebody else, such as the owner, who may do everything."""
+
+    message = CoreMessages.WRONG_LOGIN
+
+
 class ProblemDetail(BaseModel):
     """RFC 9457 problem details, plus the stable `code`."""
 

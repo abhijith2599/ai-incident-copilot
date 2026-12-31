@@ -8,6 +8,7 @@ from copilot.engine.telemetry.sources.alertmanager import AlertmanagerSource, st
 from copilot.engine.telemetry.sources.bundle import TelemetrySources
 from copilot.engine.telemetry.sources.deploys import GitTagDeploySource
 from copilot.engine.telemetry.sources.errors import TelemetrySourceError
+from copilot.engine.telemetry.sources.health import PrometheusHealth
 from copilot.engine.telemetry.sources.jaeger import JaegerSource
 from copilot.engine.telemetry.sources.loki import LineFilter, LokiSource
 from copilot.engine.telemetry.sources.prometheus import PrometheusSource
@@ -20,6 +21,7 @@ __all__ = [
     "JaegerSource",
     "LineFilter",
     "LokiSource",
+    "PrometheusHealth",
     "PrometheusSource",
     "TelemetrySourceError",
     "TelemetrySources",
