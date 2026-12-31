@@ -11,11 +11,12 @@ from shop_control.paths import find_repo_root
 ROOT = find_repo_root(Path(__file__).parent)
 
 
-def test_every_fault_id_has_a_fault_with_four_variations() -> None:
+def test_every_fault_id_has_a_fault_with_its_variations() -> None:
     assert set(FAULTS) == set(FaultId)
     for fault_id in FaultId:
         assert get_fault(fault_id).fault_id == fault_id
-        assert set(get_fault(fault_id).variations) == {1, 2, 3, 4}
+        count = 5 if fault_id is FaultId.BAD_DEPLOY else 4
+        assert set(get_fault(fault_id).variations) == set(range(1, count + 1))
 
 
 def test_every_slowed_proxy_exists() -> None:

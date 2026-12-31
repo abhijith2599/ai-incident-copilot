@@ -1,9 +1,9 @@
 import pytest
 
 from fault_injector.faults.bad_redis_url import VARIATIONS, BadRedisUrl
-from shop_control.constants import Service
+from shop_control.constants import RESTORABLE_SETTINGS, Service
 from tests.unit.conftest import World
-from tests.unit.fakes import CONTAINER_START, DEFAULT_URLS
+from tests.unit.fakes import CONTAINER_START
 
 BAD_URL = "redis://redis-upstream:16380/0"
 
@@ -20,14 +20,16 @@ def test_started_at_is_the_start_of_the_replacement_container(world: World) -> N
 
 
 @pytest.mark.parametrize("variation", VARIATIONS)
-def test_expected_action_restores_the_configured_url(world: World, variation: int) -> None:
+def test_expected_action_restores_the_setting(world: World, variation: int) -> None:
     result = BadRedisUrl().inject(world.ctx, variation)
-    service = VARIATIONS[variation].service
+    chosen = VARIATIONS[variation]
     assert result.expected_action == {
-        "type": "set_config",
-        "key": f"{service.upper()}_REDIS_URL",
-        "value": DEFAULT_URLS[service],
+        "type": "restore_setting",
+        "service": chosen.service.value,
+        "setting": "REDIS_URL",
     }
+    assert chosen.service in RESTORABLE_SETTINGS
+    assert result.accepted_categories == ("configuration",)
 
 
 def test_clear_restores_default_url_and_recreates(world: World) -> None:

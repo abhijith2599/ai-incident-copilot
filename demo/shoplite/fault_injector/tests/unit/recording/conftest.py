@@ -87,6 +87,7 @@ class Studio:
         self.interrupt_after: int | None = None
         self.has_load = True
         self.cpu = 20.0
+        self.orders: list[tuple[datetime, str]] = []
         for service in Service:
             world.compose.started[service] = NOW - timedelta(hours=1)
         world.compose.next_start = NOW
@@ -109,6 +110,7 @@ class Studio:
             quiet=QuietCheck(self.world.workspace, self.ctx, telemetry, load),
             journal=Journal(journal_dir(self.world.workspace)),
             report=self.reports.append,
+            order=lambda sku: self.orders.append((self.now, sku)),
             host=HostMonitor(wait=self._sleep, cpu_percent=lambda: self.cpu, now=lambda: self.now),
         )
 

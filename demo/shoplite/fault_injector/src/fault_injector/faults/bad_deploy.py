@@ -21,23 +21,22 @@ class DeployVariation:
     service: Service
     defect: str
     markers: tuple[str, ...]
-    pages: bool = True
+    categories: tuple[str, ...] = ("code_change",)
+    carries_text: bool = True
     symptom: Symptom = Symptom.ERROR_RATE
 
 
 # The error alert pages when more than 20 % of one route's requests fail. Under the baseline load:
-# 1 pages (checkout fails for 11 of the 20 products), 3 pages (every checkout fails), and
-# 4 pages (product pages fail on a cache hit).
-# 2 does not page: checkout fails only for the three products that cost 100 or more with tax.
+# 1 checkout fails for 11 of the 20 products, 2 for 19 of them, 3 every checkout fails,
+# 4 product pages fail on a cache hit, 5 every checkout fails once five have used up the pool.
 VARIATIONS: Final[Mapping[int, DeployVariation]] = {
     1: DeployVariation(
         Service.PAYMENTS, "round_amount has no case for a fraction below half a cent", ("HALF_CENT",)
     ),
     2: DeployVariation(
         Service.PAYMENTS,
-        "round_amount allows four significant digits, so amounts of 100 or more fail",
+        "round_amount allows three significant digits, so amounts of 10 or more fail",
         ("MONEY_CONTEXT",),
-        pages=False,
     ),
     3: DeployVariation(
         Service.ORDERS,
@@ -48,6 +47,14 @@ VARIATIONS: Final[Mapping[int, DeployVariation]] = {
         Service.INVENTORY,
         "get_stock cannot parse the JSON text it reads from the cache",
         ("model_validate(cached)",),
+    ),
+    # A checkout fails before it reaches inventory, so it cannot carry a text there.
+    5: DeployVariation(
+        Service.PAYMENTS,
+        "mark_charged keeps the connection it takes, so the pool runs out",
+        ("await self._pool.acquire(",),
+        categories=("code_change", "connection_pool"),
+        carries_text=False,
     ),
 }
 
@@ -84,8 +91,9 @@ class BadDeploy:
             expected_action={
                 "type": "rollback_service",
                 "service": chosen.service.value,
-                "sha": previous.sha,
+                "to_commit": previous.sha,
             },
+            accepted_categories=chosen.categories,
             params={"service": chosen.service.value, "sha": sha, "previous_sha": previous.sha},
             started_at=deployed.deployed_at,
         )

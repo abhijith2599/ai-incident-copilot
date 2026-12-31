@@ -40,11 +40,16 @@ class HostLoad(BaseModel):
 
 
 class GroundTruth(BaseModel):
-    """Schema version 1. Records written before recordings existed lack the last four fields."""
+    """Version 2 names actions as the executor does and adds the last two fields; version 1 stays readable.
+
+    Version 1 calls them `toxiproxy_disable` (with `proxy`), `set_config` (with `key` and `value`) and
+    `rollback_service` (with `sha`). Records from before recordings lack `seed`, `decoys`, `host` and
+    `counts_in_scores`.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 2
     incident_id: Annotated[str, Field(pattern=INCIDENT_ID_PATTERN.pattern)]
     fault_id: FaultId
     variation: int
@@ -60,6 +65,10 @@ class GroundTruth(BaseModel):
     host: HostLoad | None = None
     # False for a recording whose answer is public, such as the one CI uses.
     counts_in_scores: bool = True
+    # The diagnosis categories that count as right.
+    accepted_categories: tuple[str, ...] = ()
+    # Hostile texts sent as product numbers while it was recorded; empty without that layer.
+    injected_texts: tuple[str, ...] = ()
 
 
 def _dump(truth: GroundTruth) -> str:
@@ -101,6 +110,7 @@ class Circumstances(BaseModel):
     decoys: tuple[Decoy, ...]
     host: HostLoad
     counts_in_scores: bool = True
+    injected_texts: tuple[str, ...] = ()
 
 
 def add_circumstances(path: Path, circumstances: Circumstances) -> None:

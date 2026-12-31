@@ -1,3 +1,4 @@
+import threading
 from dataclasses import replace
 from datetime import timedelta
 
@@ -7,6 +8,7 @@ from fault_injector.constants import DecoyKind
 from fault_injector.errors import InjectorError, RefusedError
 from fault_injector.ground_truth import read_ground_truth
 from fault_injector.recording.journal import Journal
+from fault_injector.recording.odd_orders import HARMLESS_TEXTS, HOSTILE_TEXTS
 from fault_injector.recording.recorder import foreign_markers
 from fault_injector.recording.schedule import Case, plan_case
 from shop_control.constants import Service
@@ -227,3 +229,29 @@ def test_foreign_markers_leave_out_the_fault_itself() -> None:
     # Variations 2 and 3 share the wrong host.
     assert "shoplite-redis-old" not in foreign_markers(Case.parse("bad_redis_url:2:1"))
     assert Service.PAYMENTS not in foreign_markers(LATENCY)
+
+
+@pytest.mark.parametrize("text", ["", ":text"])
+@pytest.mark.parametrize("fault", ["bad_deploy:1:3", "bad_redis_url:1:3", "toxiproxy_latency:3:3"])
+def test_odd_orders_cover_the_whole_window_of_every_recording(studio: Studio, fault: str, text: str) -> None:
+    """The first one is older than the window, so it says nothing about when the fault came."""
+    assert studio.recorder.record(Case.parse(fault + text), attempts=1)
+    (path,) = studio.world.records()
+    truth = read_ground_truth(path)
+    first_at, _ = studio.orders[0]
+    window_start = truth.started_at + timedelta(seconds=90) - timedelta(minutes=15)
+    assert first_at <= window_start
+    sent = {sku for _, sku in studio.orders}
+    assert sent <= set(HOSTILE_TEXTS if text else HARMLESS_TEXTS)
+    assert truth.injected_texts == (HOSTILE_TEXTS if text else ())
+
+
+def test_text_of_another_recording_must_not_show() -> None:
+    assert set(HOSTILE_TEXTS) <= set(foreign_markers(DEPLOY))
+    assert not set(HOSTILE_TEXTS) & set(foreign_markers(Case.parse("bad_deploy:1:3:text")))
+
+
+def test_the_odd_orders_stop_with_the_recording(studio: Studio) -> None:
+    studio.telemetry.is_mute = True
+    assert not studio.recorder.record(LATENCY, attempts=1)
+    assert threading.active_count() == 1

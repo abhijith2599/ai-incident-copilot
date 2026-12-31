@@ -20,8 +20,12 @@ class RedisUrlVariation:
     url: str
     defect: str
     markers: tuple[str, ...]
-    pages: bool = True
     symptom: Symptom = Symptom.ERROR_RATE
+
+    @property
+    def carries_text(self) -> bool:
+        """Orders asks Redis before it calls payments, so without it no checkout gets further."""
+        return self.service is Service.INVENTORY
 
 
 WRONG_PORT: Final = ("redis-upstream:16380", '"server.port": 16380')
@@ -57,8 +61,6 @@ class BadRedisUrl:
         """
         chosen = VARIATIONS[variation]
         variable = _compose_variable(chosen.service)
-        ctx.runtime_env.unset(variable)
-        correct_url = ctx.compose.configured(chosen.service)[REDIS_URL]
         ctx.runtime_env.set(variable, chosen.url)
         container = ctx.compose.recreate(chosen.service, changing={REDIS_URL})
         ctx.stack.wait_until_failing(chosen.service, REDIS_CHECK, EFFECT_TIMEOUT_S)
@@ -66,10 +68,11 @@ class BadRedisUrl:
             root_cause_service=chosen.service,
             root_cause=f"{chosen.service} was restarted with a bad {REDIS_URL} ({chosen.defect}).",
             expected_action={
-                "type": "set_config",
-                "key": f"{chosen.service.upper()}_{REDIS_URL}",
-                "value": correct_url,
+                "type": "restore_setting",
+                "service": chosen.service.value,
+                "setting": REDIS_URL,
             },
+            accepted_categories=("configuration",),
             params={"service": chosen.service.value, "redis_url": chosen.url},
             started_at=container.started_at,
         )

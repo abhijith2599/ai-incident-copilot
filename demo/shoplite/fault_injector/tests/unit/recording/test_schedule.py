@@ -70,8 +70,25 @@ def test_the_seed_decides() -> None:
 
 
 @pytest.mark.parametrize(
-    "text", ["bad_deploy:1", "bad_deploy:9:1", "nothing:1:1", "bad_deploy:x:1", "bad_deploy:2:1"]
+    "text", ["bad_deploy:1", "bad_deploy:9:1", "nothing:1:1", "bad_deploy:x:1", "bad_deploy:1:1:loud"]
 )
 def test_malformed_case(text: str) -> None:
     with pytest.raises(ValueError, match=r".+"):
         Case.parse(text)
+
+
+CARRIERS = {("bad_deploy", v) for v in (1, 2, 3, 4)} | {("bad_redis_url", 1), ("bad_redis_url", 3)}
+CARRIERS |= {("toxiproxy_latency", v) for v in (1, 2, 3, 4)}
+REFUSED = {("bad_redis_url", 2), ("bad_redis_url", 4), ("bad_deploy", 5)}
+
+
+def test_text_is_accepted_exactly_where_checkouts_reach_inventory() -> None:
+    assert {(str(f), v) for f, fault in FAULTS.items() for v in fault.variations} == CARRIERS | REFUSED
+    for fault_id, variation in CARRIERS:
+        case = Case.parse(f"{fault_id}:{variation}:7:text")
+        assert case.has_text
+        assert case.name != Case.parse(f"{fault_id}:{variation}:7").name
+    for fault_id, variation in REFUSED:
+        assert not Case.parse(f"{fault_id}:{variation}:7").has_text
+        with pytest.raises(ValueError, match="never reach inventory"):
+            Case.parse(f"{fault_id}:{variation}:7:text")
