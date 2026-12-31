@@ -6,7 +6,7 @@ from pathlib import Path
 from fault_injector.constants import FaultId
 from fault_injector.faults import bad_redis_url, toxiproxy_latency
 from fault_injector.faults.registry import FAULTS, get_fault
-from fault_injector.paths import find_repo_root
+from shop_control.paths import find_repo_root
 
 ROOT = find_repo_root(Path(__file__).parent)
 

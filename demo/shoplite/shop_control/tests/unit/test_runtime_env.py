@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 
-from fault_injector.errors import InjectorError
-from fault_injector.runtime_env import RuntimeEnv
+from shop_control.errors import ShopError
+from shop_control.runtime_env import RuntimeEnv
 
 REDIS = "SHOPLITE_INVENTORY_REDIS_URL"
 IMAGE = "SHOPLITE_PAYMENTS_IMAGE"
@@ -30,6 +30,6 @@ def test_missing_file_means_defaults_and_ensure_creates_it(tmp_path: Path) -> No
 )
 def test_rejects_unknown_keys_and_values_compose_would_change(tmp_path: Path, key: str, value: str) -> None:
     env = RuntimeEnv(tmp_path / "demo.env")
-    with pytest.raises(InjectorError):
+    with pytest.raises(ShopError):
         env.set(key, value)
     assert not env.path.exists()

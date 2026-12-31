@@ -3,10 +3,11 @@ from itertools import pairwise
 
 import pytest
 
-from fault_injector.constants import DecoyKind, FaultId, Service
+from fault_injector.constants import DecoyKind, FaultId
 from fault_injector.faults.bad_deploy import DeployVariation
 from fault_injector.faults.registry import FAULTS
 from fault_injector.recording.schedule import Case, plan_case
+from shop_control.constants import Service
 
 CASES = [
     Case(fault_id, variation, seed)

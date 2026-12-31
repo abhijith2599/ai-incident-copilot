@@ -3,9 +3,9 @@ import re
 import pytest
 
 from fault_injector.cli import main
-from fault_injector.constants import FaultId, Service
+from fault_injector.constants import FaultId
 from fault_injector.faults.registry import FAULTS
-from fault_injector.locking import exclusive_lock
+from shop_control.constants import Service
 from tests.unit.conftest import World
 
 # `default` is an ordinary word. Everything else here would tell the reader that failures are staged.
@@ -85,7 +85,7 @@ def test_restart_replaces_the_container_and_changes_nothing_else(shop: World) ->
 
 @pytest.mark.parametrize("command", [["setup"], ["release", "orders"], ["restart", "orders"]])
 def test_refused_while_another_run_holds_the_lock(shop: World, command: list[str]) -> None:
-    with exclusive_lock(shop.workspace.lock):
+    with shop.workspace.control.lock():
         assert main(command) == 2
 
 

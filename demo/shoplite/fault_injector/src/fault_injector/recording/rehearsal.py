@@ -12,11 +12,12 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Final
 
-from fault_injector.constants import DecoyKind, Service
+from fault_injector.constants import DecoyKind
 from fault_injector.deploy_repo import DeployRepo
 from fault_injector.deployer import Deployer
 from fault_injector.faults.bad_deploy import DeployVariation, commit_breaking_change
 from fault_injector.recording.schedule import Case, plan_case
+from shop_control.constants import Service
 
 REHEARSAL_TAG: Final = "next"
 

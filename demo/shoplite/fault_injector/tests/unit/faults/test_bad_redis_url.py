@@ -1,7 +1,7 @@
 import pytest
 
-from fault_injector.constants import Service
 from fault_injector.faults.bad_redis_url import VARIATIONS, BadRedisUrl
+from shop_control.constants import Service
 from tests.unit.conftest import World
 from tests.unit.fakes import CONTAINER_START, DEFAULT_URLS
 

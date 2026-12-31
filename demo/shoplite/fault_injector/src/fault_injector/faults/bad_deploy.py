@@ -6,9 +6,10 @@ from functools import partial
 from pathlib import Path
 from typing import Final
 
-from fault_injector.constants import DecoyKind, FaultId, Service, Symptom
+from fault_injector.constants import DecoyKind, FaultId, Symptom
 from fault_injector.deployer import Deployer
 from fault_injector.faults.base import FaultContext, InjectionResult
+from shop_control.constants import Service
 
 PATCHES: Final = Path(__file__).parent / "patches"
 

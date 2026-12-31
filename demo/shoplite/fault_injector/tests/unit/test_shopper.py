@@ -9,10 +9,11 @@ import httpx
 import respx
 
 from fault_injector import shopper
-from fault_injector.constants import SERVICE_URLS, Service
+from fault_injector.constants import SERVICE_URLS
 from fault_injector.errors import InjectorError
-from fault_injector.paths import find_repo_root
 from fault_injector.shopper import Shopper
+from shop_control.constants import Service
+from shop_control.paths import find_repo_root
 
 GATEWAY = SERVICE_URLS[Service.GATEWAY]
 LOCUSTFILE = find_repo_root(Path(__file__).parent) / "demo/shoplite/load/locustfile.py"
@@ -74,4 +75,4 @@ def test_no_answer_is_a_problem_not_a_crash() -> None:
     def docker(_args: Sequence[str]) -> str:
         raise InjectorError("exec failed")
 
-    assert Shopper(lambda: "abc", docker).problems() == ["gateway: no answer (InjectorError)"]
+    assert Shopper(lambda: "abc", docker).problems() == ["gateway: no answer (ShopError)"]

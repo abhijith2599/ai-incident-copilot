@@ -5,9 +5,10 @@ from collections.abc import Callable
 
 import httpx
 
-from fault_injector.constants import SERVICE_URLS, Service
+from fault_injector.constants import SERVICE_URLS
 from fault_injector.errors import InjectorError
 from fault_injector.shopper import Shopper
+from shop_control.constants import Service
 
 TIMEOUT_S = 5.0
 # The pace of a Locust user, so waiting never becomes a burst of requests.

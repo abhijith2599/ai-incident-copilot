@@ -95,10 +95,12 @@ same. Repeat the same command to go on: finished cases are skipped (`data/shopli
 
 ## What it writes
 - `evals/ground_truth/<incident_id>.json`: the answer. Never mounted into a container, never exported.
-- `data/shoplite-runtime/` in the main checkout, shared by every worktree because there is one stack per machine: a
-  lock, the open incidents, the breaking commits, the progress of recordings and `demo.env`, the settings that differ from the compose defaults. That file also names the
-  deployed images, so pass it with `--env-file` whenever you run `docker compose up` by hand. If you forgot, `setup`
-  puts the deployed releases back.
+- `data/shoplite-runtime/` in the main checkout, shared by every worktree because there is one stack per machine: the
+  open incidents, the breaking commits and the progress of recordings. It holds answers, so only the injector reads it.
+- `data/shoplite-control/` beside it, shared with the action executor ([shop control](../shop_control/README.md)): the
+  lock and `demo.env`, the settings that differ from the compose defaults, with the token of the Toxiproxy API. That
+  file also names the deployed images, so pass it with `--env-file` whenever you run `docker compose up` by hand. If
+  you forgot, `setup` puts the deployed releases back.
 
 ## Guarantees
 - `inject` refuses to start on an unhealthy or already altered stack, also when another checkout altered it.

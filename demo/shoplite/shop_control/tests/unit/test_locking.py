@@ -5,14 +5,14 @@ from pathlib import Path
 
 import pytest
 
-import fault_injector
-from fault_injector.errors import BusyError
-from fault_injector.locking import exclusive_lock
+import shop_control
+from shop_control.errors import BusyError
+from shop_control.locking import exclusive_lock
 
 HOLDER = """
 import sys, time
 from pathlib import Path
-from fault_injector.locking import exclusive_lock
+from shop_control.locking import exclusive_lock
 with exclusive_lock(Path(sys.argv[1])):
     print("held", flush=True)
     time.sleep(60)
@@ -31,7 +31,7 @@ def test_lock_ends_with_the_process_that_held_it(tmp_path: Path) -> None:
     lock = tmp_path / "lock"
     # On Windows a virtual environment's python.exe starts the real one, which would survive the kill.
     python = getattr(sys, "_base_executable", sys.executable)
-    env = {**os.environ, "PYTHONPATH": str(Path(fault_injector.__file__).parents[1])}
+    env = {**os.environ, "PYTHONPATH": str(Path(shop_control.__file__).parents[1])}
     command = [python, "-c", HOLDER, str(lock)]
     with subprocess.Popen(command, stdout=subprocess.PIPE, text=True, env=env) as holder:  # noqa: S603 - this interpreter
         assert holder.stdout is not None

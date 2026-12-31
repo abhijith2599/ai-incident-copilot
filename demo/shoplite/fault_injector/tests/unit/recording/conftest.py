@@ -8,7 +8,6 @@ from typing import cast
 
 import pytest
 
-from fault_injector.constants import Service
 from fault_injector.faults.base import FaultContext
 from fault_injector.recording.exporter import Exporter
 from fault_injector.recording.host import HostMonitor
@@ -16,6 +15,7 @@ from fault_injector.recording.journal import Journal, Recording
 from fault_injector.recording.quiet import QuietCheck
 from fault_injector.recording.recorder import Recorder, journal_dir
 from fault_injector.recording.telemetry import Telemetry
+from shop_control.constants import Service
 from tests.unit.conftest import World
 from tests.unit.fakes import NOW
 

@@ -5,7 +5,8 @@ from pathlib import Path
 import pytest
 
 from fault_injector.errors import InjectorError
-from fault_injector.paths import main_checkout, state_dir
+from fault_injector.paths import state_dir
+from shop_control.paths import main_checkout
 
 IDENTITY = ("-c", "user.name=dev", "-c", "user.email=dev@example.test", "-c", "commit.gpgsign=false")
 

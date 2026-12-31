@@ -1,4 +1,4 @@
-"""Incident ids and the one time format the injector writes."""
+"""Incident ids."""
 
 import re
 import secrets
@@ -21,8 +21,3 @@ def new_incident_id(now: datetime, rand: Callable[[], str] = random_suffix) -> s
     """
     hour = now.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     return f"inc-{hour:%Y%m%dT%H%M%SZ}-{rand()}"
-
-
-def format_utc(moment: datetime) -> str:
-    """Return the moment as UTC ISO-8601 with milliseconds and a `Z`."""
-    return moment.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")

@@ -1,7 +1,9 @@
 from datetime import UTC, datetime, timedelta, timezone
 
-from fault_injector.constants import FaultId, Service
-from fault_injector.incident import INCIDENT_ID_PATTERN, format_utc, new_incident_id
+from fault_injector.constants import FaultId
+from fault_injector.incident import INCIDENT_ID_PATTERN, new_incident_id
+from shop_control.constants import Service
+from shop_control.times import format_utc
 
 NOW = datetime(2026, 12, 25, 16, 42, 7, tzinfo=UTC)
 

@@ -10,9 +10,11 @@ import httpx
 import pytest
 
 from fault_injector.cli import main
-from fault_injector.constants import GROUND_TRUTH_DIR, OPEN_INCIDENTS_NAME, SERVICE_URLS, Service
+from fault_injector.constants import GROUND_TRUTH_DIR, OPEN_INCIDENTS_NAME, SERVICE_URLS
 from fault_injector.open_incidents import OpenIncidents
-from fault_injector.paths import find_repo_root, state_dir
+from fault_injector.paths import state_dir
+from shop_control.constants import Service
+from shop_control.paths import find_repo_root
 
 pytestmark = pytest.mark.integration
 

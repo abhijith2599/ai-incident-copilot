@@ -4,11 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from fault_injector import compose
-from fault_injector.compose import ComposeRunner
-from fault_injector.constants import Service
-from fault_injector.errors import InjectorError
-from fault_injector.runtime_env import RuntimeEnv
+from shop_control import compose
+from shop_control.compose import ComposeRunner
+from shop_control.constants import Service
+from shop_control.errors import ShopError
+from shop_control.runtime_env import RuntimeEnv
 
 GOOD = "redis://redis-upstream:16379/0"
 
@@ -77,7 +77,7 @@ def test_recreate_refuses_a_stack_started_with_other_settings(
     docker: FakeDocker, runner: ComposeRunner
 ) -> None:
     docker.live["DATABASE_URL"] = "postgresql://u:other@db/x"
-    with pytest.raises(InjectorError, match="DATABASE_URL") as caught:
+    with pytest.raises(ShopError, match="DATABASE_URL") as caught:
         runner.recreate(Service.INVENTORY, changing={"REDIS_URL"})
     assert "hunter2" not in str(caught.value)
     assert "other@" not in str(caught.value)

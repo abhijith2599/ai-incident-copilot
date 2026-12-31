@@ -4,10 +4,10 @@ from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from fault_injector.compose import Container
-from fault_injector.constants import Service
 from fault_injector.errors import InjectorError
-from fault_injector.runtime_env import RuntimeEnv
+from shop_control.compose import Container
+from shop_control.constants import TOKEN_VARIABLE, Service
+from shop_control.runtime_env import RuntimeEnv
 
 DEFAULT_URLS = {
     Service.INVENTORY: "redis://redis-upstream:16379/0",
@@ -28,6 +28,7 @@ class FakeCompose:
         self.started = dict.fromkeys(Service, CONTAINER_START - timedelta(hours=1))
         self.built: list[str] = []
         self.events: list[str] = []
+        self.token = runtime_env.values().get(TOKEN_VARIABLE)
         self.error: BaseException | None = None
 
     def configured(self, service: Service) -> dict[str, str]:
@@ -41,6 +42,12 @@ class FakeCompose:
     def is_outdated(self, service: Service, keys: Collection[str]) -> bool:
         configured = self.configured(service)
         return any(self.live[service].get(key) != configured.get(key) for key in keys)
+
+    def apply_proxy_token(self) -> None:
+        token = self.runtime_env.values().get(TOKEN_VARIABLE)
+        if token != self.token:
+            self.token = token
+            self.events.append("apply proxy token")
 
     def has_image(self, image: str) -> bool:
         return image in self.built

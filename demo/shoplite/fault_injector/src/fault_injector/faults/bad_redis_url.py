@@ -4,9 +4,10 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from fault_injector.compose import MANAGED_SETTINGS
-from fault_injector.constants import REDIS_CHECK, REDIS_URL, DecoyKind, FaultId, Service, Symptom
+from fault_injector.constants import REDIS_CHECK, DecoyKind, FaultId, Symptom
 from fault_injector.faults.base import FaultContext, InjectionResult
+from shop_control.compose import MANAGED_SETTINGS
+from shop_control.constants import REDIS_URL, Service
 
 EFFECT_TIMEOUT_S = 60
 

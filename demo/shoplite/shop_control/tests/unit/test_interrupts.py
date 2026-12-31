@@ -1,8 +1,9 @@
 import signal
+import threading
 
 import pytest
 
-from fault_injector.interrupts import hold_interrupts
+from shop_control.interrupts import hold_interrupts
 
 
 def test_ctrl_c_waits_for_the_end_of_the_outermost_block() -> None:
@@ -20,3 +21,16 @@ def test_handlers_are_restored() -> None:
     with hold_interrupts():
         pass
     assert signal.getsignal(signal.SIGINT) is before
+
+
+def test_outside_the_main_thread_the_block_simply_runs() -> None:
+    steps: list[str] = []
+
+    def work() -> None:
+        with hold_interrupts():
+            steps.append("ran")
+
+    thread = threading.Thread(target=work)
+    thread.start()
+    thread.join()
+    assert steps == ["ran"]

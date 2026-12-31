@@ -16,8 +16,9 @@ from dataclasses import dataclass
 
 import pytest
 
-from fault_injector.constants import FaultId, Service
+from fault_injector.constants import FaultId
 from fault_injector.recording.schedule import Case, plan_case
+from shop_control.constants import Service
 
 SEEDS = 1500
 ALERT_DELAY_S = (86, 127)

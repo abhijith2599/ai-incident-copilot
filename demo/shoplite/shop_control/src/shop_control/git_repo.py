@@ -5,8 +5,8 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 
-from fault_injector.errors import InjectorError
-from fault_injector.processes import run
+from shop_control.errors import ShopError
+from shop_control.processes import run
 
 TIMEOUT_S = 30
 # The agent reads this history, so it must not carry the operator's name.
@@ -57,5 +57,5 @@ class GitRepo:
         command = ["git", "--no-pager", *location, *options, *args]
         try:
             return run(command, _environment(at, extra_env or {}), TIMEOUT_S, cwd=self.path)
-        except InjectorError as exc:
-            raise InjectorError(f"deploy repo, git {args[0]}: {exc}") from exc
+        except ShopError as exc:
+            raise ShopError(f"deploy repo, git {args[0]}: {exc}") from exc
