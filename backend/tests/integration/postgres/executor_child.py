@@ -14,6 +14,7 @@ from pathlib import Path
 
 from shop_control.errors import BusyError
 from shop_control.locking import exclusive_lock
+from shop_control.processes import NEW_GROUP
 
 from copilot.core.database_logins import DatabaseLogin
 from copilot.engine.actions import Action, ShopState
@@ -62,8 +63,8 @@ class FileShop:
 
     def _run(self, command: list[str]) -> None:
         # A group of its own, as `shop_control.processes` does: a signal for the executor is not for it.
-        group = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
-        subprocess.run(command, check=True, creationflags=group, start_new_session=sys.platform != "win32")  # noqa: S603  # our own text
+        own_session = sys.platform != "win32"
+        subprocess.run(command, check=True, creationflags=NEW_GROUP, start_new_session=own_session)  # noqa: S603  # ours
 
 
 async def _no_alert() -> bool | None:

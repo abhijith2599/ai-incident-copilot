@@ -9,6 +9,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from shop_control.processes import NEW_GROUP
 from sqlalchemy.engine import make_url
 
 from copilot.core.config import get_settings
@@ -30,6 +31,10 @@ OFFER = Offer()
 BACKEND = Path(__file__).resolve().parents[3]
 OUTLIVES_THE_RESTART = 15
 Child = subprocess.Popen[bytes]
+if sys.platform == "win32":
+    STOP = signal.CTRL_BREAK_EVENT  # Ctrl+C cannot be sent to a single process
+else:
+    STOP = signal.SIGINT
 
 
 @pytest.fixture
@@ -42,8 +47,7 @@ async def owner(migrated_database: str) -> AsyncIterator[Database]:
 @contextmanager
 def executor(folder: Path, seconds: int) -> Iterator[Child]:
     command = [sys.executable, "-m", "tests.integration.postgres.executor_child", str(folder), str(seconds)]
-    group = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
-    child = subprocess.Popen(command, cwd=BACKEND, creationflags=group)  # noqa: S603  # our own module
+    child = subprocess.Popen(command, cwd=BACKEND, creationflags=NEW_GROUP)  # noqa: S603  # our own module
     try:
         yield child
     finally:
@@ -109,7 +113,7 @@ async def test_a_stop_in_the_middle_of_an_action_waits_for_its_outcome(
     with executor(tmp_path, 3) as child:
         await until(lambda: lines(tmp_path) == ["begun"])
         for _ in range(2):  # an impatient person
-            child.send_signal(signal.CTRL_BREAK_EVENT if sys.platform == "win32" else signal.SIGINT)
+            child.send_signal(STOP)
         assert await asyncio.to_thread(child.wait, 20) == 0
 
     assert await outcomes(owner) == {stored.id: "succeeded"}
