@@ -19,6 +19,9 @@ MCP_KEY_DIR: Final = "data/mcp-keys"
 # Holds the public key alone, so that a container can be given the folder.
 MCP_PUBLIC_KEY_DIR: Final = f"{MCP_KEY_DIR}/public"
 
+# The passwords of the database logins. Like the keys, one set per machine.
+DATABASE_LOGIN_DIR: Final = "data/database-logins"
+
 
 def path_parts(path: PurePath) -> tuple[str, ...]:
     """Return the case-folded components of a path."""

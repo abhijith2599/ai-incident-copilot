@@ -23,9 +23,11 @@ from pydantic import (
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from copilot.core.constants import DEFAULT_LOG_RETENTION_DAYS, DEFAULT_NOISY_LOGGERS, LogLevelName
+from copilot.core.database_logins import INITIAL_OWNER_PASSWORD, OWNER, database_url, read_password
 from copilot.core.durations import parse_retention
 from copilot.core.paths import (
     ANSWER_DIRS,
+    DATABASE_LOGIN_DIR,
     DEPLOY_REPO_DIR,
     FAULT_STATE_DIR,
     MCP_KEY_DIR,
@@ -38,7 +40,8 @@ from copilot.core.paths import (
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
 # 127.0.0.1, not localhost: Windows tries ::1 first, and Docker publishes on IPv4 only (5 s stall).
-LOCAL_DATABASE_URL = "postgresql+asyncpg://copilot:copilot@127.0.0.1:5433/copilot"
+LOCAL_DATABASE = "127.0.0.1:5433"
+LOCAL_DATABASE_URL = database_url(OWNER, INITIAL_OWNER_PASSWORD, LOCAL_DATABASE)
 LOCAL_REDIS_URL = "redis://127.0.0.1:6379/0"
 LogLevel = Annotated[
     LogLevelName,
@@ -56,6 +59,11 @@ class RunMode(StrEnum):
     SNAPSHOT = "snapshot"
     REPLAY = "replay"
     DEMO = "demo"
+
+
+def _owner_url(data: dict[str, Any]) -> PostgresDsn:
+    password = read_password(data["database_login_dir"], OWNER) or INITIAL_OWNER_PASSWORD
+    return PostgresDsn(database_url(OWNER, password, LOCAL_DATABASE))
 
 
 OFFLINE_MODES = frozenset({RunMode.REPLAY, RunMode.DEMO})
@@ -76,7 +84,14 @@ class Settings(BaseSettings):
     mode: RunMode = RunMode.SNAPSHOT
     allow_live_llm: bool = True
     # Defaults match the local Docker services, so tools that need only API keys run on a fresh .env.
-    database_url: PostgresDsn = PostgresDsn(LOCAL_DATABASE_URL)
+    # Made by scripts/setup_database_logins.py; in a linked worktree this is the main checkout's folder.
+    database_login_dir: Path = Field(
+        default_factory=lambda: main_checkout(BACKEND_ROOT.parent) / DATABASE_LOGIN_DIR
+    )
+    # The owner's. A process with a login of its own is given another URL.
+    database_url: PostgresDsn = Field(default_factory=_owner_url)
+    # Development only: lets api, worker and executor start as the owner, before the logins were set up.
+    dev_allow_database_owner: bool = False
     redis_url: RedisDsn = RedisDsn(LOCAL_REDIS_URL)
     api_host: str = "127.0.0.1"
     api_port: PositiveInt = 8000
@@ -155,7 +170,8 @@ def get_settings() -> Settings:
 
 
 def offline_settings() -> Settings:
-    """Settings of a replay: no `.env` is opened, and no provider key is taken from the environment."""
+    """Settings of a replay: no `.env` and no password is read, and no provider key is taken over."""
     keys = [name for name in Settings.model_fields if name.endswith("_api_key")]
     offline: dict[str, Any] = {"mode": RunMode.REPLAY, "allow_live_llm": False, **dict.fromkeys(keys)}
+    offline["database_url"] = LOCAL_DATABASE_URL  # a replay opens no database
     return Settings(_env_file=None, **offline)

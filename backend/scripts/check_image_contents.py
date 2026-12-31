@@ -1,4 +1,4 @@
-"""Fail when a Docker image could contain eval answers, fault state or signing keys.
+"""Fail when a Docker image could contain eval answers, fault state, signing keys or passwords.
 
 Usage: python scripts/check_image_contents.py [REPO_ROOT]
 Every Dockerfile must not COPY or ADD from a protected directory, and every build context that holds one
@@ -24,6 +24,7 @@ from copilot.core.compose_files import (
 )
 from copilot.core.paths import (
     ANSWER_DIRS,
+    DATABASE_LOGIN_DIR,
     FAULT_STATE_DIR,
     MCP_KEY_DIR,
     SHOP_CONTROL_DIR,
@@ -33,7 +34,7 @@ from copilot.core.paths import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-PROTECTED = (*ANSWER_DIRS, FAULT_STATE_DIR, SHOP_CONTROL_DIR, MCP_KEY_DIR)
+PROTECTED = (*ANSWER_DIRS, FAULT_STATE_DIR, SHOP_CONTROL_DIR, MCP_KEY_DIR, DATABASE_LOGIN_DIR)
 SKIPPED_DIRS = frozenset({".git", ".venv", "node_modules"})
 ANY_DEPTH = "**"
 WILDCARDS = frozenset("*?[")

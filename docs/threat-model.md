@@ -51,14 +51,20 @@ attacked again and have tests.
 - Free text of a visible service can mention a hidden one, so a role that must not learn about a service should not read
   the logs of its callers.
 - The audit log holds tool calls. Rejected tokens and requests for the tool list are not in it, and calls over the rate
-  limit leave one row per minute and subject. The server's own database login owns the table and could remove the triggers.
+  limit leave one row per minute and subject. Once `scripts/setup_database_logins.py` was run, the
+  server's own database login can only add rows and fill in outcomes. Before that it is the owner and could remove the triggers.
 - Both roles that ship today may see every service of the demo shop, so hiding services has no effect there yet.
 - There is no TLS. The server is meant for the local machine or behind a proxy that adds it.
 - A token can't be revoked before it expires.
 - **The compose stack is a local demo, not a production network.** Separate compose networks hide names, not
   addresses: on Docker Desktop a container can still reach published host ports and the addresses of other networks. So
-  the shop could connect to the tool server and, with the default local password, to its database and forge audit rows. The token protects the tools; a real deployment also needs its own network,
-  its own database password and a login that can only add audit rows and their outcome.
+  the shop could connect to the tool server and, while the password of a fresh checkout is in use, to its database and
+  forge audit rows. The token protects the tools and the set-up of the logins the database; a real deployment also
+  needs its own network.
+- The files with the passwords of the logins lie side by side on the laptop, in a folder that other accounts cannot open
+  (the set-up refuses one that they can). Every program of the user, and every administrator, can read them all, so the
+  logins separate the containers from each other, not native processes. Whoever may write to the folder above can still
+  put another one in its place, which stops the processes but opens nothing.
 - Many subjects with valid tokens can together take all places for calls. Tokens are given out by the operator.
 - A client that keeps reconnecting can fill the connection limit for up to ten seconds at a time.
 - The rate limit lives in the process: a second instance would have its own.

@@ -1,4 +1,4 @@
-"""Fail when a compose file exposes eval answers, fault state or signing keys to a container.
+"""Fail when a compose file exposes eval answers, fault state, signing keys or passwords to a container.
 
 Usage: python scripts/check_no_ground_truth_mounts.py [COMPOSE_FILE ...]
 With no arguments it checks every infra/compose*.y*ml at the repo root. Exit code 1 on findings.
@@ -6,9 +6,10 @@ With no arguments it checks every infra/compose*.y*ml at the repo root. Exit cod
 A bind source is rejected when it is, contains or lies inside `evals/` or `backend/data/`, so a mounted
 parent directory is caught too. The fault injector's runtime state and the shop's control folder are
 closed to every service but the ones acted on. Of the signing keys only the folder of the public one may
-be mounted. The tool server and its migration must also get no `env_file` and no variable that names a
-key, so provider keys and the private key stay out. Constructs that pull configuration from elsewhere are
-findings, because they cannot be checked.
+be mounted, and of the database passwords nothing: each service gets its own URL as a variable. The tool
+server and its migration must also get no `env_file` and no variable that names a key, so provider keys and
+the private key stay out. Constructs that pull configuration from elsewhere are findings, because they
+cannot be checked.
 """
 
 import re
@@ -28,6 +29,7 @@ from copilot.core.compose_files import (
 )
 from copilot.core.paths import (
     ANSWER_DIRS,
+    DATABASE_LOGIN_DIR,
     FAULT_STATE_DIR,
     MCP_KEY_DIR,
     MCP_PUBLIC_KEY_DIR,
@@ -78,7 +80,9 @@ def exposes_protected_path(
     resolved = resolve_source(source, compose_dir)
     if resolved is None:
         return "cannot be verified"
-    protected = [*ANSWER_DIRS, *([] if may_read_fault_state else [FAULT_STATE_DIR, SHOP_CONTROL_DIR])]
+    protected = [*ANSWER_DIRS, DATABASE_LOGIN_DIR]
+    if not may_read_fault_state:
+        protected += [FAULT_STATE_DIR, SHOP_CONTROL_DIR]
     public_keys = [path_parts(path) for _, path in protected_paths(repo_root, MCP_PUBLIC_KEY_DIR)]
     if path_parts(resolved) not in public_keys:
         protected.append(MCP_KEY_DIR)

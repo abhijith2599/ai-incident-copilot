@@ -50,6 +50,19 @@ docker compose -f infra/compose.yaml --profile core up -d --wait
 ```
 All services should report healthy.
 
+Until now every process enters the database as its owner, with the password of a fresh checkout. This gives each
+process a login of its own and the owner a password that nobody can guess:
+```powershell
+uv run --directory backend python scripts/setup_database_logins.py
+docker compose --env-file data/database-logins/compose.env -f infra/compose.yaml --profile core up -d --wait
+```
+- The passwords are in `data/database-logins/`, which git and Docker ignore and other accounts
+  of the laptop cannot open. The command prints none.
+- From then on, every compose command for `core` needs that `--env-file`; without it `migrate` stops with a wrong password.
+- `copilot run`, `alembic` and the tests find the owner's password by themselves. Remove `DATABASE_URL` from `.env` if
+  it is set there.
+- Run the command again after `docker compose down -v` or on another volume. It keeps the passwords and sets them again.
+
 ## 6. Run the agent (optional)
 `copilot run` diagnoses the alert of a recorded incident. It needs:
 - the `core` stack of step 5: Postgres with its tables and the tool server,
