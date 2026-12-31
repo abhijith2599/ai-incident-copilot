@@ -1,0 +1,31 @@
+# The queries of backend/src/copilot/engine/telemetry/sources/health.py on known traffic: 3 checkouts in 10 s, one
+# of them failing, each between 0.5 and 0.75 s. backend/tests keeps the text here and in the code the same.
+evaluation_interval: 10s
+fuzzy_compare: true
+
+tests:
+  - name: health_queries_count_requests_errors_and_the_median
+    interval: 10s
+    input_series:
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="201"}'
+        values: 0+2x30
+      - series: 'http_server_request_duration_seconds_count{service_name="gateway", http_route="/checkout", http_response_status_code="502"}'
+        values: 0+1x30
+      - series: 'http_server_request_duration_seconds_count{service_name="orders", http_route="/checkout", http_response_status_code="502"}'
+        values: 0+50x30
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="0.5"}'
+        values: 0x30
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="0.75"}'
+        values: 0+3x30
+      - series: 'http_server_request_duration_seconds_bucket{service_name="gateway", http_route="/checkout", http_response_status_code="201", le="+Inf"}'
+        values: 0+3x30
+    promql_expr_test:
+      - expr: 'sum by (http_route) (rate(http_server_request_duration_seconds_count{service_name="gateway"}[60s]))'
+        eval_time: 5m
+        exp_samples: [{labels: '{http_route="/checkout"}', value: 0.3}]
+      - expr: 'sum by (http_route) (rate(http_server_request_duration_seconds_count{service_name="gateway", http_response_status_code=~"5.."}[60s]))'
+        eval_time: 5m
+        exp_samples: [{labels: '{http_route="/checkout"}', value: 0.1}]
+      - expr: 'histogram_quantile(0.5, sum by (http_route, le) (rate(http_server_request_duration_seconds_bucket{service_name="gateway"}[60s])))'
+        eval_time: 5m
+        exp_samples: [{labels: '{http_route="/checkout"}', value: 0.625}]
