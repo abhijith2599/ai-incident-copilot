@@ -8,7 +8,12 @@ from copilot.core.errors import AppError, DatabaseLostError
 from copilot.core.logging import get_logger
 from copilot.core.messages import CoreMessages
 from copilot.engine.agent.contracts import AgentDeps, RunReport, RunRequest, RunStatus, RunStop
-from copilot.engine.agent.errors import RunNotStoredError, RunTimeoutError, ToolAccessError
+from copilot.engine.agent.errors import (
+    RunEndedElsewhereError,
+    RunNotStoredError,
+    RunTimeoutError,
+    ToolAccessError,
+)
 from copilot.engine.agent.graph import Progress, run_graph
 from copilot.engine.agent.report import INTERRUPTED
 from copilot.engine.llm_gateway.errors import LlmDeferredError
@@ -28,6 +33,7 @@ async def run_agent(request: RunRequest, deps: AgentDeps) -> RunReport:
         DatabaseLostError: The store failed before there was a diagnosis to show.
         LlmDeferredError: No model could answer.
         NoOverviewError: The tools know nothing about the time of the alert.
+        RunEndedElsewhereError: Another process ended the run before there was a diagnosis to show.
         RunNotStoredError: The report is in the error, but not in the store.
         RunTimeoutError: The run took longer than `deps.max_seconds`.
         StaleRecordingError: A replay does not match its recording.
@@ -71,7 +77,13 @@ async def _diagnose(request: RunRequest, deps: AgentDeps) -> RunReport:
     progress = Progress()
     try:
         return await _within_time(request, deps, progress)
-    except (DatabaseLostError, LlmDeferredError, RunTimeoutError, ToolAccessError) as error:
+    except (
+        DatabaseLostError,
+        LlmDeferredError,
+        RunEndedElsewhereError,
+        RunTimeoutError,
+        ToolAccessError,
+    ) as error:
         _, stop = _ending(error)
         report = None if request.pinned else progress.first_diagnosis(stop.code)
         if report is None:

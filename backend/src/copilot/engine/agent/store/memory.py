@@ -5,7 +5,8 @@ from dataclasses import dataclass, field
 from uuid import UUID
 
 from copilot.engine.agent.contracts import Evidence, RunReport, RunRequest, RunStatus, RunStop
-from copilot.engine.agent.store.rules import EXISTS, NOT_RUNNING, check_end, check_evidence
+from copilot.engine.agent.errors import RunEndedElsewhereError
+from copilot.engine.agent.store.rules import EXISTS, check_end, check_evidence
 from copilot.engine.llm_gateway.contracts import Route
 
 
@@ -67,5 +68,5 @@ class InMemoryRunStore:
     def _running(self, run_id: UUID) -> StoredRun:
         run = self._runs.get(run_id)
         if run is None or run.status is not RunStatus.RUNNING:
-            raise ValueError(NOT_RUNNING)
+            raise RunEndedElsewhereError
         return run

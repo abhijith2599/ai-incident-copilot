@@ -183,7 +183,8 @@ class RunStore(Protocol):
         """Append answers in this order. An id that the run already has is skipped, not an error.
 
         Raises:
-            ValueError: There is no such run, or it has ended.
+            RunEndedElsewhereError: There is no such run, or it has ended.
+            ValueError: The database would refuse the text.
         """
         ...
 
@@ -193,7 +194,8 @@ class RunStore(Protocol):
         """End the run: with a report for the statuses in `REPORTED`, with `stop` for the other two.
 
         Raises:
-            ValueError: There is no such run, it has ended, or the status does not fit to the rest.
+            RunEndedElsewhereError: There is no such run, or it has ended.
+            ValueError: The status does not fit to the rest.
         """
         ...
 

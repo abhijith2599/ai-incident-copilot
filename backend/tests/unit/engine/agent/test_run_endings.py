@@ -11,7 +11,7 @@ from structlog.testing import capture_logs
 from copilot.core.errors import DatabaseLostError
 from copilot.engine.agent import run as run_module
 from copilot.engine.agent.contracts import Evidence, RunReport, RunRequest, RunStatus, RunStop
-from copilot.engine.agent.errors import RunNotStoredError, RunTimeoutError
+from copilot.engine.agent.errors import RunEndedElsewhereError, RunNotStoredError, RunTimeoutError
 from copilot.engine.agent.run import run_agent
 from copilot.engine.agent.store import InMemoryRunStore
 from copilot.engine.llm_gateway.contracts import CallKey, ChatRequest, ChatResponse, Route
@@ -225,6 +225,37 @@ async def test_a_pinned_run_without_its_database_gives_no_report() -> None:
 
     [stored] = store.entries()
     assert (stored.status, stored.stop) == (RunStatus.FAILED, RunStop(code="database_lost"))
+
+
+class EndedMeanwhile(InMemoryRunStore):
+    """Another process takes the run for abandoned after `rounds` stored answers."""
+
+    def __init__(self, rounds: int) -> None:
+        super().__init__()
+        self._rounds = rounds
+
+    async def add_evidence(self, run_id: UUID, items: Sequence[Evidence]) -> None:
+        self._rounds -= 1
+        if self._rounds < 0 and self.get(run_id).status is RunStatus.RUNNING:
+            await self.finish(run_id, RunStatus.DEFERRED, stop=RunStop(code="abandoned"))
+        await super().add_evidence(run_id, items)
+
+
+async def test_a_first_diagnosis_survives_when_another_process_ends_the_run() -> None:
+    store = EndedMeanwhile(rounds=2)
+
+    with pytest.raises(RunNotStoredError) as caught:
+        await two_rounds(store, pinned=False)
+
+    assert caught.value.report.second_round_problem == "agent.run_ended_elsewhere"
+    [stored] = store.entries()
+    assert (stored.status, stored.stop) == (RunStatus.DEFERRED, RunStop(code="abandoned"))
+
+
+@pytest.mark.parametrize(("rounds", "pinned"), [(0, False), (2, True)])
+async def test_without_a_diagnosis_to_keep_the_reason_is_named(rounds: int, pinned: bool) -> None:
+    with pytest.raises(RunEndedElsewhereError, match="Another process has ended this run"):
+        await two_rounds(EndedMeanwhile(rounds), pinned=pinned)
 
 
 async def test_a_store_that_never_answers_is_a_lost_database(monkeypatch: pytest.MonkeyPatch) -> None:
