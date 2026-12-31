@@ -124,7 +124,9 @@ async def set_up(url: URL, folder: Path, logins: Mapping[DatabaseLogin, str]) ->
 def _own_folder(folder: Path) -> Iterator[None]:
     try:
         ensure_private_folder(folder)
-        with exclusive_lock(folder / _LOCK_NAME):
+        lock = folder / _LOCK_NAME
+        lock.touch(mode=0o600)  # else the next run would find a file that is open to others
+        with exclusive_lock(lock):
             yield
     except OpenFolderError as error:
         raise SetupFailedError(str(error)) from None

@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 from copilot.core.config import get_settings
 from copilot.core.database_logins import DatabaseLogin, read_password
 from scripts.private_folder import ensure_private_folder
-from scripts.setup_database_logins import SetupFailedError, set_up
+from scripts.setup_database_logins import SetupFailedError, set_up, write_secret
 from tests.integration.postgres.conftest import run_as_admin
 
 pytestmark = pytest.mark.integration
@@ -104,7 +104,7 @@ async def test_an_interrupted_set_up_is_finished_by_the_next(
     kept = uuid4().hex
     # The files were written, and then the database went away.
     ensure_private_folder(tmp_path)
-    (tmp_path / f"{owner}.password").write_text(f"{kept}\n", encoding="utf-8")
+    write_secret(tmp_path / f"{owner}.password", f"{kept}\n")
 
     await set_up(url.set(password=kept), tmp_path, names)  # as the settings read it
 
@@ -163,6 +163,7 @@ async def test_a_second_set_up_at_the_same_time_is_refused(server: tuple[URL, Na
     url, names = server
     folder = tmp_path
     ensure_private_folder(folder)
+    write_secret(folder / "setup.lock", "")
 
     with exclusive_lock(folder / "setup.lock"), pytest.raises(SetupFailedError, match="Another set-up"):
         await set_up(url, folder, names)
