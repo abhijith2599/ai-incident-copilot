@@ -55,16 +55,18 @@ def test_a_worker_that_cannot_start_says_so(
 
 
 def test_a_signal_ends_the_process_cleanly() -> None:
-    on_windows = sys.platform == "win32"
-    # A group of its own, or the signal would reach the tests as well.
-    flags = subprocess.CREATE_NEW_PROCESS_GROUP if sys.platform == "win32" else 0
+    if sys.platform == "win32":
+        # A group of its own, or the signal would reach the tests as well.
+        flags, number = subprocess.CREATE_NEW_PROCESS_GROUP, signal.CTRL_BREAK_EVENT
+    else:
+        flags, number = 0, signal.SIGTERM
     child = subprocess.Popen(  # noqa: S603  our own script
         [sys.executable, "-c", SCRIPT], stdout=subprocess.PIPE, text=True, creationflags=flags
     )
     assert child.stdout is not None
     assert child.stdout.readline().strip() == "ready"
 
-    child.send_signal(signal.CTRL_BREAK_EVENT if on_windows else signal.SIGTERM)
+    child.send_signal(number)
 
     out, _ = child.communicate(timeout=30)
     assert (child.returncode, out.strip()) == (0, "cleaned up")
