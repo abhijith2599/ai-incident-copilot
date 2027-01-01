@@ -69,10 +69,15 @@ class Attempt:
             return self._skipped(reason)
         return await self._ask_the_agent(alert)
 
+    @property
+    def has_report(self) -> bool:
+        """Whether the models have done their part."""
+        return self._store is not None and self._store.end is not None and self._store.end.report is not None
+
     def stopped(self) -> RunEnd:
         """The end of a run that was cancelled."""
         held = self._store.end if self._store else None
-        return _INTERRUPTED if held is None or held.report is not None else held
+        return _INTERRUPTED if held is None or self.has_report else held
 
     def _skipped(self, code: str) -> AttemptEnd:
         # The attempt before may have asked a model, and such a job is never called skipped.

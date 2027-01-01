@@ -140,6 +140,10 @@ class Workflow:
         async with self.owner.sessions() as session:
             return (await session.scalars(select(RunJobRow).order_by(RunJobRow.created_at))).all()
 
+    async def ends(self) -> list[tuple[str, str | None]]:
+        """How each job ended, or its status."""
+        return [(job.status, job.end_code) for job in await self.jobs()]
+
     async def incidents(self) -> Sequence[IncidentRow]:
         async with self.owner.sessions() as session:
             return (await session.scalars(select(IncidentRow).order_by(IncidentRow.opened_at))).all()

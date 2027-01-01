@@ -13,6 +13,8 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from copilot.core.config import get_settings
+from copilot.worker import confirm, ending, lease, service
+from tests.integration.postgres.worker_parts import Shop
 from tests.integration.postgres.workflow_parts import Workflow
 
 BACKEND_ROOT = Path(__file__).resolve().parents[3]
@@ -98,3 +100,19 @@ async def workflow(copied_database: str) -> AsyncIterator[Workflow]:
     workflow = Workflow()
     yield workflow
     await workflow.close()
+
+
+@pytest.fixture
+async def shop(workflow: Workflow, monkeypatch: pytest.MonkeyPatch) -> Shop:
+    """A worker that does not wait long."""
+    for module, name in (
+        (confirm, "LOOK_AGAIN_S"),
+        (confirm, "PROMETHEUS_AGAIN_S"),
+        (ending, "STORE_AGAIN_S"),
+        (lease, "RENEW_AGAIN_S"),
+        (lease, "RENEW_EVERY_S"),
+        (service, "POLL_EVERY_S"),
+        (service, "LOOK_EVERY_S"),
+    ):
+        monkeypatch.setattr(module, name, 0.05)
+    return await Shop.open(workflow)

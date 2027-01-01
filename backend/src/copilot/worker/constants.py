@@ -9,6 +9,7 @@ RENEW_AGAIN_S: Final = 5.0  # after the database did not answer
 MAX_RUNS: Final = 2
 POLL_EVERY_S: Final = 2.0
 STOP_WITHIN_S: Final = 20.0  # what a cancelled run may take to clean up
+FINISH_WITHIN_S: Final = 10.0  # what is left after the report, when the worker has to stop
 DATABASE_SECONDS: Final = 10.0
 
 DATA_LAG: Final = timedelta(seconds=15)  # by then all decisive lines of the last moments were stored

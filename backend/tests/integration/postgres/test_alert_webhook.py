@@ -14,6 +14,7 @@ from copilot.engine.actions import Outcome
 from copilot.engine.actions.models import ActionDecisionRow, ActionExecutionRow, ActionProposalRow
 from copilot.engine.incidents import EventKind, IncidentStatus
 from copilot.engine.incidents.models import IncidentAlertRow, IncidentRow, RunJobRow
+from copilot.features.alerts.repository import AlertRepository
 from copilot.features.alerts.schemas import Notification
 from copilot.features.alerts.service import AlertParts, take_notification
 from tests.integration.postgres.workflow_parts import ERRORS, LATENCY, RowEventLog, Workflow, seconds_ago
@@ -120,12 +121,14 @@ async def test_a_later_alert_does_not_withdraw_fresh_options(
     assert len(await workflow.jobs()) == jobs
 
 
-async def test_a_run_that_ends_at_this_moment_counts(webhook: Webhook, workflow: Workflow) -> None:
+async def test_a_job_that_is_skipped_at_this_moment_does_not_count(
+    webhook: Webhook, workflow: Workflow
+) -> None:
     await webhook.send(firing(ERRORS))
-    done = {"status": "done", "attempts": 1, "run_id": uuid4(), "finished_at": seconds_ago(0)}
+    skipped = {"status": "skipped", "finished_at": seconds_ago(0), "end_code": "cooldown"}
 
     async with transaction(workflow.owner.sessions) as session:
-        await session.execute(update(RunJobRow).values(**done))
+        await session.execute(update(RunJobRow).values(**skipped))
         sending = asyncio.create_task(webhook.send(firing(LATENCY)))
         await asyncio.sleep(0.5)
         # The incident is free: a worker takes its lock after the one of the job.
@@ -133,7 +136,7 @@ async def test_a_run_that_ends_at_this_moment_counts(webhook: Webhook, workflow:
         await session.execute(update(IncidentRow).values(last_event=IncidentRow.last_event))
     await sending
 
-    assert len(await workflow.jobs()) == 1
+    assert [job.status for job in await workflow.jobs()] == ["skipped", "waiting"]
 
 
 async def test_an_alert_that_joins_a_closing_incident_opens_a_new_one(
@@ -150,6 +153,26 @@ async def test_an_alert_that_joins_a_closing_incident_opens_a_new_one(
     old, new = await workflow.incidents()
     assert [old.status, new.status] == ["resolved", "open"]
     assert (await workflow.kinds(old.id)).count(JOINED) == 1
+    assert await workflow.kinds(new.id) == [OPENED, JOINED, QUEUED]
+
+
+async def test_an_incident_that_closes_before_the_alert_is_stored_is_noticed(
+    webhook: Webhook, workflow: Workflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old = await workflow.incident()
+    follows_an_action = AlertRepository.follows_an_action
+
+    async def closed_first(rows: AlertRepository, starts_at: datetime) -> bool:
+        closed = IncidentStatus.RESOLVED.value
+        await workflow.change(IncidentRow, IncidentRow.id == old, status=closed)
+        return await follows_an_action(rows, starts_at)
+
+    monkeypatch.setattr(AlertRepository, "follows_an_action", closed_first)
+
+    await webhook.send(firing())
+
+    _, new = await workflow.incidents()
+    assert await workflow.kinds(old) == []
     assert await workflow.kinds(new.id) == [OPENED, JOINED, QUEUED]
 
 

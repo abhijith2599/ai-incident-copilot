@@ -7,7 +7,7 @@ from copilot.core.errors import DatabaseLostError
 from copilot.core.logging import bind_log_context, get_logger
 from copilot.engine.incidents import Job, JobEnd, JobStatus, Lease, LeaseLostError
 from copilot.worker.attempt import Attempt, AttemptEnd
-from copilot.worker.constants import STOP_WITHIN_S
+from copilot.worker.constants import FINISH_WITHIN_S, STOP_WITHIN_S
 from copilot.worker.ending import AlertJoinedMeanwhileError, give_back, store_end
 from copilot.worker.lease import keep_lease
 from copilot.worker.parts import WorkerParts
@@ -44,6 +44,10 @@ async def _is_over(
     running = asyncio.create_task(attempt.run())
     try:
         await asyncio.wait({running, keeper, stopping}, return_when=asyncio.FIRST_COMPLETED)
+        if attempt.has_report and not keeper.done():  # too dear to be done again for a stop
+            await asyncio.wait(
+                {running, keeper}, timeout=FINISH_WITHIN_S, return_when=asyncio.FIRST_COMPLETED
+            )
     finally:
         was_finished = running.done()
         await _cancelled(running)
