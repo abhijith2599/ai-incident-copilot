@@ -112,7 +112,8 @@ services:
       migrate: {condition: service_completed_successfully}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/healthz', timeout=3)"]
-      interval: 10s
+      # Each check starts Python, which a small laptop feels.
+      interval: 30s
       timeout: 5s
       retries: 10
       start_period: 20s
@@ -150,7 +151,7 @@ services:
       mcp: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-m", "copilot.worker", "--check"]
-      interval: 30s
+      interval: 60s
       timeout: 20s
       retries: 3
       start_period: 30s
@@ -419,7 +420,7 @@ services:
       - ./alertmanager:/etc/alertmanager:ro
       # The folder, because Docker would make one in place of a missing file. Empty until the token is made.
       - ${WEBHOOK_TOKEN_DIR:-../data/webhook-token}:/run/webhook:ro
-    tmpfs: [/alertmanager]
+    tmpfs: ["/alertmanager:mode=1777"]  # its user is not root and keeps there what it has sent
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/ready"]
       interval: 5s
