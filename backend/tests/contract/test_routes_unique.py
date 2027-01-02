@@ -12,3 +12,9 @@ def test_every_method_and_path_is_unique() -> None:
     ]
     assert len(declared) == len(set(declared))
     assert declared  # the app exposes at least the health routes
+
+
+def test_every_operation_id_is_unique() -> None:
+    paths = create_app(Settings()).openapi()["paths"]
+    ids = [operation["operationId"] for operations in paths.values() for operation in operations.values()]
+    assert len(ids) == len(set(ids))
