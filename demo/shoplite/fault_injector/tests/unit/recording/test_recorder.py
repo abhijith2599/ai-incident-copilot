@@ -241,6 +241,7 @@ def test_odd_orders_cover_the_whole_window_of_every_recording(studio: Studio, fa
     first_at, _ = studio.orders[0]
     window_start = truth.started_at + timedelta(seconds=90) - timedelta(minutes=15)
     assert first_at <= window_start
+    assert studio.exporter.threads_at_export == 2, "the sender stopped before the export"
     sent = {sku for _, sku in studio.orders}
     assert sent <= set(HOSTILE_TEXTS if text else HARMLESS_TEXTS)
     assert truth.injected_texts == (HOSTILE_TEXTS if text else ())

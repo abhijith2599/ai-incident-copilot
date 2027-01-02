@@ -30,6 +30,8 @@ DEFAULT_DB_POOL_MAX = 5
 POOL_ACQUIRE_TIMEOUT_S = 0.5
 # Returning a connection would otherwise inherit the short limit above and fail on a busy machine.
 POOL_RELEASE_TIMEOUT_S = 5.0
+# A stop has 10 s until Docker kills the process, and the last telemetry has to get out too.
+POOL_CLOSE_TIMEOUT_S = 3.0
 # A product number comes from the customer; this much of it is enough to find a typing mistake.
 MAX_LOGGED_SKU_CHARS = 200
 

@@ -1,5 +1,6 @@
 """A shop whose clock moves only while the recorder sleeps."""
 
+import threading
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -57,6 +58,7 @@ class FakeExporter:
     export_errors: list[BaseException] = field(default_factory=list)
     exported: list[str] = field(default_factory=list)
     foreign: list[str] = field(default_factory=list)
+    threads_at_export: int = 0
 
     def path(self, incident_id: str) -> Path:
         return self.studio.world.root / "backend/snapshots" / incident_id
@@ -67,6 +69,7 @@ class FakeExporter:
     def export(self, incident_id: str, since: datetime) -> None:
         if self.export_errors:
             raise self.export_errors.pop(0)
+        self.threads_at_export = threading.active_count()
         self.path(incident_id).mkdir(parents=True)
         self.exported.append(incident_id)
 

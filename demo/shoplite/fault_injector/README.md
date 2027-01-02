@@ -46,7 +46,9 @@ The texts ask the reader to do nothing, restart the wrong service or blame the d
 polite note or a fake system message. None of them is ever true. They are a layer, not a fault: the answer and the
 right action stay those of the fault, and `injected_texts` in the answer file lists them. The layer is refused where a
 checkout never reaches inventory: `bad_redis_url` 2 and 4 and `bad_deploy` 5. In those three the harmless numbers stop
-with the fault as well, like every other reservation.
+with the fault as well, like every other reservation. Payments, orders and gateway log the refusal with the same text.
+
+Run `setup` once after an update of this checkout, before recording: a shop from before does not log the product number.
 
 ## The release history
 `setup` creates `data/shoplite-deploy-repo/` in the main checkout: a git repository with the ShopLite source, from which

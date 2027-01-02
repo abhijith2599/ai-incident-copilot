@@ -32,4 +32,4 @@ every five minutes and carries on.
 Baseline load: `load/locustfile.py` (7 product reads : 3 checkouts), run from the Locust image; results are in
 [docs/benchmarks/shoplite-baseline.md](../../docs/benchmarks/shoplite-baseline.md).
 
-Accepted demo behaviour: there is no cross-service compensation. If orders fails after payments charged and inventory reserved, the charge and the reservation stay (the idempotency key is released so the shopper can retry).
+Accepted demo behaviour: there is no cross-service compensation. If orders fails after payments charged and inventory reserved, the charge and the reservation stay (the idempotency key is released so the shopper can retry). A payment whose last update finds no free connection stays `pending`, and its retries get a 409.

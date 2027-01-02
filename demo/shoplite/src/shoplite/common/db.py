@@ -1,13 +1,19 @@
 """Connection helpers for Postgres and Redis, opened and closed with the app's lifespan."""
 
+import asyncio
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 import asyncpg
 from redis.asyncio import Redis
 
 from shoplite.common.cache import RedisCache
-from shoplite.common.constants import DB_POOL_MIN, POOL_ACQUIRE_TIMEOUT_S, POOL_RELEASE_TIMEOUT_S
+from shoplite.common.constants import (
+    DB_POOL_MIN,
+    POOL_ACQUIRE_TIMEOUT_S,
+    POOL_CLOSE_TIMEOUT_S,
+    POOL_RELEASE_TIMEOUT_S,
+)
 from shoplite.common.settings import ShopLiteSettings, require
 
 
@@ -20,7 +26,9 @@ async def postgres_pool(settings: ShopLiteSettings) -> AsyncIterator[asyncpg.Poo
     try:
         yield pool
     finally:
-        await pool.close()
+        # It waits for borrowed connections, and cuts them off when it is cancelled.
+        with suppress(TimeoutError):
+            await asyncio.wait_for(pool.close(), POOL_CLOSE_TIMEOUT_S)
 
 
 @asynccontextmanager
