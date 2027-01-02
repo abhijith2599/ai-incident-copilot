@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from copilot.commands.interrupts import run_until_done
 from copilot.commands.messages import CommandMessages
+from copilot.commands.options import options_of_recording, options_text
 from copilot.commands.record import record_run
 from copilot.commands.replay import replay_file
 from copilot.commands.report_text import report_text
@@ -45,6 +46,7 @@ _NEEDS_A_PERSON: Final = frozenset(
         DeferReason.REQUEST_TOO_LARGE,
     }
 )
+_OFFLINE: Final = frozenset({"replay", "options"})
 log = get_logger(__name__)
 
 
@@ -53,7 +55,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     _print_everything()
     try:
-        settings = offline_settings() if args.command == "replay" else get_settings()
+        settings = offline_settings() if args.command in _OFFLINE else get_settings()
     except ValidationError as error:
         _tell(CommandMessages.BAD_SETTINGS.format(names=_names(error)))
         return EXIT_FAILED
@@ -94,6 +96,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     replay = commands.add_parser("replay", help="repeat a recorded run offline and compare the report")
     replay.add_argument("file", type=Path)
+    options = commands.add_parser("options", help="show the actions that a recorded run leads to, offline")
+    options.add_argument("file", type=Path)
     record = commands.add_parser("record", help="write a stored run to a file for `replay`")
     record.add_argument("run_id", type=UUID)
     record.add_argument("file", type=Path)
@@ -106,6 +110,8 @@ def _command(args: argparse.Namespace, settings: Settings) -> Coroutine[Any, Any
         return _run(settings, args.snapshot, pinned=args.pinned)
     if args.command == "replay":
         return _replay(settings, args.file)
+    if args.command == "options":
+        return _options(settings, args.file)
     return _record(settings, args.run_id, args.file, overwrite=args.overwrite)
 
 
@@ -134,6 +140,11 @@ async def _replay(settings: Settings, path: Path) -> int:
     for difference in replayed.differences:
         _tell(f"- {difference}")
     return EXIT_FAILED
+
+
+async def _options(settings: Settings, path: Path) -> int:
+    _show(options_text(await options_of_recording(settings, path)))
+    return EXIT_OK
 
 
 async def _record(settings: Settings, run_id: UUID, path: Path, *, overwrite: bool) -> int:
