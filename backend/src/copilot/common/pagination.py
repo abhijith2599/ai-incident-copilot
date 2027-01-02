@@ -2,7 +2,7 @@
 
 import base64
 import binascii
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from pydantic import BaseModel
@@ -35,9 +35,10 @@ def decode_cursor(cursor: str) -> tuple[datetime, UUID]:
     try:
         text = base64.urlsafe_b64decode(cursor.encode("ascii")).decode("ascii")
         moment, _, row_id = text.partition(_SEPARATOR)
-        found = datetime.fromisoformat(moment), UUID(row_id)
-    except (UnicodeError, ValueError, binascii.Error):
+        found, known = datetime.fromisoformat(moment), UUID(row_id)
+        if found.tzinfo is None:
+            raise ValueError
+        # The overflow is a time near year 1 or 9999 that has no date in UTC; the database would fail on it.
+        return found.astimezone(UTC), known
+    except (UnicodeError, ValueError, OverflowError, binascii.Error):
         raise RequestInvalidError("The cursor is not valid.") from None
-    if found[0].tzinfo is None:
-        raise RequestInvalidError("The cursor is not valid.")
-    return found

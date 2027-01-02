@@ -9,12 +9,13 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 
 from copilot.core.db import transaction
 from copilot.engine.actions import Proposal
 from copilot.engine.actions.models import ActionDecisionRow
 from copilot.engine.incidents.event_log import PostgresEventLog
+from copilot.engine.incidents.models import IncidentRow
 from tests.integration.postgres.api_rows import (
     add_execution,
     add_incident,
@@ -151,3 +152,18 @@ async def test_what_is_no_longer_open_cannot_be_decided(api: Api) -> None:
         assert (await decide(client, claimed)).status_code == HTTPStatus.OK
         await add_execution(api.owner, claimed)
         assert problem(await decide(client, claimed)) == NOT_OPEN
+
+
+async def test_a_decision_waits_for_a_close_that_is_under_way(api: Api) -> None:
+    incident_id, (rollback, _) = await offer(api)
+    closed = update(IncidentRow).where(IncidentRow.id == incident_id).values(status="resolved")
+
+    async with api.client(api.responder) as client:
+        async with transaction(api.owner.sessions) as session:
+            await session.execute(closed)
+            answer = asyncio.create_task(decide(client, rollback))
+            await asyncio.sleep(0.5)
+            assert not answer.done()
+        assert problem(await answer) == NOT_OPEN
+
+    assert await stored(api) == []

@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
 
+from copilot.common.body_limit import BodyLimit
 from copilot.common.http import register_http_layer
 from copilot.common.openapi import use_problem_media_type
 from copilot.common.origin_guard import OriginGuard
@@ -53,7 +54,8 @@ def create_app(
     )
     app.state.settings, app.state.database, app.state.job_queue = settings, database, job_queue
     setup_access(app)
-    # Added first, so it runs inside the middleware that gives a request its id and logs it.
+    # These two are added first, so they run inside the middleware that gives a request its id and logs it.
+    app.add_middleware(BodyLimit)
     app.add_middleware(OriginGuard, hosts=settings.api_allowed_hosts, origins=settings.api_allowed_origins)
     register_http_layer(app)
     for router in _ROUTERS:

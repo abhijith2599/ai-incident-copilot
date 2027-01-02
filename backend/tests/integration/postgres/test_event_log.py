@@ -2,8 +2,10 @@
 
 import asyncio
 from collections.abc import AsyncIterator
+from typing import Any
 from uuid import UUID, uuid4
 
+import asyncpg
 import pytest
 from sqlalchemy import make_url, text, update
 
@@ -157,5 +159,26 @@ async def test_without_a_listener_the_poll_wakes_the_reader() -> None:
         with signals.subscribe(uuid4()) as reader:
             await asyncio.wait_for(reader.wait(), 2)
         assert not signals.is_listening.is_set()
+    finally:
+        await signals.close()
+
+
+async def test_an_unexpected_error_does_not_end_the_listener(
+    migrated_database: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connect, calls = asyncpg.connect, 0
+
+    async def fails_once(*args: Any, **options: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise RuntimeError
+        return await connect(*args, **options)
+
+    monkeypatch.setattr(asyncpg, "connect", fails_once)
+    signals = EventSignals(plain_dsn(migrated_database), poll_s=NEVER, reconnect_s=0.1)
+    signals.start()
+    try:
+        await asyncio.wait_for(signals.is_listening.wait(), 10)
     finally:
         await signals.close()
