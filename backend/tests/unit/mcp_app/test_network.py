@@ -21,7 +21,7 @@ def _networks() -> dict[str, set[str]]:
     }
 
 
-@pytest.mark.parametrize("protected", ["mcp", "postgres"])
+@pytest.mark.parametrize("protected", ["mcp", "postgres", "api", "worker"])
 def test_27_the_shop_shares_no_network_with(protected: str) -> None:
     networks = _networks()
 
@@ -29,10 +29,10 @@ def test_27_the_shop_shares_no_network_with(protected: str) -> None:
         assert not networks[name] & networks[protected], name
 
 
-def test_27_the_tool_server_reaches_its_backends_and_the_api_reaches_both() -> None:
+def test_27_the_tool_server_reaches_its_backends_and_the_others_reach_it() -> None:
     networks = _networks()
 
-    for name in (*BACKENDS, "api"):
+    for name in (*BACKENDS, "api", "worker"):
         assert networks[name] & networks["mcp"], name
     assert networks["migrate"] & networks["postgres"]
     assert networks["api"] & networks["postgres"]

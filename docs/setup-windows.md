@@ -54,7 +54,7 @@ nobody can guess. The API does not start as the owner:
 ```powershell
 uv run --directory backend python scripts/setup_database_logins.py
 uv run --directory backend python scripts/create_webhook_token.py
-docker compose --env-file data/database-logins/compose.env -f infra/compose.yaml --profile core up -d --wait
+docker compose --env-file .env --env-file data/database-logins/compose.env -f infra/compose.yaml --profile core up -d --build --wait
 ```
 All services should report healthy.
 - The second command makes the token with which Alertmanager reports alerts to the API. Without it both run, but every
@@ -62,7 +62,8 @@ All services should report healthy.
   prints.
 - The passwords are in `data/database-logins/`, which git and Docker ignore and other accounts
   of the laptop cannot open. The command prints none.
-- From then on, every compose command for `core` needs that `--env-file`; without it `migrate` stops with a wrong password.
+- From then on, every compose command for `core` needs both `--env-file`; without the second `migrate` stops with a wrong
+  password. From `.env` the worker gets `GEMINI_API_KEY` and `GROQ_API_KEY`, and no other container gets a key.
 - `copilot run`, `alembic` and the tests find the owner's password by themselves. Remove `DATABASE_URL` from `.env` if
   it is set there.
 - Run the command again after `docker compose down -v` or on another volume. It keeps the passwords and sets them again.

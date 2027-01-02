@@ -26,7 +26,18 @@ def test_the_folder_of_the_public_key_may_be_mounted(tmp_path: Path) -> None:
     assert findings(tmp_path, "mcp", body) == []
 
 
-@pytest.mark.parametrize("service", ["mcp", "migrate"])
+def test_only_the_worker_may_mount_the_private_key_and_nothing_beside_it(tmp_path: Path) -> None:
+    def mount(source: str) -> str:
+        return f"volumes: [{{type: bind, source: '{source}', target: /k}}]"
+
+    key = "${MCP_KEY_DIR:-../data/mcp-keys}/private.pem"
+    assert findings(tmp_path, "worker", mount(key)) == []
+    assert findings(tmp_path, "api", mount(key))
+    assert findings(tmp_path, "worker", mount("../data/mcp-keys"))
+    assert findings(tmp_path, "worker", mount("../data/database-logins"))
+
+
+@pytest.mark.parametrize("service", ["api", "mcp", "migrate"])
 @pytest.mark.parametrize(
     "body",
     [
@@ -38,9 +49,9 @@ def test_the_folder_of_the_public_key_may_be_mounted(tmp_path: Path) -> None:
         "environment: {LANGFUSE_SECRET_KEY: x}",
     ],
 )
-def test_the_tool_server_gets_no_keys(tmp_path: Path, service: str, body: str) -> None:
+def test_only_the_worker_gets_keys(tmp_path: Path, service: str, body: str) -> None:
     assert any("may carry a key" in finding for finding in findings(tmp_path, service, body))
 
 
 def test_other_services_may_have_an_env_file(tmp_path: Path) -> None:
-    assert findings(tmp_path, "api", "env_file: ../.env") == []
+    assert findings(tmp_path, "web", "env_file: ../.env") == []

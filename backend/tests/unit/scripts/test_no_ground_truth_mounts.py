@@ -159,7 +159,7 @@ def test_flags_include_and_extends(tmp_path: Path, body: str) -> None:
     ],
 )
 def test_flags_other_routes_into_a_container(tmp_path: Path, key: str) -> None:
-    assert len(scan_body(tmp_path, f"services:\n  api:\n    {key}\n")) == 1
+    assert len(scan_body(tmp_path, f"services:\n  web:\n    {key}\n")) == 1
 
 
 @pytest.mark.parametrize(
