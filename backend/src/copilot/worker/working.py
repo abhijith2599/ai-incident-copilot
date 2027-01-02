@@ -3,9 +3,11 @@
 import asyncio
 from typing import Any
 
+from copilot.core.db import transaction
 from copilot.core.errors import DatabaseLostError
 from copilot.core.logging import bind_log_context, get_logger
 from copilot.engine.incidents import Job, JobEnd, JobStatus, Lease, LeaseLostError
+from copilot.engine.tracing import read_trace
 from copilot.worker.attempt import Attempt, AttemptEnd
 from copilot.worker.constants import FINISH_WITHIN_S, STOP_WITHIN_S
 from copilot.worker.ending import AlertJoinedMeanwhileError, give_back, store_end
@@ -26,6 +28,7 @@ async def work_on(parts: WorkerParts, claimed: Claimed, stop: asyncio.Event) -> 
     try:
         while not await _is_over(parts, job, keeper, stopping):
             log.info("alert_joined_meanwhile")
+        await _trace(parts, job)
     except LeaseLostError:
         log.warning("lease_lost_at_the_end")
     except DatabaseLostError:
@@ -34,6 +37,19 @@ async def work_on(parts: WorkerParts, claimed: Claimed, stop: asyncio.Event) -> 
         log.error("job_left_behind", reason=type(error).__name__)
     finally:
         await _cancelled(keeper, stopping)
+
+
+async def _trace(parts: WorkerParts, job: Job) -> None:
+    """After everything is stored. Whatever goes wrong here changes nothing about the job."""
+    if parts.traces is None:
+        return
+    try:
+        async with transaction(parts.sessions) as session:
+            trace = await read_trace(session, job.run_id, job.incident_id)
+        if trace is not None:
+            await parts.traces.send(trace)
+    except Exception as error:
+        log.warning("trace_not_read", error=type(error).__name__)
 
 
 async def _is_over(

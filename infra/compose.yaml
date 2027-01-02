@@ -137,6 +137,9 @@ services:
       RUNS_ENABLED: ${RUNS_ENABLED:-true}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
       GROQ_API_KEY: ${GROQ_API_KEY:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-}
     volumes:
       # The long form fails when the key is missing, where the short one would make a folder in its place.
       - type: bind

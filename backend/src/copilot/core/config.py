@@ -169,6 +169,11 @@ class Settings(BaseSettings):
     nvidia_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
 
+    # Traces of live runs go to Langfuse when both keys are there. Only the worker gets them.
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_host: HttpUrl = HttpUrl("https://cloud.langfuse.com")
+
     log_level: LogLevel = "INFO"
     log_json: bool = False
     log_dir: Path | None = None
