@@ -9,7 +9,13 @@ from copilot.core.errors import DatabaseLostError
 from copilot.engine.actions.execution_store import CarriedOut
 from copilot.engine.incidents import Recovery
 from copilot.engine.telemetry.health import HealthState, RouteTraffic, judge
-from copilot.executor.recovery import RecoveryWatch, is_healthy_now, is_steadily_healthy, window_ends
+from copilot.executor.recovery import (
+    PATIENCE,
+    RecoveryWatch,
+    is_healthy_now,
+    is_steadily_healthy,
+    window_ends,
+)
 from tests.unit.engine.actions.parts import ACTION_ID, INCIDENT_ID, RUN_ID
 from tests.unit.executor.fakes import NOW, FakeJournal, Gateway, always
 
@@ -78,7 +84,8 @@ def test_two_of_the_last_three_looks_must_be_healthy(states: list[HealthState], 
 
 async def test_the_same_rule_decides_before_an_action() -> None:
     assert await is_healthy_now(always(H).at, NOW)
-    assert not await is_healthy_now(broken_until(seconds(-65)).at, NOW)  # only the newest look is healthy
+    assert await is_healthy_now(broken_until(seconds(-65)).at, NOW) is False  # only the newest is healthy
+    assert await is_healthy_now(always(N).at, NOW) is None
 
 
 def test_the_looks_begin_15_s_after_the_action_and_end_after_6_minutes() -> None:
@@ -105,9 +112,25 @@ async def test_a_shop_that_still_fails_after_6_minutes_has_not_recovered() -> No
     assert await case.at(seconds(370)) is Recovery.NOT_RECOVERED
 
 
-@pytest.mark.parametrize("state", [C, N])
-async def test_without_traffic_or_prometheus_it_is_unclear(state: HealthState) -> None:
-    assert await Watched(always(state)).at(LATE) is Recovery.UNCLEAR
+async def test_without_traffic_it_is_unclear() -> None:
+    assert await Watched(always(C)).at(LATE) is Recovery.UNCLEAR
+
+
+async def test_a_prometheus_that_stays_away_is_given_time_from_when_it_was_missed() -> None:
+    case = Watched(always(N))
+
+    assert await case.at(LATE) is None
+    assert await case.at(LATE + PATIENCE - timedelta(seconds=1)) is None
+    assert await case.at(LATE + PATIENCE) is Recovery.UNCLEAR
+
+
+async def test_a_prometheus_that_starts_after_the_executor_still_has_the_answer() -> None:
+    case = Watched(always(N))
+    assert await case.at(LATE) is None
+
+    case.gateway.look_at = broken_until(NOW).look_at
+
+    assert await case.at(LATE + timedelta(seconds=30)) is Recovery.RECOVERED
 
 
 @pytest.mark.parametrize("before", [C, N, H])
@@ -160,7 +183,9 @@ async def test_an_answer_that_was_not_stored_is_stored_later() -> None:
     case.journal.fails["record_recovery"] = DatabaseLostError()
 
     with pytest.raises(DatabaseLostError):
-        await case.at(LATE)
+        await case.at(seconds(100))
+    case.gateway.look_at = always(U).look_at  # the shop breaks again, for another reason
+
     assert await case.at(LATE) is Recovery.RECOVERED
 
 

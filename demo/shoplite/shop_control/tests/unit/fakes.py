@@ -17,6 +17,8 @@ class FakeDocker:
         self.is_running = True
         self.failing = ""
         self.fails_after_up = False
+        self.is_unhealthy = False  # `up` replaces the container and fails then
+        self.started: dict[str, str] = {}
         self.calls: list[list[str]] = []
         self.live = {str(service): self._render(service, {}) for service in Service}
         self.live["toxiproxy"] = {"environment": {"TOXIPROXY_AUTH_TOKEN": ""}, "image": "toxiproxy"}
@@ -46,6 +48,9 @@ class FakeDocker:
             return json.dumps({"services": services})
         if "up" in args:
             self.live[args[-1]] = self._render(args[-1], values)
+            self.started[args[-1]] = f"2026-12-25T18:00:{len(self.ups()):02}Z"
+            if self.is_unhealthy:
+                raise ShopError("the container is not healthy")
         return ""
 
     def _render(self, name: str, values: dict[str, str]) -> dict[str, object]:
@@ -64,5 +69,5 @@ class FakeDocker:
         environment = entry["environment"]
         assert isinstance(environment, dict)
         config = {"Env": [f"{k}={v}" for k, v in environment.items()], "Image": entry["image"]}
-        state = {"Running": self.is_running, "StartedAt": STARTED}
+        state = {"Running": self.is_running, "StartedAt": self.started.get(name, STARTED)}
         return json.dumps([{"State": state, "Config": config, "Image": f"sha256:{name}"}])

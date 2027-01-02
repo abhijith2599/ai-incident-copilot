@@ -11,6 +11,7 @@ from copilot.core.errors import DatabaseLostError
 from copilot.core.logging import get_logger
 from copilot.engine.actions import ActionImpossibleError, Outcome, Proposal, ShopControl, ShopState
 from copilot.executor.checks import outcome_of, refusal
+from copilot.executor.errors import HealthUnknownError
 from copilot.executor.journal import Journal
 from copilot.executor.recovery import HealthAt, is_healthy_now
 
@@ -54,6 +55,7 @@ class ActionRunner:
         Raises:
             ShopBusyError: Somebody else changes the shop. Nothing was claimed.
             ShopNotReadyError: The shop cannot be looked at. Nothing was claimed.
+            HealthUnknownError: Prometheus does not answer. Nothing was claimed.
             DatabaseLostError: It is not known what was stored; an action without an outcome must be closed.
         """
         proposal = await self._journal.next_approved()
@@ -76,6 +78,8 @@ class ActionRunner:
         except ActionImpossibleError:
             return Finding(Outcome.REFUSED_IMPOSSIBLE, ShopState())
         is_healthy = await is_healthy_now(self._health_at, self._clock())
+        if is_healthy is None:
+            raise HealthUnknownError
         return Finding(refusal(proposal, state, is_healthy=is_healthy), state)
 
     async def _carry_out(self, proposal: Proposal, before: ShopState) -> tuple[Outcome, str | None]:

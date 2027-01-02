@@ -16,6 +16,12 @@ class ShopNotReadyError(AppError):
     message = ExecutorMessages.SHOP_NOT_READY
 
 
+class HealthUnknownError(AppError):
+    """Prometheus does not answer, so nobody can tell whether the shop still needs the action."""
+
+    message = ExecutorMessages.HEALTH_UNKNOWN
+
+
 class AlreadyRunningError(AppError):
     """There is an executor on this machine."""
 

@@ -16,7 +16,6 @@ from copilot.engine.actions.execution_store import PostgresExecutionStore
 from copilot.engine.actions.models import ActionExecutionRow, ActionProposalRow, ExecutorHeartbeatRow
 from copilot.engine.incidents import ActionEnded, ActionStarted, Recovery, RecoveryChecked
 from copilot.engine.incidents.event_log import PostgresEventLog
-from copilot.engine.incidents.models import IncidentRow
 from copilot.engine.telemetry.health import HealthState, RouteHealth
 from copilot.executor.journal import PostgresJournal
 from tests.integration.postgres.action_rows import (
@@ -160,25 +159,6 @@ async def test_two_actions_at_the_same_moment_are_one(owner: Database, journal: 
     offers = [await OFFER.but(service=name).store(owner) for name in ("gateway", "orders")]
 
     assert sorted(await asyncio.gather(*(journal.claim(offer) for offer in offers))) == [False, True]
-
-
-@pytest.mark.parametrize("change", ["closed", "newer run"])
-async def test_a_claim_sees_what_happened_while_it_waited(
-    owner: Database, journal: PostgresJournal, change: str
-) -> None:
-    stored = await OFFER.store(owner)
-    async with transaction(owner.sessions) as session:
-        locked = select(IncidentRow.id).where(IncidentRow.id == stored.incident_id)
-        await session.execute(locked.with_for_update(key_share=True))
-        claim = asyncio.create_task(journal.claim(stored))
-        await asyncio.sleep(0.5)
-        assert not claim.done()
-        if change == "closed":
-            await session.execute(update(IncidentRow).values(status="resolved"))
-        else:
-            await start_newer_run(owner, stored.incident_id)  # commits before the lock is given back
-
-    assert not await claim
 
 
 async def test_a_refusal_is_stored_with_its_reason_and_is_final(

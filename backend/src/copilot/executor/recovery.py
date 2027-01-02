@@ -32,8 +32,9 @@ LAST: Final = 3
 ENOUGH: Final = 2
 # The metrics of a moment are in Prometheus after an export (10 s) at the latest.
 SETTLED: Final = timedelta(seconds=10)
-# A Prometheus that does not answer is asked again about the same time for so long.
-PATIENCE: Final = timedelta(seconds=60)
+# A Prometheus that does not answer is asked again about the same time for so long. It is counted from the
+# first time it did not, because the executor and Prometheus may both just have been started.
+PATIENCE: Final = timedelta(minutes=3)
 JUST_BEFORE: Final = timedelta(seconds=30)
 
 HealthAt = Callable[[datetime], Health]  # a `Health` for which it is that time
@@ -64,10 +65,12 @@ def window_ends(done: CarriedOut) -> list[datetime]:
     return [first + n * STEP for n in range(max(0, (limit - first) // STEP + 1))]
 
 
-async def is_healthy_now(health_at: HealthAt, now: datetime) -> bool:
-    """The same rule for the time before an action."""
+async def is_healthy_now(health_at: HealthAt, now: datetime) -> bool | None:
+    """The same rule for the time before an action; None when Prometheus does not say how it is now."""
     ends = [now - n * STEP for n in reversed(range(LAST))]
     looks = await asyncio.gather(*(health_at(end).worst_route(end - WINDOW) for end in ends))
+    if looks[-1].state is HealthState.UNAVAILABLE:
+        return None
     return is_steadily_healthy([look.state for look in looks])
 
 
@@ -87,15 +90,18 @@ class RecoveryWatch:
         self._clock = clock
         self._alert_fires = alert_fires
         self._looks: dict[UUID, list[RouteHealth]] = {}
+        self._answers: dict[UUID, Answer] = {}  # final, and perhaps not stored yet
+        self._away_since: datetime | None = None
 
     async def step(self) -> None:
         """Take the looks that are due and store the answers that are final."""
         for done in await self._journal.unchecked():
-            answer = await self._answer(done)
+            answer = self._answers.get(done.action_id) or await self._answer(done)
             if answer is None:
                 continue
+            self._answers[done.action_id] = answer
             await self._journal.record_recovery(done, answer.recovery, answer.health)
-            self._looks.pop(done.action_id, None)
+            del self._looks[done.action_id], self._answers[done.action_id]
             log.info(
                 "recovery_checked",
                 action_id=str(done.action_id),
@@ -110,7 +116,7 @@ class RecoveryWatch:
             if self._clock() < end + SETTLED:
                 return None
             look = await self._health_at(end).worst_route(end - WINDOW)
-            if look.state is HealthState.UNAVAILABLE and self._clock() < end + PATIENCE:
+            if self._is_worth_waiting(look):
                 return None
             looks.append(look)
             if is_steadily_healthy([seen.state for seen in looks]):
@@ -123,6 +129,13 @@ class RecoveryWatch:
             return Answer(Recovery.UNCLEAR, nothing)
         failing = [look.state for look in looks[-LAST:]].count(HealthState.UNHEALTHY) >= ENOUGH
         return Answer(Recovery.NOT_RECOVERED if failing else Recovery.UNCLEAR, looks[-1])
+
+    def _is_worth_waiting(self, look: RouteHealth) -> bool:
+        if look.state is not HealthState.UNAVAILABLE:
+            self._away_since = None
+            return False
+        self._away_since = self._away_since or self._clock()
+        return self._clock() < self._away_since + PATIENCE
 
     async def _was_broken(self, at: datetime) -> bool:
         """Whether the shop still failed when the action began; otherwise the action did not repair it."""

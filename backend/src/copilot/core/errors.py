@@ -4,7 +4,9 @@ Services raise `AppError` subclasses, never HTTP exceptions. This module turns t
 `ProblemDetail`; the app factory registers the FastAPI handler that sends it as `application/problem+json`.
 """
 
+from collections.abc import Mapping
 from http import HTTPStatus
+from types import MappingProxyType
 from typing import ClassVar
 
 from pydantic import BaseModel
@@ -18,6 +20,7 @@ class AppError(Exception):
 
     status: ClassVar[HTTPStatus] = HTTPStatus.INTERNAL_SERVER_ERROR
     message: ClassVar[Message] = CoreMessages.INTERNAL_ERROR
+    headers: ClassVar[Mapping[str, str]] = MappingProxyType({})  # what the answer must say besides the body
 
     def __init__(self, detail: str | None = None) -> None:
         """Create the error; `detail` replaces the message's default text for this occurrence."""
@@ -55,6 +58,20 @@ class WrongDatabaseLoginError(AppError):
     """A process entered the database as somebody else, such as the owner, who may do everything."""
 
     message = CoreMessages.WRONG_LOGIN
+
+
+class ForeignHostError(AppError):
+    """The request was sent to a name that is not one of this server."""
+
+    status = HTTPStatus.FORBIDDEN
+    message = CoreMessages.FOREIGN_HOST
+
+
+class ForeignOriginError(AppError):
+    """A page of another origin made the request."""
+
+    status = HTTPStatus.FORBIDDEN
+    message = CoreMessages.FOREIGN_ORIGIN
 
 
 class ProblemDetail(BaseModel):

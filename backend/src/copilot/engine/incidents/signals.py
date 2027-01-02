@@ -16,7 +16,6 @@ RECONNECT_S: Final = 1.0
 CONNECT_TIMEOUT_S: Final = 10.0
 # A connection can die without a word, so an idle one is asked from time to time.
 CHECK_S: Final = 15.0
-_LOST = (OSError, TimeoutError, asyncpg.PostgresError, asyncpg.InterfaceError)
 log = get_logger(__name__)
 
 
@@ -88,7 +87,7 @@ class EventSignals:
         while True:
             try:
                 await self._listen()
-            except _LOST as error:
+            except Exception as error:  # whatever it is: nobody would see that the task ended
                 # Only the type: driver messages can carry the address.
                 log.warning("event_listener_lost", error=type(error).__name__)
             self.is_listening.clear()

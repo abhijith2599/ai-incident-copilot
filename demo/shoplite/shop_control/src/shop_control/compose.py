@@ -28,7 +28,8 @@ WAIT_TIMEOUT_S = 90
 # A cold build downloads the base image and every dependency.
 BUILD_TIMEOUT_S = 900
 IMAGE = "image"
-DEPLOY_SETTINGS = frozenset({IMAGE, "SHOPLITE_RELEASE_SHA", "OTEL_RESOURCE_ATTRIBUTES"})
+RELEASE = "SHOPLITE_RELEASE_SHA"
+DEPLOY_SETTINGS = frozenset({IMAGE, RELEASE, "OTEL_RESOURCE_ATTRIBUTES"})
 # Every setting of a service that is ever changed.
 MANAGED_SETTINGS = DEPLOY_SETTINGS | {REDIS_URL}
 LOAD_SERVICE = "locust"
@@ -42,6 +43,11 @@ class Container:
     is_running: bool
     started_at: datetime
     image_id: str = ""
+
+    @property
+    def was_started(self) -> bool:
+        """False for one that was only created: Docker then reports the year 1."""
+        return self.started_at.year > 1
 
 
 def _child_env() -> dict[str, str]:

@@ -7,7 +7,7 @@ then only `state` says what runs now.
 """
 
 from collections.abc import Callable, Iterator, Sequence
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, contextmanager, suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -15,7 +15,7 @@ from pathlib import Path
 from shop_control.compose import ComposeRunner
 from shop_control.constants import RESTORABLE_SETTINGS, Service
 from shop_control.deploy_log import DeployLog, DeployRecord
-from shop_control.errors import RefusedError, UnknownStateError
+from shop_control.errors import RefusedError, ShopError, UnknownStateError
 from shop_control.paths import deploy_repo_dir
 from shop_control.proxy import ProxyClient
 from shop_control.rollout import Rollout
@@ -87,7 +87,7 @@ class Shop:
 
     def rollback(self, service: Service, to_commit: str) -> DeployRecord:
         """Run an earlier release, from the image it has; record the deploy and keep it in the settings."""
-        with self._refused_unless_begun():
+        with self._refused_unless_begun(service):
             if not self.log.exists() or not self.log.has_commit(to_commit):
                 raise RefusedError(f"that release of {service} is unknown")
             return Rollout(self.log, self.compose, self.control.runtime_env).deploy(service, to_commit)
@@ -95,13 +95,13 @@ class Shop:
     def restore_setting(self, service: Service, setting: str) -> datetime:
         """Start the service with the default of one setting; return when the new container started."""
         self._require_restorable(service, setting)
-        with self._refused_unless_begun():
+        with self._refused_unless_begun(service):
             self.control.runtime_env.unset(f"SHOPLITE_{service.upper()}_{setting}")
             return self.compose.recreate(service, changing={setting}).started_at
 
     def restart(self, service: Service) -> datetime:
         """Replace the container by one with the same settings; return when it started."""
-        with self._refused_unless_begun():
+        with self._refused_unless_begun(service):
             return self.compose.recreate(service, changing=(), force=True).started_at
 
     def connection_altered(self, address: str) -> bool:
@@ -117,13 +117,18 @@ class Shop:
             raise RefusedError(f"that setting of {service} cannot be restored")
 
     @contextmanager
-    def _refused_unless_begun(self) -> Iterator[None]:
-        """Until `up` starts nothing is done, so a failure puts the settings file back."""
+    def _refused_unless_begun(self, service: Service) -> Iterator[None]:
+        """The settings file goes back to what it was when a change fails and the old container stays."""
         env = self.control.runtime_env
-        before = env.values()
+        before, old = env.values(), None
         try:
+            old = self.compose.container(service)
             yield
         except UnknownStateError:
+            # Else the next recreate, for whatever reason, would carry the failed change out.
+            with suppress(ShopError):
+                if old is not None and self.compose.container(service) == old:
+                    env.replace(before)
             raise
         except Exception as exc:
             env.replace(before)

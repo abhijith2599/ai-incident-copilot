@@ -1,15 +1,21 @@
 """The command: its settings, what it says and what it refuses."""
 
 import ast
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 from uuid import uuid4
 
 import pytest
+from shop_control.shop import Shop
 
 import copilot.executor
 from copilot.core.database_logins import DatabaseLogin, password_file
 from copilot.engine.actions import ActionType, Outcome
 from copilot.engine.telemetry.health import HealthState
+from copilot.executor import cli
 from copilot.executor.cli import main
 from copilot.executor.errors import LoginMissingError
 from copilot.executor.messages import DESCRIPTIONS, REASONS, ExecutorMessages
@@ -131,3 +137,20 @@ def _without_docstrings(tree: ast.Module) -> ast.Module:
         if isinstance(node, ast.Module | ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef):
             node.body = [part for part in node.body if not isinstance(part, ast.Expr)] or [ast.Pass()]
     return tree
+
+
+def test_a_second_executor_does_not_start(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    @asynccontextmanager
+    async def connected(*_: object) -> AsyncIterator[Parts]:
+        yield parts(ActionType.RESTART_SERVICE)[0]
+
+    shop = DockerShop(cast(Shop, SimpleNamespace(control=SimpleNamespace(path=tmp_path))))
+    monkeypatch.setattr(DockerShop, "connect", lambda *_: shop)
+    monkeypatch.setattr(cli, "connected", connected)
+
+    with shop.only_one():
+        assert main([]) == 1
+
+    assert ExecutorMessages.ALREADY_RUNNING.text in capsys.readouterr().err

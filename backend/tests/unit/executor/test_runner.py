@@ -18,7 +18,7 @@ from copilot.engine.actions import (
     ShopState,
 )
 from copilot.engine.telemetry.health import HealthState
-from copilot.executor.errors import ShopBusyError
+from copilot.executor.errors import HealthUnknownError, ShopBusyError
 from copilot.executor.runner import ActionRunner
 from tests.unit.engine.actions.parts import AS_OF, GOOD
 from tests.unit.executor.fakes import (
@@ -230,3 +230,13 @@ async def test_an_outcome_that_could_not_be_stored_is_at_least_in_the_log() -> N
 
     (entry,) = logs
     assert (entry["event"], entry["outcome"]) == ("outcome_not_stored", "succeeded")
+
+
+async def test_while_nobody_knows_whether_the_shop_is_healthy_nothing_is_done() -> None:
+    case = Case(gateway=always(HealthState.UNAVAILABLE))
+
+    with pytest.raises(HealthUnknownError):
+        await case.step()
+
+    assert not case.shop.applied
+    assert not case.journal.claimed + case.journal.outcomes

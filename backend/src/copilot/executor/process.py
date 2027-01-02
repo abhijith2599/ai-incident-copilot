@@ -9,7 +9,7 @@ from typing import Final
 from copilot.core.errors import AppError, DatabaseLostError
 from copilot.core.logging import get_logger
 from copilot.engine.actions import HEARTBEAT_EVERY
-from copilot.executor.errors import ShopBusyError, ShopNotReadyError
+from copilot.executor.errors import HealthUnknownError, ShopBusyError, ShopNotReadyError
 from copilot.executor.journal import Journal
 from copilot.executor.recovery import RecoveryWatch
 from copilot.executor.runner import ActionRunner, LockedShop
@@ -67,7 +67,7 @@ class Executor:
             # An action may be claimed without an outcome now. It would block every later one.
             self._must_close = True
             self._wait_because(error)
-        except (ShopBusyError, ShopNotReadyError) as error:
+        except (ShopBusyError, ShopNotReadyError, HealthUnknownError) as error:
             self._wait_because(error)
         else:
             self._waiting_for = None

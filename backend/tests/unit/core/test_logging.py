@@ -15,6 +15,7 @@ from copilot.core.logging import (
     configure_logging,
     get_logger,
     redact,
+    scrub_text,
 )
 
 FAKE_GEMINI_KEY = "AIza" + "x" * 35
@@ -230,3 +231,9 @@ def test_database_error_detail_is_cut_from_tracebacks(
 @pytest.mark.parametrize("glue", ["my_", "KEY-", "x"])
 def test_redact_masks_a_login_token_with_a_word_glued_to_it(glue: str) -> None:
     assert redact({"error": f"{glue}{FAKE_JWT} refused"}) == {"error": f"{glue}{REDACTED} refused"}
+
+
+def test_a_token_of_the_api_is_masked_inside_text() -> None:
+    token = "copilot_api_" + "A-_9" * 10 + "abc"
+
+    assert token not in scrub_text(f"the request carried {token}.")

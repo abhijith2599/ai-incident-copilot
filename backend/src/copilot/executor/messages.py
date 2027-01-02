@@ -13,6 +13,10 @@ class ExecutorMessages:
     SHOP_NOT_READY = Message(
         code="executor.shop_not_ready", text="The shop cannot be looked at. Is Docker running?"
     )
+    HEALTH_UNKNOWN = Message(
+        code="executor.health_unknown",
+        text="Prometheus does not say whether the shop is healthy. Is it running?",
+    )
     ALREADY_RUNNING = Message(
         code="executor.already_running", text="An executor is already running on this machine."
     )

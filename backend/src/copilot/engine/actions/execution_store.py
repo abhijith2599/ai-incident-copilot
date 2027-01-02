@@ -23,12 +23,12 @@ from copilot.engine.actions.models import (
     ActionProposalRow,
     ExecutorHeartbeatRow,
 )
+from copilot.engine.actions.rows import proposal_of
 from copilot.engine.incidents import EventKind, IncidentStatus
 from copilot.engine.incidents.models import IncidentEventRow, IncidentRow, newest_run_id
 
 NOT_GOING_ON: Final = "there is no execution of this action without an outcome"
 NO_REFUSAL: Final = "a refusal needs one of the outcomes for it"
-_BODY: Final = ("action", "later_releases", "restored_value", "health", "scan")
 log = get_logger(__name__)
 
 
@@ -226,17 +226,6 @@ def _values(outcomes: frozenset[Outcome]) -> list[str]:
 
 def _read(row: ActionProposalRow) -> Proposal | None:
     try:
-        return Proposal.model_validate(
-            {name: row.body.get(name) for name in _BODY if name in row.body}
-            | {
-                "id": row.id,
-                "incident_id": row.incident_id,
-                "run_id": row.run_id,
-                "recommended": row.recommended,
-                "as_of": row.as_of,
-                "expires_at": row.expires_at,
-                "sha256": row.sha256,
-            }
-        )
+        return proposal_of(row)
     except ValidationError:
         return None
