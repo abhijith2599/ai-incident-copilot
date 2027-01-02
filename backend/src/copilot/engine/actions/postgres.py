@@ -59,9 +59,3 @@ class PostgresProposalStore:
 def _row(position: int, proposal: Proposal) -> dict[str, object]:
     columns = proposal.model_dump(exclude=_BODY)
     return {**columns, "position": position, "body": proposal.model_dump(mode="json", include=_BODY)}
-
-
-def proposal_of(row: ActionProposalRow) -> Proposal:
-    """The stored proposal. Whoever acts on it or shows it checks `is_intact`."""
-    columns = {name: getattr(row, name) for name in Proposal.model_fields if name not in _BODY}
-    return Proposal.model_validate({**columns, **row.body})

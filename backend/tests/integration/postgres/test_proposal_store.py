@@ -20,7 +20,8 @@ from copilot.engine.actions import (
     ScanState,
 )
 from copilot.engine.actions.models import ActionProposalRow
-from copilot.engine.actions.postgres import PostgresProposalStore, proposal_of
+from copilot.engine.actions.postgres import PostgresProposalStore
+from copilot.engine.actions.rows import proposal_of
 from copilot.engine.agent.contracts import RunStatus
 from copilot.engine.agent.store import PostgresRunStore
 from copilot.engine.incidents.models import IncidentRow
