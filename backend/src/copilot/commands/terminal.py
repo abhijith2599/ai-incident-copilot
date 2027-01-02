@@ -1,6 +1,8 @@
 """Text for a terminal. Models and logs can write anything, so every printed line goes through here."""
 
+import io
 import re
+import sys
 import textwrap
 import unicodedata
 from typing import Final
@@ -36,6 +38,13 @@ def harmless(text: str) -> str:
     """`text` on one line, visible characters only, with markup broken by a space."""
     visible = "".join(char for char in _VARIATION.sub("", plain_text(text)) if _is_visible(char))
     return _MARKUP.sub(" ", visible)
+
+
+def print_everything() -> None:
+    """A Windows terminal often cannot encode every character; it shall show its code instead of failing."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="backslashreplace")
 
 
 def _is_visible(char: str) -> bool:

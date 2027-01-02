@@ -1,5 +1,6 @@
 """Sends a `RunTrace` to Langfuse as OpenTelemetry spans over HTTP (OTLP, JSON)."""
 
+import asyncio
 import hashlib
 from collections.abc import Iterator, Mapping
 from datetime import datetime
@@ -37,10 +38,11 @@ class LangfuseSink:
     async def send(self, trace: RunTrace) -> bool:
         """Whether Langfuse took it. Never raises for the network or the answer."""
         try:
-            answer = await self._client.post(
-                self._url, json=payload(trace), auth=self._auth, timeout=SEND_SECONDS, follow_redirects=False
-            )
-        except httpx.HTTPError as error:
+            async with asyncio.timeout(SEND_SECONDS):  # in all; the limits of httpx count for each read
+                answer = await self._client.post(
+                    self._url, json=payload(trace), auth=self._auth, follow_redirects=False
+                )
+        except (httpx.HTTPError, TimeoutError) as error:
             log.warning("trace_not_sent", error=type(error).__name__)
             return False
         if not answer.is_success:

@@ -181,6 +181,12 @@ class Settings(BaseSettings):
     noisy_loggers: dict[str, LogLevel] = Field(default_factory=lambda: dict(DEFAULT_NOISY_LOGGERS))
 
     @model_validator(mode="after")
+    def _traces_are_sent_encrypted(self) -> Self:
+        if self.langfuse_host.scheme != "https":
+            raise ValueError("LANGFUSE_HOST must start with https://, because the key is sent to it")
+        return self
+
+    @model_validator(mode="after")
     def _offline_modes_stay_offline(self) -> Self:
         if self.mode in OFFLINE_MODES and self.allow_live_llm:
             raise ValueError(OFFLINE_MODE_ERROR.format(mode=self.mode.value))

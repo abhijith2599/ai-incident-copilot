@@ -97,6 +97,7 @@ services:
       dockerfile: infra/api.Dockerfile
       target: api
     mem_limit: 256m
+    pids_limit: 128
     environment:
       # Without the set-up of the logins every process is the owner, and the api and the worker do not start.
       DATABASE_URL: ${COPILOT_API_DATABASE_URL:-postgresql+asyncpg://copilot:copilot@postgres:5432/copilot}

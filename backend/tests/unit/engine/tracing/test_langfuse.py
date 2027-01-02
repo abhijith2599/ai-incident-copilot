@@ -1,5 +1,6 @@
 """What leaves the laptop about a run, and that nothing depends on whether it arrives."""
 
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -12,7 +13,7 @@ from pydantic import SecretStr
 
 from copilot.engine.agent.contracts import RunStatus
 from copilot.engine.mcp_server.contracts import ToolName
-from copilot.engine.tracing import LangfuseSink, ModelCall, RunTrace
+from copilot.engine.tracing import LangfuseSink, ModelCall, RunTrace, langfuse
 from copilot.engine.tracing.langfuse import payload
 
 START = datetime(2027, 1, 2, 10, tzinfo=UTC)
@@ -102,6 +103,29 @@ async def test_the_key_is_in_the_header_alone() -> None:
     assert request.headers["authorization"].startswith("Basic ")
     assert b"hidden-key" not in request.content
     assert json.loads(request.content) == payload(TRACE)
+
+
+@respx.mock
+async def test_the_key_follows_no_redirect() -> None:
+    respx.post(URL).respond(307, headers={"Location": "https://elsewhere.example/"})
+    other = respx.route(host="elsewhere.example").respond(200)
+
+    assert not await send()
+
+    assert not other.called
+
+
+@respx.mock
+async def test_a_server_that_never_ends_its_answer_is_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def hang(_: httpx.Request) -> httpx.Response:
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    monkeypatch.setattr(langfuse, "SEND_SECONDS", 0.05)
+    respx.post(URL).mock(side_effect=hang)
+
+    async with asyncio.timeout(5):
+        assert not await send()
 
 
 @respx.mock
