@@ -15,13 +15,15 @@ from copilot.core.constants import API_PREFIX
 from copilot.core.database_logins import DatabaseLogin
 from copilot.core.db import Database, create_database, require_login
 from copilot.core.logging import configure_logging, get_logger
+from copilot.engine.incidents.queue import PostgresJobQueue
 from copilot.engine.incidents.signals import EventSignals
 from copilot.features.access import setup_access
 from copilot.features.actions import actions_router
+from copilot.features.alerts import alerts_router
 from copilot.features.health import health_router
 from copilot.features.incidents import JobQueueFactory, incidents_router
 
-_ROUTERS = (health_router, incidents_router, actions_router)
+_ROUTERS = (health_router, alerts_router, incidents_router, actions_router)
 
 
 def _operation_id(route: APIRoute) -> str:
@@ -32,14 +34,14 @@ def create_app(
     settings: Settings | None = None,
     *,
     database: Database | None = None,
-    job_queue: JobQueueFactory | None = None,
+    job_queue: JobQueueFactory = PostgresJobQueue,
 ) -> FastAPI:
     """Build the FastAPI app. Logging is configured first so nothing logs unredacted.
 
     Args:
         settings: Read from the environment if None.
         database: Made from the settings at start if None.
-        job_queue: Without it a request of a run is answered with 503.
+        job_queue: Where requests of runs go; tests put things in its way.
     """
     settings = settings or get_settings()
     configure_logging(settings, "api")

@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import ColumnElement, exists, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -14,6 +14,8 @@ from copilot.engine.agent.errors import RunEndedElsewhereError
 from copilot.engine.agent.report import ABANDONED
 from copilot.engine.agent.store.models import EvidenceRow, Run
 from copilot.engine.agent.store.rules import EXISTS, check_end, check_evidence
+from copilot.engine.incidents.jobs import JobStatus
+from copilot.engine.incidents.models import RunJobRow
 from copilot.engine.llm_gateway.contracts import Route
 
 
@@ -63,39 +65,23 @@ class PostgresRunStore:
         self, run_id: UUID, status: RunStatus, *, report: RunReport | None = None, stop: RunStop | None = None
     ) -> None:
         """See `RunStore.finish`."""
-        check_end(status, report, stop)
-        statement = (
-            update(Run)
-            .where(Run.id == run_id, Run.status == RunStatus.RUNNING.value)
-            .values(
-                status=status.value,
-                finished_at=func.clock_timestamp(),
-                report=None if report is None else report.model_dump(mode="json"),
-                stop_code=None if stop is None else stop.code,
-                retry_at=None if stop is None else stop.retry_at,
-            )
-            .returning(Run.id)
-        )
         async with transaction(self._sessions) as session:
-            if await session.scalar(statement) is None:
-                raise RunEndedElsewhereError
+            await end_run(session, run_id, status, report=report, stop=stop)
 
     async def close_abandoned(self, older_than: timedelta) -> int:
         """End the runs that are `running` for longer than any run can take; return how many there were.
 
-        Their process was killed or lost the database, so nobody else will end them.
+        Their process was killed or lost the database, so nobody else will end them. A run whose worker still
+        holds the lease of its job is not one of them, however old it is.
         """
-        statement = (
-            update(Run)
-            .where(
-                Run.status == RunStatus.RUNNING.value,
-                Run.created_at < func.clock_timestamp() - older_than,
-            )
-            .values(status=RunStatus.DEFERRED.value, finished_at=func.clock_timestamp(), stop_code=ABANDONED)
-            .returning(Run.id)
+        is_old = Run.created_at < func.clock_timestamp() - older_than
+        is_leased = exists().where(
+            RunJobRow.run_id == Run.id,
+            RunJobRow.status == JobStatus.RUNNING.value,
+            RunJobRow.lease_until > func.clock_timestamp(),
         )
         async with transaction(self._sessions) as session:
-            return len((await session.scalars(statement)).all())
+            return await _abandon(session, is_old, ~is_leased)
 
     async def load_end(self, run_id: UUID) -> tuple[RunStatus, str | None] | None:
         """The status of a run and its stop code; None when there is no such run."""
@@ -114,6 +100,49 @@ class PostgresRunStore:
             RunRequest.model_validate({**request, "pinned": run.pinned}),
             RunReport.model_validate(run.report),
         )
+
+
+async def end_run(
+    session: AsyncSession,
+    run_id: UUID,
+    status: RunStatus,
+    *,
+    report: RunReport | None = None,
+    stop: RunStop | None = None,
+) -> None:
+    """End a run as `RunStore.finish` does, in the open transaction of the caller."""
+    check_end(status, report, stop)
+    statement = (
+        update(Run)
+        .where(Run.id == run_id, Run.status == RunStatus.RUNNING.value)
+        .values(
+            status=status.value,
+            finished_at=func.clock_timestamp(),
+            report=None if report is None else report.model_dump(mode="json"),
+            stop_code=None if stop is None else stop.code,
+            retry_at=None if stop is None else stop.retry_at,
+        )
+        .returning(Run.id)
+    )
+    if await session.scalar(statement) is None:
+        raise RunEndedElsewhereError
+
+
+async def end_lost_runs(session: AsyncSession, run_ids: Sequence[UUID]) -> None:
+    """End those of these runs that are still `running`: the caller knows that their worker is lost."""
+    if run_ids:
+        await _abandon(session, Run.id.in_(run_ids))
+
+
+async def _abandon(session: AsyncSession, *which: ColumnElement[bool]) -> int:
+    statement = (
+        update(Run)
+        .where(Run.status == RunStatus.RUNNING.value, *which)
+        .values(status=RunStatus.DEFERRED.value, finished_at=func.clock_timestamp(), stop_code=ABANDONED)
+        .returning(Run.id)
+        .execution_options(synchronize_session=False)
+    )
+    return len((await session.scalars(statement)).all())
 
 
 def _row(run_id: UUID, position: int, item: Evidence) -> EvidenceRow:

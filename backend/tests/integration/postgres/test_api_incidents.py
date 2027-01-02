@@ -13,10 +13,10 @@ from copilot.engine.actions.models import ExecutorHeartbeatRow
 from copilot.engine.agent.contracts import RunStatus
 from copilot.engine.incidents import NewJob
 from copilot.engine.incidents.event_log import PostgresEventLog
+from copilot.engine.incidents.queue import PostgresJobQueue
 from tests.integration.postgres.api_rows import (
     HEALTH,
     NOTHING,
-    SmallQueue,
     add_alert,
     add_incident,
     add_proposals,
@@ -141,16 +141,6 @@ async def test_a_run_is_queued_once_and_only_for_an_open_incident(api: Api) -> N
     assert await events(api, closed) == []
 
 
-async def test_without_a_queue_a_run_cannot_be_asked_for(migrated_database: str) -> None:
-    async with running_api(queue=None) as api:
-        incident_id = await add_incident(api.owner)
-        async with api.client(api.responder) as client:
-            response = await client.post(f"/incidents/{incident_id}/runs")
-
-    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
-    assert response.json()["code"] == "run.requests_unavailable"
-
-
 async def test_a_run_is_cancelled_by_its_run_or_its_job(api: Api) -> None:
     incident_id, other = await add_incident(api.owner), await add_incident(api.owner, "orders")
     run_id = await add_run(api.owner, incident_id, running=True)
@@ -187,7 +177,7 @@ async def test_an_ended_run_cannot_be_cancelled(api: Api) -> None:
 async def test_an_incident_that_closes_during_the_request_gets_no_job(migrated_database: str) -> None:
     owners: list[Api] = []
 
-    class ClosingQueue(SmallQueue):
+    class ClosingQueue(PostgresJobQueue):
         async def enqueue(self, job: NewJob) -> UUID | None:
             job_id = await super().enqueue(job)
             await close_incident(owners[0].owner, job.incident_id)

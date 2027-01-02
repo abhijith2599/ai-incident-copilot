@@ -27,7 +27,8 @@ Every new attempt of a job is a new run, so the options of an earlier run are wi
 starts. A skipped job does not count: no model was asked, and the options of the run before it are valid
 again.
 
-The tables are in `actions.models`. Import everything else from here.
+The tables are in `actions.models`, and what reads the deploy repository is in `actions.catalogue`. Import
+everything else from here.
 """
 
 from copilot.engine.actions.action import (
@@ -49,7 +50,6 @@ from copilot.engine.actions.action import (
     seal,
 )
 from copilot.engine.actions.build_options import build_options
-from copilot.engine.actions.catalogue import catalogue_of, live_catalogue
 from copilot.engine.actions.errors import (
     ActionFailedError,
     ActionImpossibleError,
@@ -131,8 +131,6 @@ __all__ = [
     "ShopState",
     "action_sha256",
     "build_options",
-    "catalogue_of",
-    "live_catalogue",
     "proposal_status",
     "seal",
 ]

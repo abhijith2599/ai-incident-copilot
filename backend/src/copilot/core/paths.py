@@ -21,6 +21,8 @@ MCP_PUBLIC_KEY_DIR: Final = f"{MCP_KEY_DIR}/public"
 
 # The passwords of the database logins. Like the keys, one set per machine.
 DATABASE_LOGIN_DIR: Final = "data/database-logins"
+# The token of the webhook alone, so that Alertmanager and the api can be given the folder. One per machine.
+WEBHOOK_TOKEN_DIR: Final = "data/webhook-token"  # noqa: S105  a folder
 
 
 def path_parts(path: PurePath) -> tuple[str, ...]:

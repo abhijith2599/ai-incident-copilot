@@ -5,7 +5,8 @@ from typing import Any
 from copilot.core.config import Settings
 from copilot.main import create_app
 
-OPEN_ROUTES = {"/api/v1/healthz", "/api/v1/readyz"}
+HEALTH = {"/api/v1/healthz", "/api/v1/readyz"}
+OPEN_ROUTES = HEALTH | {"/api/v1/alerts"}  # Alertmanager has a token of another kind, which no person gets
 
 
 def document() -> dict[str, Any]:
@@ -30,7 +31,7 @@ def test_every_route_of_the_plan_is_there() -> None:
     assert expected <= set(operations())
 
 
-def test_every_route_but_health_wants_a_bearer_token() -> None:
+def test_every_route_for_people_wants_a_bearer_token() -> None:
     for (_, path), operation in operations().items():
         assert operation.get("security", []) == ([] if path in OPEN_ROUTES else [{"HTTPBearer": []}])
 
@@ -38,7 +39,7 @@ def test_every_route_but_health_wants_a_bearer_token() -> None:
 def test_errors_are_problems() -> None:
     for (_, path), operation in operations().items():
         for status, response in operation["responses"].items():
-            if int(status) >= 400 and path not in OPEN_ROUTES:
+            if int(status) >= 400 and path not in HEALTH:
                 assert list(response["content"]) == ["application/problem+json"], (path, status)
                 assert response["content"]["application/problem+json"]["schema"]["$ref"].endswith(
                     "/ProblemDetail"

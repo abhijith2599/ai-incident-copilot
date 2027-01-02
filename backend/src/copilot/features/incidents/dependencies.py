@@ -5,7 +5,6 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from copilot.engine.incidents.signals import EventSignals
-from copilot.features.incidents.errors import RunRequestsUnavailableError
 from copilot.features.incidents.services import JobQueueFactory
 
 
@@ -17,9 +16,7 @@ def get_event_signals(request: Request) -> EventSignals:
 
 def get_job_queue(request: Request) -> JobQueueFactory:
     """The queue that the app factory was given."""
-    queue: JobQueueFactory | None = request.app.state.job_queue
-    if queue is None:
-        raise RunRequestsUnavailableError
+    queue: JobQueueFactory = request.app.state.job_queue
     return queue
 
 

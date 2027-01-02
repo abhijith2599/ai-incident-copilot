@@ -9,8 +9,7 @@ from shop_control.constants import MANAGED_ADDRESSES as SHOP_ADDRESSES
 from shop_control.constants import RESTORABLE_SETTINGS
 from shop_control.deploy_log import DeployRecord
 
-from copilot.engine.actions import catalogue_of, live_catalogue
-from copilot.engine.actions.catalogue import MANAGED_ADDRESSES, SETTINGS
+from copilot.engine.actions.catalogue import MANAGED_ADDRESSES, SETTINGS, catalogue_of, live_catalogue
 from copilot.engine.telemetry.models import DeployMarker
 
 COMPOSE = Path(__file__).parents[5] / "infra" / "compose.yaml"

@@ -20,13 +20,6 @@ class RunAlreadyActiveError(AppError):
     message = RunControlMessages.ALREADY_ACTIVE
 
 
-class RunRequestsUnavailableError(AppError):
-    """The app was built without a job queue."""
-
-    status = HTTPStatus.SERVICE_UNAVAILABLE
-    message = RunControlMessages.UNAVAILABLE
-
-
 class JobNotFoundError(NotFoundError):
     """No job has this id, or no job's last attempt has this run id."""
 

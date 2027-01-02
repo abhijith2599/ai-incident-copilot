@@ -46,16 +46,20 @@ The tool server (`mcp`, port 8100) checks tokens with a key pair that each lapto
 start. The command also prints a token.
 ```powershell
 uv run --directory backend python scripts/mint_token.py --role agent
-docker compose -f infra/compose.yaml --profile core up -d --wait
+docker compose -f infra/compose.yaml --profile core up -d --wait postgres
 ```
-All services should report healthy.
 
-Until now every process enters the database as its owner, with the password of a fresh checkout. This gives each
-process a login of its own and the owner a password that nobody can guess:
+A fresh database has one login, its owner. This gives each process a login of its own and the owner a password that
+nobody can guess. The API does not start as the owner:
 ```powershell
 uv run --directory backend python scripts/setup_database_logins.py
+uv run --directory backend python scripts/create_webhook_token.py
 docker compose --env-file data/database-logins/compose.env -f infra/compose.yaml --profile core up -d --wait
 ```
+All services should report healthy.
+- The second command makes the token with which Alertmanager reports alerts to the API. Without it both run, but every
+  notification is refused. If it says that the folder is open to others, Docker made it first: run the line that it
+  prints.
 - The passwords are in `data/database-logins/`, which git and Docker ignore and other accounts
   of the laptop cannot open. The command prints none.
 - From then on, every compose command for `core` needs that `--env-file`; without it `migrate` stops with a wrong password.

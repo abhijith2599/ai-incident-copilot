@@ -11,7 +11,8 @@ from typing import Final
 from copilot.commands.replay import replay_recording
 from copilot.commands.terminal import line
 from copilot.core.config import Settings
-from copilot.engine.actions import Action, Option, build_options, catalogue_of
+from copilot.engine.actions import Action, Option, build_options
+from copilot.engine.actions.catalogue import catalogue_of
 from copilot.engine.recorder import read_recording
 from copilot.engine.telemetry.models import TimeWindow
 from copilot.engine.telemetry.snapshot.provider import SnapshotProvider

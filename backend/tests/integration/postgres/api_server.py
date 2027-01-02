@@ -14,11 +14,11 @@ import uvicorn
 from copilot.core.config import Settings, get_settings
 from copilot.core.database_logins import DatabaseLogin
 from copilot.core.db import Database, create_database, transaction
+from copilot.engine.incidents.queue import PostgresJobQueue
 from copilot.features.access import ApiRole
 from copilot.features.access.service import create_token
 from copilot.features.incidents import JobQueueFactory
 from copilot.main import create_app
-from tests.integration.postgres.api_rows import SmallQueue
 from tests.integration.postgres.logins import database_as
 
 
@@ -50,7 +50,7 @@ async def add_token(
 
 
 @asynccontextmanager
-async def running_api(queue: JobQueueFactory | None = SmallQueue) -> AsyncIterator[Api]:
+async def running_api(queue: JobQueueFactory = PostgresJobQueue) -> AsyncIterator[Api]:
     port = _free_port()
     owner = create_database(get_settings())
     viewer = await add_token(owner, "watcher", ApiRole.VIEWER)

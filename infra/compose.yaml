@@ -104,6 +104,9 @@ services:
       # Without the set-up of the logins every process is the owner.
       DATABASE_URL: ${COPILOT_API_DATABASE_URL:-postgresql+asyncpg://copilot:copilot@postgres:5432/copilot}
       REDIS_URL: redis://redis:6379/0
+      WEBHOOK_TOKEN_FILE: /run/webhook/token
+      RUNS_ENABLED: ${RUNS_ENABLED:-true}
+    volumes: ["${WEBHOOK_TOKEN_DIR:-../data/webhook-token}:/run/webhook:ro"]
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}
@@ -374,7 +377,10 @@ services:
       - --storage.path=/alertmanager
       - --cluster.listen-address=
     ports: ["127.0.0.1:9093:9093"]
-    volumes: ["./alertmanager:/etc/alertmanager:ro"]
+    volumes:
+      - ./alertmanager:/etc/alertmanager:ro
+      # The folder, because Docker would make one in place of a missing file. Empty until the token is made.
+      - ${WEBHOOK_TOKEN_DIR:-../data/webhook-token}:/run/webhook:ro
     tmpfs: [/alertmanager]
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/ready"]

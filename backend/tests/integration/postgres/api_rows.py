@@ -17,7 +17,6 @@ from copilot.engine.actions import (
 )
 from copilot.engine.actions.models import ActionExecutionRow, ActionProposalRow
 from copilot.engine.agent.store.models import Run
-from copilot.engine.incidents import ACTIVE, NewJob
 from copilot.engine.incidents.models import IncidentAlertRow, IncidentRow, RunJobRow
 from copilot.engine.telemetry.health import HealthState, RouteHealth, RouteTraffic
 
@@ -161,32 +160,3 @@ async def add_execution(owner: Database, proposal: Proposal) -> None:
         await session.execute(
             insert(ActionExecutionRow).values(action_id=proposal.id, sha256=proposal.sha256)
         )
-
-
-class SmallQueue:
-    """Only `enqueue` of a `JobQueue`, with the rights of whoever opened the session."""
-
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
-
-    async def enqueue(self, job: NewJob) -> UUID | None:
-        active = select(RunJobRow.id).where(
-            RunJobRow.incident_id == job.incident_id,
-            RunJobRow.status.in_([status.value for status in ACTIVE]),
-        )
-        if (await self._session.scalar(active)) is not None:
-            return None
-        job_id = uuid4()
-        await self._session.execute(
-            insert(RunJobRow).values(
-                id=job_id,
-                incident_id=job.incident_id,
-                alert_fingerprint=job.alert.fingerprint,
-                alert_starts_at=job.alert.starts_at,
-                trigger=job.trigger.value,
-                requested_by=job.requested_by,
-                not_before=job.not_before,
-                expires_at=job.expires_at,
-            )
-        )
-        return job_id
