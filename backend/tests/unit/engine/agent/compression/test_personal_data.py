@@ -23,12 +23,20 @@ def test_public_addresses_are_replaced(value: str) -> None:
     assert found.endswith(">.")
 
 
+def test_an_address_before_a_colon_is_replaced() -> None:
+    found = masked("connect to 2a00:1450:4001:80b::200e: refused")
+
+    assert found.startswith("connect to <ip-")
+    assert found.endswith(">: refused")
+
+
 @pytest.mark.parametrize(
     "text",
     [
         "10.1.2.3 127.0.0.1 192.168.0.9 172.18.0.4 ::1 fe80::1",
         "8.8.8.8:443 [2a00:1450:4001:80b::200e]:443",
         "redis-upstream:16379 redis://user:secret@cache.example.com:6379/0",
+        "redis://user:secret@cache.example.com/0",
         "at 10:02:00 on 2026-12-01T10:02:00Z, version 2.48.0 and v1.2.3.4",
         "+@router.get -@pytest.mark.asyncio image@sha256:abc shoplite@1.2.3",
         "value 0.000000104 ratio 1.5.2 app/a.py:12",

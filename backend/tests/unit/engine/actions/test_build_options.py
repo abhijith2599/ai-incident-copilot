@@ -4,6 +4,8 @@ from collections.abc import Sequence
 from datetime import timedelta
 from typing import Any
 
+import pytest
+
 from copilot.engine.actions import KnownDeploy, Option, ShopCatalogue, build_options
 from copilot.engine.actions.catalogue import MANAGED_ADDRESSES, SETTINGS
 from copilot.engine.agent.contracts import Evidence, Hypothesis, RunReport, RunStatus
@@ -87,6 +89,36 @@ def test_of_several_deploys_without_a_cited_one_none_is_recommended() -> None:
     assert [item.action.to_commit for item in found[:2]] == [ONE, BASE]
 
 
+def test_a_version_that_contains_the_cited_change_is_not_recommended() -> None:
+    cited = diff("", service="payments")
+    history = shop(deploy(BLAMED, BASE, -90), deploy(TWO, BLAMED, -5))
+
+    found = options(hypothesis("payments", "code_change", cited.evidence_id), history, [cited])
+
+    assert kinds(found) == ["rollback_service", "restart_service", "no_action"]
+    assert found[0].action.to_commit == BLAMED
+
+
+@pytest.mark.parametrize("is_cited", [True, False])
+def test_a_rollback_is_not_recommended_to_be_undone(is_cited: bool) -> None:
+    cited = diff("", service="payments")
+    history = shop(deploy(BLAMED, BASE, -30), deploy(BASE, BLAMED, -20))
+    first = hypothesis("payments", "code_change", *([cited.evidence_id] if is_cited else []))
+
+    found = options(first, history, [cited])
+
+    assert kinds(found) == ["rollback_service", "restart_service", "no_action"]
+
+
+def test_a_bad_release_after_a_rollback_can_be_rolled_back() -> None:
+    history = shop(deploy(ONE, BASE, -40), deploy(BASE, ONE, -30), deploy(TWO, BASE, -10))
+
+    found = options(hypothesis("payments"), history)
+
+    assert kinds(found) == ["rollback_service*", "rollback_service", "restart_service", "no_action"]
+    assert found[0].action.to_commit == BASE
+
+
 def test_a_prefix_of_two_commits_names_none() -> None:
     cited = diff("", service="payments")
     twin = "abcdef000000" + "b" * 28
@@ -144,6 +176,14 @@ def test_a_changed_address_offers_to_restore_the_setting() -> None:
         assert found[0].restored_value == "redis://redis-upstream:16379/0"
 
 
+def test_an_address_that_is_only_gone_is_no_reason_to_restore() -> None:
+    results = [graph(edge("inventory", "redis-upstream:16379"), window=BEFORE), graph(window=NOW)]
+
+    found = options(hypothesis("inventory", "network"), shop(), results)
+
+    assert kinds(found) == ["restart_service", "no_action"]
+
+
 def test_a_new_address_that_replaces_another_one_is_no_reason_to_restore() -> None:
     results = moved("users-db:5432", "users-db:5433")
 
@@ -198,7 +238,13 @@ def test_an_unknown_category_recommends_nothing() -> None:
 
     found = options(first, shop(deploy(ONE, BASE, service="inventory")), results)
 
-    assert kinds(found) == ["rollback_service", "reset_connection", "restart_service", "no_action"]
+    assert kinds(found) == [
+        "rollback_service",
+        "restore_setting",
+        "reset_connection",
+        "restart_service",
+        "no_action",
+    ]
 
 
 def test_only_the_first_hypothesis_counts() -> None:

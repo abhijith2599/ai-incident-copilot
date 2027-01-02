@@ -55,7 +55,8 @@ def _texts(view: View) -> Iterator[str]:
     elif isinstance(view, DeploysView):
         values = (deploy.message for deploy in view.deploys)
     elif isinstance(view, DiffView):
-        values = (line for line in view.diff.splitlines() if line.startswith(("+", "-")))
+        # Without the unchanged lines. File names and the text behind "@@" are shown to the model too.
+        values = (line for line in view.diff.splitlines() if not line.startswith(" "))
     elif isinstance(view, TraceView):
         values = (text for step in view.spans for text in (step.op, step.error))
     elif isinstance(view, SlowTracesView):

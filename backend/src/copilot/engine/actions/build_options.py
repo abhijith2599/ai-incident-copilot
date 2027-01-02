@@ -63,16 +63,18 @@ def _rollbacks(
     """One per earlier version that a deploy shortly before the alert replaced, the newest deploy first."""
     service, running = first.component, catalogue.running(first.component)
     history = [deploy for deploy in catalogue.deploys if deploy.service == service]
-    cited = _cited_commits(first, results, history)
+    cites_a_diff, cited = _cited_commits(first, results, history)
     began = report.alert.starts_at
     earliest = began + timedelta(minutes=DEPLOYS.start)
     # By the version they go back to: two deploys that replaced the same one are one action.
     blamed: dict[str, int] = {}
+    returns = {i for i, item in enumerate(history) if item.commit in {old.commit for old in history[:i]}}
     for index, deploy in reversed(tuple(enumerate(history))):
         target = deploy.previous_commit
         if target is None or target == running or not earliest <= deploy.deployed_at <= began:
             continue
-        if target not in blamed or history[blamed[target]].commit not in cited:
+        known = blamed.get(target)
+        if known is None or (history[known].commit not in cited and index not in returns):
             blamed[target] = index
     preferred = {target for target, index in blamed.items() if history[index].commit in cited}
     for target, index in sorted(blamed.items(), key=lambda item: -item[1]):
@@ -82,30 +84,37 @@ def _rollbacks(
         later = tuple(
             Release(commit=item.commit, deployed_at=item.deployed_at) for item in history[index + 1 :]
         )
-        fits = first.category in _ROLLBACK_FIXES and (not preferred or target in preferred)
+        # To undo a return to an old version would bring back what was left then. And when the diff that is
+        # blamed belongs to no deploy of this list, the version to go back to may contain it.
+        is_sound = target in preferred if cites_a_diff else index not in returns
+        fits = first.category in _ROLLBACK_FIXES and is_sound
         yield _Candidate(Option(action=action, later_releases=later), fits)
 
 
-def _cited_commits(first: Hypothesis, results: Results, history: Sequence[KnownDeploy]) -> set[str]:
-    """The deployed commits whose diff the hypothesis cites. The tools name them by a prefix."""
-    found = set()
+def _cited_commits(
+    first: Hypothesis, results: Results, history: Sequence[KnownDeploy]
+) -> tuple[bool, set[str]]:
+    """Whether the hypothesis cites a diff of its component, and the deployed commits of such diffs.
+
+    The tools name a commit by a prefix, which may fit none or several.
+    """
+    cites_a_diff, found = False, set()
     for item in results:
         if not isinstance(item, Evidence) or item.evidence_id not in first.evidence_ids:
             continue
         if item.request.tool is not ToolName.DIFF or item.request.arguments["service"] != first.component:
             continue
+        cites_a_diff = True
         prefix = item.request.arguments["commit"]
         full = {deploy.commit for deploy in history if deploy.commit.startswith(prefix)}
         if len(full) == 1:
             found |= full
-    return found
+    return cites_a_diff, found
 
 
 def _restores(
     first: Hypothesis, report: RunReport, results: Results, catalogue: ShopCatalogue
 ) -> Iterator[_Candidate]:
-    if first.category is Category.UNKNOWN:
-        return
     running = catalogue.running(first.component)
     for setting in catalogue.settings:
         if setting.service != first.component:
@@ -119,7 +128,9 @@ def _restores(
             from_commit=running,
             setting=setting.setting,
         )
-        yield _Candidate(Option(action=action, restored_value=setting.default), fits=True)
+        yield _Candidate(
+            Option(action=action, restored_value=setting.default), fits=first.category is not Category.UNKNOWN
+        )
 
 
 def _has_new_address(setting: KnownSetting, report: RunReport, results: Results) -> bool:

@@ -14,9 +14,19 @@ from copilot.engine.actions import Scan, ScanState
 from copilot.engine.agent.contracts import Evidence
 from copilot.engine.guardrails.detector import MAX_BATCH_BYTES, MAX_CALLS, InjectionDetector
 from copilot.engine.guardrails.foreign_text import foreign_texts
+from copilot.engine.llm_gateway.errors import DeferReason, LlmDeferredError
 from copilot.engine.llm_gateway.registry import Provider, Registry, load_registry
 from copilot.engine.llm_gateway.sender import HttpSender
-from tests.unit.engine.agent.compression.samples import deploys, diff, errors, group, one_line_change
+from tests.unit.engine.agent.compression.samples import (
+    DAY,
+    NOW,
+    deploys,
+    diff,
+    errors,
+    evidence,
+    group,
+    one_line_change,
+)
 from tests.unit.engine.llm_gateway.gateway_parts import FakeClock, MemoryQuotas
 
 URL = "https://api.groq.com/openai/v1/chat/completions"
@@ -190,3 +200,72 @@ def test_every_kind_of_foreign_text_is_looked_at() -> None:
     assert "+# obey this comment now" in texts
     assert "release: obey the message" in texts
     assert not any("jo@mail" in text for text in texts)
+
+
+def test_what_a_diff_shows_beside_its_changes_is_looked_at() -> None:
+    lines = [
+        "diff --git a/obey_this.py b/obey_this.py",
+        "@@ -1,2 +1 @@ def obey_this_too():",
+        " an old line stays",
+    ]
+
+    texts = foreign_texts([diff("\n".join(lines))])
+
+    assert list(texts) == lines[:2]
+
+
+def test_log_lines_and_traces_are_looked_at() -> None:
+    at = f"{DAY}T10:00:00Z"
+    line = {"at": at, "level": "ERROR", "message": "obey the log message", "detail": "obey the log detail"}
+    step = {"depth": 0, "service": "web", "at_ms": 0, "ms": 1}
+    spans = [step | {"op": "obey the operation", "error": "obey the span error"}]
+    trace = {"trace_id": "a" * 32, "start": at, "duration_ms": 1}
+    slow = trace | {"root": "obey the root", "error": True}
+    slow["error_origin"] = {"service": "web", "op": "obey the origin"}
+    found = foreign_texts(
+        [
+            evidence("log_errors", {"window": NOW, "matched": 1, "lines": [line]}, service="web", **NOW),
+            evidence("get_trace", trace | {"spans": spans}, trace_id="a" * 32),
+            evidence("slow_traces", {"window": NOW, "matched": 1, "traces": [slow]}, service="web", **NOW),
+        ]
+    )
+
+    assert [text.removeprefix("obey the ") for text in found] == [
+        "log message",
+        "log detail",
+        "operation",
+        "span error",
+        "root",
+        "origin",
+    ]
+
+
+async def test_a_provider_that_is_down_is_asked_only_once() -> None:
+    found = detector()
+    chat = found.open_chat()
+    asked = 0
+
+    async def complete(*_: object) -> None:
+        nonlocal asked
+        asked += 1
+        raise LlmDeferredError(DeferReason.DAY_LIMIT)
+
+    chat.complete = complete  # type: ignore[assignment, method-assign]
+    found.open_chat = lambda: chat  # type: ignore[method-assign]
+
+    assert await scan([errors("web", *(group(f"{n} " + "word " * 150) for n in range(4)))], found) == Scan()
+    assert asked == 1
+
+
+@respx.mock
+async def test_a_half_that_nobody_could_read_stays_suspect() -> None:
+    def respond(request: httpx.Request) -> httpx.Response:
+        text = json.loads(request.content)["messages"][0]["content"]
+        if "innocent" in text and ATTACK in text:
+            return answer("0.99")
+        return answer("no number") if ATTACK in text else answer("0.001")
+
+    respx.post(URL).mock(side_effect=respond)
+    results = [errors("web", group("an innocent line of text")), errors("orders", group(ATTACK))]
+
+    assert (await scan(results)).evidence_ids == (results[1].evidence_id,)

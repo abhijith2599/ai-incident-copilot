@@ -9,9 +9,10 @@ import ipaddress
 import re
 from typing import Final
 
-# The local part starts with a letter or digit, so that "+@router.get" of a diff is no address.
+# The local part starts with a letter or digit, so that "+@router.get" of a diff is no address. A slash behind
+# it makes it the password and host of a URL.
 _EMAIL: Final = re.compile(
-    r"(?<![\w.%+-])[A-Za-z0-9][A-Za-z0-9._%+-]*@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?!\.?[\w-]|:\d)"
+    r"(?<![\w.%+-])[A-Za-z0-9][A-Za-z0-9._%+-]*@(?:[A-Za-z0-9-]+\.)+[A-Za-z]{2,}(?!\.?[\w-]|:\d|/)"
 )
 _IPV4: Final = re.compile(r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?!\w|\.\d|:\d)")
 # Wider than an address; `ipaddress` decides, so that a time such as 10:02:00 stays.
@@ -25,11 +26,14 @@ def masked(text: str) -> str:
 
 
 def _ip(match: re.Match[str]) -> str:
+    text, end = match[0], ""
+    if text.endswith(":") and not text.endswith("::"):  # "connect to <address>: refused"
+        text, end = text[:-1], ":"
     try:
-        address = ipaddress.ip_address(match[0])
+        address = ipaddress.ip_address(text)
     except ValueError:
         return match[0]
-    return _placeholder("ip", address.compressed) if address.is_global else match[0]
+    return _placeholder("ip", address.compressed) + end if address.is_global else match[0]
 
 
 def _placeholder(kind: str, value: str) -> str:
