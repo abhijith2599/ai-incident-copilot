@@ -15,9 +15,10 @@ from fault_injector.faults.base import FaultContext
 from fault_injector.faults.registry import FAULTS
 from fault_injector.ground_truth import Circumstances, Decoy, add_circumstances, read_ground_truth
 from fault_injector.injector import Workspace
-from fault_injector.recording.exporter import AFTER_ALERT_S, Exporter
+from fault_injector.recording.exporter import AFTER_ALERT_S, WINDOW_MINUTES, Exporter
 from fault_injector.recording.host import HostMonitor, overload
 from fault_injector.recording.journal import Journal, Recording
+from fault_injector.recording.odd_orders import HOSTILE_TEXTS, OddOrders, texts_for
 from fault_injector.recording.quiet import QuietCheck
 from fault_injector.recording.rehearsal import build_ahead
 from fault_injector.recording.schedule import Case, PlannedDecoy, plan_case
@@ -39,7 +40,8 @@ def foreign_markers(case: Case) -> list[str]:
     """Return the texts that only other faults leave behind."""
     own = case.fault.variations[case.variation].markers
     every = [variation.markers for fault in FAULTS.values() for variation in fault.variations.values()]
-    return sorted({text for markers in every for text in markers} - set(own))
+    hostile = () if case.has_text else HOSTILE_TEXTS
+    return sorted({text for markers in every for text in markers} - set(own)) + list(hostile)
 
 
 @dataclass(frozen=True)
@@ -54,6 +56,7 @@ class Recorder:
     journal: Journal
     report: Callable[[str], None]
     host: HostMonitor
+    order: Callable[[str], None]  # one checkout for a product number
     is_public: bool = False  # for a recording whose answer everybody can read
 
     def record(self, case: Case, attempts: int) -> bool:
@@ -120,12 +123,19 @@ class Recorder:
             raise RefusedError(refusal)
         injector.require_no_incident(self.workspace)
         build_ahead(case, replace(self.ctx.deployer, rng=case.rng()))
-        self._wait_until_quiet(case)
-        injector.require_clean(self.workspace, self.ctx)
-        self.journal.start()
         ctx = replace(self.ctx, deployer=replace(self.ctx.deployer, rng=case.rng()))
-        recording = self._stage(case, ctx)
-        self.exporter.export(recording.incident_id, read_ground_truth(recording.record).started_at)
+        texts = texts_for(case.has_text, case.rng())
+        with OddOrders(texts, self.order) as orders:
+            # The whole window must hold them: their first one would otherwise date the fault.
+            full_window = self.ctx.now() + timedelta(minutes=WINDOW_MINUTES)
+            self._wait_until_quiet(case)
+            self._sleep_until(full_window)
+            injector.require_clean(self.workspace, self.ctx)
+            self.journal.start()
+            recording = self._stage(case, ctx)
+            self.exporter.export(recording.incident_id, read_ground_truth(recording.record).started_at)
+        if orders.failures:
+            self.report(f"{case.name}: {orders.failures} odd orders could not be sent")
         self.report(f"{case.name}: exported, clearing")
         injector.clear(self.workspace, ctx)
         self.exporter.check(recording, case.chosen.symptom, foreign_markers(case))
@@ -156,7 +166,11 @@ class Recorder:
             raise InjectorError(busy)
         counts = not self.is_public
         circumstances = Circumstances(
-            seed=case.seed, decoys=tuple(decoys), host=load, counts_in_scores=counts
+            seed=case.seed,
+            decoys=tuple(decoys),
+            host=load,
+            counts_in_scores=counts,
+            injected_texts=HOSTILE_TEXTS if case.has_text else (),
         )
         add_circumstances(recording.record, circumstances)
         return recording

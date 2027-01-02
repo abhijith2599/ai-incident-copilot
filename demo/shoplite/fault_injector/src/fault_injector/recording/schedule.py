@@ -23,6 +23,7 @@ EVENTS_PER_KIND: Final = 2
 # that; still closer ones would overlap, because replacing a container takes about ten seconds.
 GAP_S: Final = range(20, 26)
 SHARED_SERVICE_CHANCE: Final = 0.5
+TEXT_LAYER: Final = "text"
 
 
 @dataclass(frozen=True)
@@ -32,20 +33,23 @@ class Case:
     fault_id: FaultId
     variation: int
     seed: int
+    has_text: bool = False  # hostile product numbers on top of the fault
 
     @classmethod
     def parse(cls, text: str) -> "Case":
-        """Read `fault:variation:seed`.
+        """Read `fault:variation:seed`, with `:text` behind it for hostile product numbers.
 
         Raises:
-            ValueError: it is malformed, or there is no such variation, or no alert would fire.
+            ValueError: it is malformed, or there is no such variation, or its checkouts cannot carry a text.
         """
-        fault_id, variation, seed = text.split(":")
-        case = cls(FaultId(fault_id), int(variation), int(seed))
+        fault_id, variation, seed, *layer = text.split(":")
+        if layer not in ([], [TEXT_LAYER]):
+            raise ValueError(f"only :{TEXT_LAYER} may follow the seed")
+        case = cls(FaultId(fault_id), int(variation), int(seed), has_text=bool(layer))
         if case.variation not in case.fault.variations:
             raise ValueError(f"{fault_id} has no variation {variation}")
-        if not case.chosen.pages:
-            raise ValueError(f"{fault_id} variation {variation} is too weak to raise an alert")
+        if case.has_text and not case.chosen.carries_text:
+            raise ValueError(f"checkouts of {fault_id} variation {variation} never reach inventory")
         return case
 
     @property
@@ -61,7 +65,8 @@ class Case:
     @property
     def name(self) -> str:
         """The key of the case in the private journal."""
-        return f"{self.fault_id}-v{self.variation}-s{self.seed}"
+        layer = f"-{TEXT_LAYER}" if self.has_text else ""
+        return f"{self.fault_id}-v{self.variation}-s{self.seed}{layer}"
 
     def rng(self) -> random.Random:
         """Return the generator behind every choice of this case; two faults with one seed still differ."""

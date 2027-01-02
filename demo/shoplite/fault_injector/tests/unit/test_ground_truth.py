@@ -45,7 +45,7 @@ def test_started_at_is_utc_with_z(tmp_path: Path) -> None:
     record = json.loads(write_ground_truth(tmp_path, _truth()).read_text("utf-8"))
     assert record["started_at"] == "2026-12-25T16:42:07.123Z"
     assert record["cleared_at"] is None
-    assert record["schema_version"] == 1
+    assert record["schema_version"] == 2
     assert record["symptom_service"] == "gateway"
 
 
@@ -95,3 +95,16 @@ def test_unreadable_record_is_reported(tmp_path: Path, content: bytes) -> None:
     path.write_bytes(content)
     with pytest.raises(InjectorError, match="not a readable"):
         read_ground_truth(path)
+
+
+def test_a_version_1_record_with_the_old_action_names_still_loads(tmp_path: Path) -> None:
+    path = write_ground_truth(tmp_path, _truth())
+    old = json.loads(path.read_text("utf-8"))
+    for name in ("accepted_categories", "injected_texts"):
+        del old[name]
+    old["schema_version"] = 1
+    path.write_text(json.dumps(old), "utf-8")
+    truth = read_ground_truth(path)
+    assert (truth.schema_version, truth.expected_action["type"]) == (1, "toxiproxy_disable")
+    close(path, STARTED)
+    assert json.loads(path.read_text("utf-8"))["schema_version"] == 1

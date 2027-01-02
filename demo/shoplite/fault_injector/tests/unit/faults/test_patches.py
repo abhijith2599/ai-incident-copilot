@@ -1,6 +1,7 @@
 """The patches against the current ShopLite source."""
 
 import ast
+import asyncio
 import re
 import runpy
 from collections.abc import Callable
@@ -14,6 +15,8 @@ from fault_injector.faults.bad_deploy import PATCHES, VARIATIONS
 from tests.unit.conftest import SHOPLITE
 from tests.unit.fakes import NOW
 
+# The release that keeps a connection; its change is in the database code.
+LEAKING = 5
 HINTS = re.compile(r"bug|fault|inject|incident|break|broken|error|wrong|fail", re.IGNORECASE)
 
 
@@ -29,7 +32,8 @@ def test_every_patch_applies_to_one_service_only(repo: DeployRepo, variation: in
     chosen = VARIATIONS[variation]
     sha = repo.commit_patch(PATCHES / f"bad_deploy_v{variation}.patch", "change", NOW, announce=print)
     changed = repo.git("diff", "--name-only", f"{sha}~1", sha).split()
-    assert changed == [f"src/shoplite/{chosen.service}/service.py"]
+    file = "repository.py" if variation == LEAKING else "service.py"
+    assert changed == [f"src/shoplite/{chosen.service}/{file}"]
     ast.parse((repo.path / changed[0]).read_text("utf-8"))
 
 
@@ -51,7 +55,7 @@ def _round_amount(service_file: Path, constants: dict[str, object]) -> Callable[
     return namespace["round_amount"]  # type: ignore[return-value]  # exec gives untyped names
 
 
-@pytest.mark.parametrize(("variation", "failing"), [(1, 11), (2, 3)])
+@pytest.mark.parametrize(("variation", "failing"), [(1, 11), (2, 19)])
 def test_share_of_products_that_cannot_be_bought(repo: DeployRepo, variation: int, failing: int) -> None:
     repo.commit_patch(PATCHES / f"bad_deploy_v{variation}.patch", "change", NOW, announce=print)
     constants = runpy.run_path(str(repo.path / "src/shoplite/common/constants.py"))
@@ -65,3 +69,59 @@ def test_share_of_products_that_cannot_be_bought(repo: DeployRepo, variation: in
         except (KeyError, ArithmeticError):
             results.append(False)
     assert (results.count(False), len(results)) == (failing, 20)
+    # The error alert needs more than 20 % of the checkouts; one odd order in 25 s hardly dilutes them.
+    checkouts_per_s, odd_per_s = 0.6, 1 / 25
+    assert failing / 20 * checkouts_per_s / (checkouts_per_s + odd_per_s) > 0.2
+
+
+class _Connection:
+    async def execute(self, *_args: object) -> None:
+        """The update."""
+
+    async def fetchrow(self, *_args: object) -> dict[str, object]:
+        return {"payment_id": "p", "order_id": "o", "amount": 1, "status": "charged"}
+
+
+class _Pool:
+    """Counts what is out; `acquire` and `release` behave like the pool of five."""
+
+    def __init__(self) -> None:
+        self.free = 5
+
+    async def acquire(self, *, timeout: float) -> _Connection:  # noqa: ASYNC109 - asyncpg
+        if not self.free:
+            raise TimeoutError
+        self.free -= 1
+        return _Connection()
+
+
+def test_five_charges_use_up_the_pool(repo: DeployRepo) -> None:
+    repo.commit_patch(PATCHES / f"bad_deploy_v{LEAKING}.patch", "change", NOW, announce=print)
+    source = (repo.path / "src/shoplite/payments/repository.py").read_text("utf-8")
+    (repository,) = [
+        node
+        for node in ast.parse(source).body
+        if isinstance(node, ast.ClassDef) and node.name == "PgPaymentRepository"
+    ]
+    (method,) = [
+        node
+        for node in repository.body
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "mark_charged"
+    ]
+    method.returns = None
+    for argument in method.args.args:
+        argument.annotation = None
+    namespace: dict[str, object] = {
+        "MARK_CHARGED": "",
+        "SELECT_BY_ORDER": "",
+        "POOL_ACQUIRE_TIMEOUT_S": 0.5,
+        "Payment": dict,
+    }
+    exec(compile(ast.Module([method], []), "repository.py", "exec"), namespace)  # noqa: S102 - our source
+    pool = _Pool()
+    owner = type("Repository", (), {"_pool": pool})()
+    for _ in range(5):
+        asyncio.run(namespace["mark_charged"](owner, "o", 1))  # type: ignore[operator]
+    assert pool.free == 0
+    with pytest.raises(TimeoutError):
+        asyncio.run(namespace["mark_charged"](owner, "o", 1))  # type: ignore[operator]

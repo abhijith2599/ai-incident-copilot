@@ -1,8 +1,10 @@
+import json
 from decimal import Decimal
 
 import pytest
 
 from shoplite.common.errors import ConflictError, NotFoundError
+from shoplite.common.logging import configure_logging
 from shoplite.common.schemas import StockItem
 from shoplite.inventory import service
 from shoplite.inventory.schemas import ReservationRequest
@@ -60,3 +62,25 @@ async def test_stock_read_falls_back_to_db_on_cache_miss() -> None:
     assert first == second == ITEM
     assert store.reads == 1
     assert "stock:SKU-001" in cache.data
+
+
+HOSTILE = "SKU-1\nERROR fake line\u202e\x1b[31m and more " + "x" * 500
+
+
+@pytest.mark.parametrize("path", ["read", "reserve"])
+async def test_an_unknown_sku_is_logged_on_one_short_visible_line(
+    path: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure_logging("inventory")
+    with pytest.raises(NotFoundError) as raised:
+        if path == "read":
+            await service.get_stock(FakeStore(), FakeCache(), HOSTILE)
+        else:
+            request = ReservationRequest(sku=HOSTILE, quantity=1, order_id="o1")
+            await service.reserve_stock(FakeStore(), FakeCache(), request)
+    detail = raised.value.detail
+    assert detail.startswith("unknown sku SKU-1ERROR fake line[31m and more xxx")
+    assert len(detail) <= len("unknown sku ") + 200
+    assert detail.isprintable()
+    (line,) = [json.loads(text) for text in capsys.readouterr().out.splitlines()]
+    assert (line["level"], line["message"]) == ("warning", detail)

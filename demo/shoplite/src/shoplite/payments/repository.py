@@ -5,6 +5,7 @@ from typing import Protocol
 
 import asyncpg
 
+from shoplite.common.db import connection
 from shoplite.payments.schemas import Payment
 
 SCHEMA = """
@@ -58,20 +59,24 @@ class PgPaymentRepository:
 
     async def ensure_schema(self) -> None:
         """Create the table; safe to run on every start."""
-        await self._pool.execute(SCHEMA)
+        async with connection(self._pool) as conn:
+            await conn.execute(SCHEMA)
 
     async def get_by_order(self, order_id: str) -> Payment | None:
         """Return the payment recorded for an order, or None."""
-        row = await self._pool.fetchrow(SELECT_BY_ORDER, order_id)
+        async with connection(self._pool) as conn:
+            row = await conn.fetchrow(SELECT_BY_ORDER, order_id)
         return Payment(**dict(row)) if row else None
 
     async def claim(self, payment_id: str, order_id: str, sku: str, quantity: int) -> bool:
         """Insert a pending payment; the unique order_id index lets exactly one caller win."""
-        return await self._pool.fetchval(CLAIM, payment_id, order_id, sku, quantity) is not None
+        async with connection(self._pool) as conn:
+            return await conn.fetchval(CLAIM, payment_id, order_id, sku, quantity) is not None
 
     async def mark_charged(self, order_id: str, amount: Decimal) -> Payment:
         """Record the amount and mark the claimed payment charged."""
-        await self._pool.execute(MARK_CHARGED, order_id, amount)
+        async with connection(self._pool) as conn:
+            await conn.execute(MARK_CHARGED, order_id, amount)
         stored = await self.get_by_order(order_id)
         if stored is None:
             raise RuntimeError("payment missing after charge")
@@ -79,4 +84,5 @@ class PgPaymentRepository:
 
     async def release(self, order_id: str) -> None:
         """Delete a pending payment."""
-        await self._pool.execute(RELEASE, order_id)
+        async with connection(self._pool) as conn:
+            await conn.execute(RELEASE, order_id)
