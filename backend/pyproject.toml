@@ -29,6 +29,8 @@ dependencies = [
 
 [project.scripts]
 copilot = "copilot.agent_cli:main"
+# Needs the group `executor`.
+copilot-executor = "copilot.executor.cli:main"
 
 [dependency-groups]
 dev = [
@@ -139,25 +141,31 @@ include_external_packages = true
 name = "core imports nothing above it"
 type = "forbidden"
 source_modules = ["copilot.core"]
-forbidden_modules = ["copilot.common", "copilot.features", "copilot.engine", "copilot.worker"]
+forbidden_modules = [
+    "copilot.common",
+    "copilot.features",
+    "copilot.engine",
+    "copilot.worker",
+    "copilot.executor",
+]
 
 [[tool.importlinter.contracts]]
 name = "common holds no feature or engine logic"
 type = "forbidden"
 source_modules = ["copilot.common"]
-forbidden_modules = ["copilot.features", "copilot.engine", "copilot.worker"]
+forbidden_modules = ["copilot.features", "copilot.engine", "copilot.worker", "copilot.executor"]
 
 [[tool.importlinter.contracts]]
 name = "engine never imports features or worker"
 type = "forbidden"
 source_modules = ["copilot.engine"]
-forbidden_modules = ["copilot.features", "copilot.worker"]
+forbidden_modules = ["copilot.features", "copilot.worker", "copilot.executor"]
 
 [[tool.importlinter.contracts]]
-name = "features never import worker"
+name = "features never import worker or executor"
 type = "forbidden"
 source_modules = ["copilot.features"]
-forbidden_modules = ["copilot.worker"]
+forbidden_modules = ["copilot.worker", "copilot.executor"]
 
 [[tool.importlinter.contracts]]
 name = "only routers and the app factory touch the HTTP framework"
@@ -199,8 +207,6 @@ forbidden_modules = [
 ignore_imports = [
     # A type in the tool server's contracts.
     "copilot.engine.mcp_server.contracts.resolver -> copilot.engine.telemetry.provider",
-    # Core modules such as the logger name `Settings` in signatures; what counts is that the agent does not.
-    "copilot.core.* -> copilot.core.config",
 ]
 
 [[tool.importlinter.contracts]]
@@ -208,11 +214,30 @@ name = "the model gateway is handed its keys and limits and reads no setting"
 type = "forbidden"
 source_modules = ["copilot.engine.llm_gateway"]
 forbidden_modules = ["copilot.core.config"]
-# Core modules such as the logger name `Settings` in signatures.
-ignore_imports = ["copilot.core.* -> copilot.core.config"]
 
 [[tool.importlinter.contracts]]
 name = "model gateway and recorder know neither the agent nor the tool server"
 type = "forbidden"
 source_modules = ["copilot.engine.llm_gateway", "copilot.engine.recorder"]
 forbidden_modules = ["copilot.engine.agent", "copilot.engine.mcp_server"]
+
+[[tool.importlinter.contracts]]
+name = "only one module of the executor can change the shop"
+type = "protected"
+protected_modules = ["shop_control"]
+allowed_importers = ["copilot.executor.shop"]
+
+[[tool.importlinter.contracts]]
+name = "the executor knows no answer, no other process and no model"
+type = "forbidden"
+source_modules = ["copilot.executor"]
+forbidden_modules = [
+    "copilot.agent_cli",
+    "copilot.engine.agent.graph",
+    "copilot.engine.llm_gateway.sender",
+    "copilot.features",
+    "copilot.main",
+    "copilot.mcp_app",
+    "copilot.worker",
+    "fault_injector",
+]

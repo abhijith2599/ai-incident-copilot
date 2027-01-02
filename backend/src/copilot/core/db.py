@@ -7,13 +7,14 @@ closes it on shutdown.
 from collections.abc import AsyncIterator, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from typing import Protocol
 
+from pydantic import PostgresDsn
 from sqlalchemy import MetaData, text
 from sqlalchemy.exc import DataError, IntegrityError, ProgrammingError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
-from copilot.core.config import Settings
 from copilot.core.constants import DEFAULT_DB_TIMEOUT_SECONDS
 from copilot.core.database_logins import OWNER, DatabaseLogin
 from copilot.core.errors import DatabaseLostError, WrongDatabaseLoginError
@@ -53,7 +54,16 @@ class Database:
         await self.engine.dispose()
 
 
-def create_database(settings: Settings, *, timeout_s: float = DEFAULT_DB_TIMEOUT_SECONDS) -> Database:
+class DatabaseSettings(Protocol):
+    """What `create_database` needs of the settings of a process."""
+
+    @property
+    def database_url(self) -> PostgresDsn:
+        """The database and the login."""
+        ...
+
+
+def create_database(settings: DatabaseSettings, *, timeout_s: float = DEFAULT_DB_TIMEOUT_SECONDS) -> Database:
     """Create the pool for `settings.database_url` without connecting yet.
 
     Args:
