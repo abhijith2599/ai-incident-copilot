@@ -3,7 +3,6 @@
 import asyncio
 from collections.abc import Awaitable, Callable
 
-from redis.asyncio import from_url as redis_from_url
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -30,22 +29,6 @@ async def check_db(url: str) -> bool:
     return True
 
 
-async def check_redis(url: str) -> bool:
-    """Return True when Redis answers `PING` within the timeout."""
-    client = redis_from_url(
-        url, socket_connect_timeout=CHECK_TIMEOUT_SECONDS, socket_timeout=CHECK_TIMEOUT_SECONDS
-    )
-    try:
-        await client.ping()
-    except Exception as exc:  # any failure means "down"; only the type is logged
-        log.warning("health_check_failed", component="redis", error_type=type(exc).__name__)
-        return False
-    finally:
-        await client.aclose()
-    return True
-
-
-async def get_readiness(db: HealthCheck, redis: HealthCheck) -> ReadinessResponse:
-    """Run both checks concurrently and report each component."""
-    db_ok, redis_ok = await asyncio.gather(db(), redis())
-    return ReadinessResponse(db="ok" if db_ok else "down", redis="ok" if redis_ok else "down")
+async def get_readiness(db: HealthCheck) -> ReadinessResponse:
+    """Run the checks and report each component."""
+    return ReadinessResponse(db="ok" if await db() else "down")

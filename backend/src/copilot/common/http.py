@@ -9,6 +9,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException
 from starlette.middleware.base import BaseHTTPMiddleware, RequestResponseEndpoint
+from starlette.types import Scope
 
 from copilot.core.constants import (
     MAX_REQUEST_ID_LENGTH,
@@ -72,11 +73,20 @@ def _problem_response(problem: ProblemDetail, request: Request) -> JSONResponse:
     )
 
 
+def problem_response(error: AppError, scope: Scope) -> JSONResponse:
+    """The answer of a middleware that refuses a request; the error handlers are further in."""
+    request = Request(scope)
+    log.warning("request_refused", code=error.code, path=request.url.path)
+    return _problem_response(problem_for(error, request.url.path), request)
+
+
 async def handle_app_error(request: Request, exc: Exception) -> JSONResponse:
     """Render an expected `AppError` as problem+json."""
     if not isinstance(exc, AppError):
         raise exc
-    return _problem_response(problem_for(exc, request.url.path), request)
+    response = _problem_response(problem_for(exc, request.url.path), request)
+    response.headers.update(exc.headers)
+    return response
 
 
 async def handle_http_exception(request: Request, exc: Exception) -> JSONResponse:

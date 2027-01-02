@@ -26,6 +26,8 @@ class CoreMessages:
         text="This process may not start with this database login. Run scripts/setup_database_logins.py and "
         "give the process its own DATABASE_URL.",
     )
+    FOREIGN_HOST = Message(code="foreign_host", text="This server does not answer under that host name.")
+    FOREIGN_ORIGIN = Message(code="foreign_origin", text="Pages of that origin may not use this server.")
     REQUEST_REJECTED = Message(code="request_rejected", text="The request was rejected.")
 
 

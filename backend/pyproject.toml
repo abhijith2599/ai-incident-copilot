@@ -110,8 +110,8 @@ enable_error_code = ["ignore-without-code"]
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-# pyarrow ships no type stubs.
-module = ["pyarrow", "pyarrow.*"]
+# pyarrow and asyncpg ship no type stubs.
+module = ["asyncpg", "pyarrow", "pyarrow.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]

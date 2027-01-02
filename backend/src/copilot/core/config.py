@@ -20,7 +20,7 @@ from pydantic import (
     SecretStr,
     model_validator,
 )
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from copilot.core.constants import DEFAULT_LOG_RETENTION_DAYS, DEFAULT_NOISY_LOGGERS, LogLevelName
 from copilot.core.database_logins import INITIAL_OWNER_PASSWORD, OWNER, database_url, read_password
@@ -61,6 +61,22 @@ class RunMode(StrEnum):
     DEMO = "demo"
 
 
+def _split(value: object) -> object:
+    return tuple(part.strip() for part in value.split(",")) if isinstance(value, str) else value
+
+
+# In the environment a comma separated list.
+CommaList = Annotated[tuple[str, ...], NoDecode, BeforeValidator(_split)]
+
+
+def _local_hosts(data: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(f"{name}:{data['api_port']}" for name in ("127.0.0.1", "localhost"))
+
+
+def _local_origins(data: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(f"http://{host}" for host in data["api_allowed_hosts"])
+
+
 def _owner_url(data: dict[str, Any]) -> PostgresDsn:
     password = read_password(data["database_login_dir"], OWNER) or INITIAL_OWNER_PASSWORD
     return PostgresDsn(database_url(OWNER, password, LOCAL_DATABASE))
@@ -95,6 +111,10 @@ class Settings(BaseSettings):
     redis_url: RedisDsn = RedisDsn(LOCAL_REDIS_URL)
     api_host: str = "127.0.0.1"
     api_port: PositiveInt = 8000
+    # The exact `Host` and `Origin` headers that the api accepts; compose adds `api:8000`, which
+    # Alertmanager calls.
+    api_allowed_hosts: CommaList = Field(default_factory=_local_hosts)
+    api_allowed_origins: CommaList = Field(default_factory=_local_origins)
     models_file: Path = BACKEND_ROOT / "config" / "models.yaml"
     snapshot_dir: Path = BACKEND_ROOT / "snapshots"
     rcaeval_cache_dir: Path = BACKEND_ROOT / "data" / "rcaeval"
