@@ -125,6 +125,17 @@ def test_the_same_report_exits_with_zero(recorded: Path, capsys: pytest.CaptureF
     assert printed.out.startswith("DIAGNOSED")
 
 
+def test_the_options_of_a_recording_are_shown_offline(
+    recorded: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["options", str(recorded)]) == 0
+
+    said = " ".join(capsys.readouterr().out.split())
+    assert "* rollback_service service=payments from_commit=6a60ab9e3ee2ce0edb237bd0f6d1ba1cb7abbe08" in said
+    assert "- restart_service service=payments" in said
+    assert said.endswith("- no_action")
+
+
 def rewrite(path: Path, **changes: Any) -> None:
     write_recording(path, read_recording(path).model_copy(update=changes))
 
