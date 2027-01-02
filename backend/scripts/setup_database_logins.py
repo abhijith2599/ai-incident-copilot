@@ -1,6 +1,6 @@
 """Give every process its own database login, and the owner a password that nobody can guess.
 
-Usage: uv run --directory backend python scripts/setup_database_logins.py
+Usage: uv run --directory backend python -m scripts.setup_database_logins
 Postgres must be running. Passwords are made once and kept in data/database-logins/, so the command can be run
 again at any time: it then sets the same ones, and takes away what somebody gave a login by hand. The folder
 is closed to other accounts of the computer. No password is printed. Exit codes: 0 done, 1 not done.
@@ -63,11 +63,13 @@ LEFT JOIN pg_database ON pg_database.oid = setdatabase
 WHERE rolname = :name
 """
 _LOCK_NAME: Final = "setup.lock"
-_COMMAND: Final = "docker compose --env-file data/database-logins/compose.env -f infra/compose.yaml"
+_COMMAND: Final = (
+    "docker compose --env-file .env --env-file data/database-logins/compose.env -f infra/compose.yaml"
+)
 DONE: Final = f"""The database logins are set up. Their passwords are in {{folder}}.
 Restart what still uses the old password, from the root of the repository:
     {_COMMAND} --profile core up -d --wait
-Use this --env-file with every later compose command for `core`."""
+Use both --env-file with every later compose command for `core`."""
 OWN_URL: Final = (
     "DATABASE_URL is set in .env or the environment and may hold the old password: remove it there."
 )

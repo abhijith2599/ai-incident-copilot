@@ -52,8 +52,8 @@ docker compose -f infra/compose.yaml --profile core up -d --wait postgres
 A fresh database has one login, its owner. This gives each process a login of its own and the owner a password that
 nobody can guess. The API does not start as the owner:
 ```powershell
-uv run --directory backend python scripts/setup_database_logins.py
-uv run --directory backend python scripts/create_webhook_token.py
+uv run --directory backend python -m scripts.setup_database_logins
+uv run --directory backend python -m scripts.create_webhook_token
 docker compose --env-file .env --env-file data/database-logins/compose.env -f infra/compose.yaml --profile core up -d --build --wait
 ```
 All services should report healthy.
