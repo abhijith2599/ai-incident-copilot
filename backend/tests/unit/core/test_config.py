@@ -2,7 +2,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
-from pydantic import ValidationError
+from pydantic import HttpUrl, ValidationError
 
 from copilot.core.config import (
     BACKEND_ROOT,
@@ -136,3 +136,8 @@ def test_telemetry_paths_default_inside_the_repo() -> None:
     assert settings.metric_queries_file == BACKEND_ROOT / "config" / "telemetry" / "metrics.yaml"
     assert settings.deploy_repo == main_checkout(BACKEND_ROOT.parent) / "data" / "shoplite-deploy-repo"
     assert settings.snapshot_dir == BACKEND_ROOT / "snapshots"
+
+
+def test_the_langfuse_key_is_never_sent_in_clear() -> None:
+    with pytest.raises(ValidationError, match="https"):
+        Settings(langfuse_host=HttpUrl("http://langfuse.example"))

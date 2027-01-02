@@ -1,6 +1,6 @@
 """Make the token with which Alertmanager calls the webhook of the api.
 
-Usage: uv run --directory backend python scripts/create_webhook_token.py [--replace]
+Usage: uv run --directory backend python -m scripts.create_webhook_token [--replace]
 It is kept in data/webhook-token/ and not printed. Both sides read the file for every call, so nothing has to
 be restarted. Exit codes: 0 there is a token, 1 not made.
 """

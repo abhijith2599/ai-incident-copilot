@@ -169,11 +169,22 @@ class Settings(BaseSettings):
     nvidia_api_key: SecretStr | None = None
     openrouter_api_key: SecretStr | None = None
 
+    # Traces of live runs go to Langfuse when both keys are there. Only the worker gets them.
+    langfuse_public_key: SecretStr | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_host: HttpUrl = HttpUrl("https://cloud.langfuse.com")
+
     log_level: LogLevel = "INFO"
     log_json: bool = False
     log_dir: Path | None = None
     log_retention_days: PositiveInt = DEFAULT_LOG_RETENTION_DAYS
     noisy_loggers: dict[str, LogLevel] = Field(default_factory=lambda: dict(DEFAULT_NOISY_LOGGERS))
+
+    @model_validator(mode="after")
+    def _traces_are_sent_encrypted(self) -> Self:
+        if self.langfuse_host.scheme != "https":
+            raise ValueError("LANGFUSE_HOST must start with https://, because the key is sent to it")
+        return self
 
     @model_validator(mode="after")
     def _offline_modes_stay_offline(self) -> Self:

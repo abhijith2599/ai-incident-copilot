@@ -1,7 +1,8 @@
 # Core services: uv run --directory backend python scripts/mint_token.py --role agent   (once: the key pair)
 #                docker compose -f infra/compose.yaml --profile core up -d --wait
-# After backend/scripts/setup_database_logins.py was run, every command for `core` needs its file as well:
-#                docker compose --env-file data/database-logins/compose.env -f infra/compose.yaml --profile core ...
+# After backend/scripts/setup_database_logins.py was run, every command for `core` needs its file as well, and the
+# worker gets its model keys from .env:
+#   docker compose --env-file .env --env-file data/database-logins/compose.env -f infra/compose.yaml --profile core ...
 # ShopLite demo:  docker compose -f infra/compose.yaml --profile demo up -d --build --wait
 # Telemetry:      docker compose -f infra/compose.yaml --profile observability up -d --wait
 name: copilot
@@ -26,8 +27,8 @@ x-shoplite-app: &shoplite-app
   logging: *filelog-logging
   mem_limit: 128m
 
-# The tool server and its migration: no env_file, so no provider key can reach them.
-x-mcp-hardening: &mcp-hardening
+# The processes of the copilot. None has an env_file: each is given by name what it may know.
+x-hardened: &hardened
   image: copilot-mcp:latest
   # Away from the default network of the observed shop: defence in depth, not isolation. Docker Desktop lets
   # a container reach the ports published on the host's loopback, so the token and the connection limits of
@@ -87,40 +88,82 @@ services:
       timeout: 3s
       retries: 20
 
+  # No model key and no way to the shop: it stores what people decide.
   api:
-    <<: *restart
+    <<: [*restart, *hardened]
+    image: copilot-api:latest
     build:
       context: ..
       dockerfile: infra/api.Dockerfile
       target: api
-    profiles: [core]
-    # `tools` as well: the agent reaches the tool server there, as http://mcp:8100.
-    networks: [default, tools]
-    logging: *default-logging
-    env_file:
-      - path: ../.env
-        required: false
+    mem_limit: 256m
+    pids_limit: 128
     environment:
-      # Without the set-up of the logins every process is the owner.
+      # Without the set-up of the logins every process is the owner, and the api and the worker do not start.
       DATABASE_URL: ${COPILOT_API_DATABASE_URL:-postgresql+asyncpg://copilot:copilot@postgres:5432/copilot}
-      REDIS_URL: redis://redis:6379/0
+      # `api:8000` is how Alertmanager calls it.
+      API_ALLOWED_HOSTS: 127.0.0.1:8000,localhost:8000,api:8000
+      API_ALLOWED_ORIGINS: http://127.0.0.1:8000,http://localhost:8000
       WEBHOOK_TOKEN_FILE: /run/webhook/token
       RUNS_ENABLED: ${RUNS_ENABLED:-true}
     volumes: ["${WEBHOOK_TOKEN_DIR:-../data/webhook-token}:/run/webhook:ro"]
     ports: ["127.0.0.1:8000:8000"]
     depends_on:
       postgres: {condition: service_healthy}
-      redis: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/healthz', timeout=2)"]
-      interval: 10s
-      timeout: 3s
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/v1/healthz', timeout=3)"]
+      # Each check starts Python, which a small laptop feels.
+      interval: 30s
+      timeout: 5s
       retries: 10
-      start_period: 10s
+      start_period: 20s
+      start_interval: 1s
+
+  # Takes the jobs and runs the agent. The only container with model keys, and with the key that signs the tokens
+  # for the tool server.
+  worker:
+    <<: [*restart, *hardened]
+    pull_policy: never  # built by `mcp`, whose image has git
+    mem_limit: 512m
+    pids_limit: 128
+    command: ["python", "-m", "copilot.worker"]
+    # It finishes the report it has, or gives the job back.
+    stop_grace_period: 45s
+    environment:
+      DATABASE_URL: ${COPILOT_WORKER_DATABASE_URL:-postgresql+asyncpg://copilot:copilot@postgres:5432/copilot}
+      PROMETHEUS_URL: http://prometheus:9090
+      MCP_URL: http://mcp:8100/mcp
+      MCP_PRIVATE_KEY_FILE: /run/worker/private.pem
+      RUNS_ENABLED: ${RUNS_ENABLED:-true}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_HOST: ${LANGFUSE_HOST:-}
+    volumes:
+      # The long form fails when the key is missing, where the short one would make a folder in its place.
+      - type: bind
+        source: ${MCP_KEY_DIR:-../data/mcp-keys}/private.pem
+        target: /run/worker/private.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - ${MCP_DEPLOY_REPO:-../data/shoplite-deploy-repo}:/data/deploy-repo:ro
+    depends_on:
+      postgres: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
+      mcp: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-m", "copilot.worker", "--check"]
+      interval: 60s
+      timeout: 20s
+      retries: 3
+      start_period: 30s
+      start_interval: 5s
 
   # Applies the database migrations once, before the tool server starts.
   migrate:
-    <<: *mcp-hardening
+    <<: *hardened
     pull_policy: never  # built by `mcp`
     restart: "no"
     mem_limit: 256m
@@ -134,7 +177,7 @@ services:
   # In `core` with the database it records into, not in the demo profiles, which run the observed system.
   # Before the first start, create the key pair: uv run --directory backend python scripts/mint_token.py --role agent
   mcp:
-    <<: [*restart, *mcp-hardening]
+    <<: [*restart, *hardened]
     build:
       context: ..
       dockerfile: infra/api.Dockerfile
@@ -156,8 +199,8 @@ services:
       DUCKDB_MEMORY_LIMIT: 160MB
     ports: ["127.0.0.1:8100:8100"]
     volumes:
-      # The folder of the public key alone: the private one, beside that folder, signs tokens and never enters
-      # a container. A folder, because Docker would make one in place of a missing file.
+      # The folder of the public key alone: the private one, beside that folder, signs tokens, and only the worker
+      # gets it. A folder, because Docker would make one in place of a missing file.
       - ${MCP_PUBLIC_KEY_DIR:-../data/mcp-keys/public}:/run/mcp/public:ro
       - ${MCP_SNAPSHOT_DIR:-../backend/snapshots}:/data/snapshots:ro
       - ${MCP_DEPLOY_REPO:-../data/shoplite-deploy-repo}:/data/deploy-repo:ro
@@ -381,7 +424,7 @@ services:
       - ./alertmanager:/etc/alertmanager:ro
       # The folder, because Docker would make one in place of a missing file. Empty until the token is made.
       - ${WEBHOOK_TOKEN_DIR:-../data/webhook-token}:/run/webhook:ro
-    tmpfs: [/alertmanager]
+    tmpfs: ["/alertmanager:mode=1777"]  # its user is not root and keeps there what it has sent
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9093/-/ready"]
       interval: 5s

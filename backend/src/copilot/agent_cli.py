@@ -7,7 +7,6 @@ again later; 130 interrupted. Reports go to stdout, everything else to stderr.
 
 import argparse
 import asyncio
-import io
 import re
 import sys
 from collections.abc import Coroutine, Sequence
@@ -24,7 +23,7 @@ from copilot.commands.record import record_run
 from copilot.commands.replay import replay_file
 from copilot.commands.report_text import report_text
 from copilot.commands.run import run_incident
-from copilot.commands.terminal import harmless, line
+from copilot.commands.terminal import harmless, line, print_everything
 from copilot.core.config import Settings, get_settings, offline_settings
 from copilot.core.errors import AppError
 from copilot.core.logging import configure_logging, get_logger
@@ -53,7 +52,7 @@ log = get_logger(__name__)
 def main(argv: Sequence[str] | None = None) -> int:
     """Run one command; return the process exit code."""
     args = build_parser().parse_args(argv)
-    _print_everything()
+    print_everything()
     try:
         settings = offline_settings() if args.command in _OFFLINE else get_settings()
     except ValidationError as error:
@@ -168,13 +167,6 @@ def _incident_id(value: str) -> str:
     if not re.fullmatch(INCIDENT_ID_PATTERN, value):
         raise argparse.ArgumentTypeError(f"not an incident id: {harmless(value)!r}")
     return value
-
-
-def _print_everything() -> None:
-    """A Windows terminal often cannot encode every character; it shall show its code instead of failing."""
-    for stream in (sys.stdout, sys.stderr):
-        if isinstance(stream, io.TextIOWrapper):
-            stream.reconfigure(errors="backslashreplace")
 
 
 def _show(text: str) -> None:

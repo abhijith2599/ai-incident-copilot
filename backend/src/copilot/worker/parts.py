@@ -15,6 +15,7 @@ from copilot.engine.incidents import EventLog
 from copilot.engine.telemetry.health import Health
 from copilot.engine.telemetry.sources.prometheus import FiringAlert
 from copilot.engine.telemetry.sources.timestamps import utc_now
+from copilot.engine.tracing import LangfuseSink
 
 
 class FiringAlerts(Protocol):
@@ -52,3 +53,4 @@ class WorkerParts:
     cooldown: timedelta
     max_runs_per_day: int
     clock: Callable[[], datetime] = utc_now
+    traces: LangfuseSink | None = None  # None without its keys

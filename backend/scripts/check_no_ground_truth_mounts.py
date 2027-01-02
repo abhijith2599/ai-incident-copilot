@@ -6,10 +6,11 @@ With no arguments it checks every infra/compose*.y*ml at the repo root. Exit cod
 A bind source is rejected when it is, contains or lies inside `evals/` or `backend/data/`, so a mounted
 parent directory is caught too. The fault injector's runtime state and the shop's control folder are
 closed to every service but the ones acted on. Of the signing keys only the folder of the public one may
-be mounted, and of the database passwords nothing: each service gets its own URL as a variable. The tool
-server and its migration must also get no `env_file` and no variable that names a key, so provider keys and
-the private key stay out. Constructs that pull configuration from elsewhere are findings, because they
-cannot be checked.
+be mounted, and the file of the private one by the worker, which signs with it. Of the database passwords
+nothing may be: each service gets its own URL as a variable. The file `.env` with the provider keys goes
+into no container, and only the worker may name a key, anywhere in its definition. The api, the tool
+server and the migration must also get no `env_file` at all. Constructs that pull configuration from
+elsewhere are findings, because they cannot be checked.
 """
 
 import re
@@ -40,11 +41,13 @@ from copilot.core.paths import (
 )
 
 FORBIDDEN = "ground_truth"
+KEY_FILE = ".env"
 REPO_ROOT = Path(__file__).resolve().parents[2]
 # Only the services the fault injector acts on may see its state; every other service is closed to it.
 FAULT_STATE_SERVICES = frozenset({"gateway", "orders", "payments", "inventory", "toxiproxy"})
 
-SEALED_SERVICES = frozenset({"mcp", "migrate"})
+SIGNING_SERVICES = frozenset({"worker"})
+SEALED_SERVICES = frozenset({"api", "mcp", "migrate"})
 _KEY_NAME = re.compile(r"API_KEY|PRIVATE_KEY|SECRET_KEY", re.IGNORECASE)
 
 # Compose documents are untyped YAML, hence `Any` for their nodes.
@@ -74,17 +77,17 @@ def bind_source(volume: Any) -> str | None:
 
 
 def exposes_protected_path(
-    source: str, compose_dir: Path, repo_root: Path, *, may_read_fault_state: bool = False
+    source: str, compose_dir: Path, repo_root: Path, *, service: str = ""
 ) -> str | None:
-    """Return why handing `source` to a container is unsafe, or None when it is safe."""
+    """Return why handing `source` to the container of `service` is unsafe, or None when it is safe."""
     resolved = resolve_source(source, compose_dir)
     if resolved is None:
         return "cannot be verified"
-    protected = [*ANSWER_DIRS, DATABASE_LOGIN_DIR]
-    if not may_read_fault_state:
+    protected = [*ANSWER_DIRS, DATABASE_LOGIN_DIR, KEY_FILE]
+    if service not in FAULT_STATE_SERVICES:
         protected += [FAULT_STATE_DIR, SHOP_CONTROL_DIR]
-    public_keys = [path_parts(path) for _, path in protected_paths(repo_root, MCP_PUBLIC_KEY_DIR)]
-    if path_parts(resolved) not in public_keys:
+    keys = [MCP_PUBLIC_KEY_DIR, *([f"{MCP_KEY_DIR}/private.pem"] if service in SIGNING_SERVICES else [])]
+    if path_parts(resolved) not in [path_parts(path) for _, path in protected_paths(repo_root, *keys)]:
         protected.append(MCP_KEY_DIR)
     for relative, path in protected_paths(repo_root, *protected):
         if is_same_branch(resolved, path):
@@ -123,30 +126,44 @@ def shared_sources(document: dict[str, Any]) -> Iterator[tuple[str, str]]:
                 yield f"{section} {name}", interpolate(str(entry["file"]))
 
 
-def key_variables(service: dict[str, Any]) -> Iterator[str]:
-    """Yield every way a service could be handed a key through its environment."""
-    if service.get("env_file"):
-        yield "env_file"
-    environment = service.get("environment") or {}
-    if isinstance(environment, dict):
-        environment = [f"{name}={value}" for name, value in environment.items()]
-    for entry in map(str, environment):
-        if _KEY_NAME.search(entry):
-            yield f"environment {entry.partition('=')[0]}"
+def key_names(node: Any, place: str = "") -> Iterator[str]:
+    """Yield every place in a service that names a key: a variable, its value, a command, a build argument."""
+    if isinstance(node, dict):
+        for name, value in node.items():
+            where = f"{place} {name}".strip()
+            if _KEY_NAME.search(str(name)):
+                yield where
+            else:
+                yield from key_names(value, where)
+    elif isinstance(node, list):
+        for value in node:
+            yield from key_names(value, place)
+    elif _KEY_NAME.search(str(node)):
+        yield place
+
+
+def writable_keys(service: dict[str, Any]) -> Iterator[str]:
+    """Yield the mounts through which a service could replace the private key."""
+    for volume in service.get("volumes") or []:
+        if not (bind_source(volume) or "").endswith("private.pem"):
+            continue
+        is_long = isinstance(volume, dict)
+        if not (volume.get("read_only") is True if is_long else str(volume).endswith(":ro")):
+            yield str(volume.get("source") if is_long else volume)
 
 
 def _service_findings(document: dict[str, Any], compose_dir: Path, repo_root: Path) -> Iterator[str]:
     for name, service in (document.get("services") or {}).items():
         service = service or {}
-        allowed = name in FAULT_STATE_SERVICES
         if "volumes_from" in service:
             yield f"{name}:volumes_from ({NOT_VERIFIABLE})"
-        if name in SEALED_SERVICES:
-            yield from (f"{name}:{way} (may carry a key)" for way in key_variables(service))
+        if name in SEALED_SERVICES and service.get("env_file"):
+            yield f"{name}:env_file (may carry a key)"
+        if name not in SIGNING_SERVICES:
+            yield from (f"{name}:{place} (may carry a key)" for place in key_names(service))
+        yield from (f"{name}:{mount} (must be read-only)" for mount in writable_keys(service))
         for text, source in host_paths(service):
-            reason = source and exposes_protected_path(
-                source, compose_dir, repo_root, may_read_fault_state=allowed
-            )
+            reason = source and exposes_protected_path(source, compose_dir, repo_root, service=name)
             if FORBIDDEN in text.casefold():
                 yield f"{name}:{text}"
             elif reason:

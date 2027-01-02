@@ -16,6 +16,7 @@ from copilot.core.db import create_database, require_login
 from copilot.engine.actions.postgres import PostgresProposalStore
 from copilot.engine.incidents.event_log import PostgresEventLog
 from copilot.engine.telemetry.sources import PrometheusHealth, PrometheusSource
+from copilot.engine.tracing import LangfuseSink
 from copilot.worker.constants import DATABASE_SECONDS
 from copilot.worker.liveness import beat
 from copilot.worker.offering import open_offers
@@ -50,6 +51,7 @@ async def open_worker(settings: Settings, *, open_chat: OpenChat = gateway_chat)
                 open_run=partial(parts_on, database, settings, open_chat=open_chat),
                 cooldown=timedelta(minutes=settings.run_cooldown_minutes),
                 max_runs_per_day=settings.max_runs_per_day,
+                traces=_traces(settings, client),
             )
             yield Worker(
                 parts,
@@ -59,6 +61,13 @@ async def open_worker(settings: Settings, *, open_chat: OpenChat = gateway_chat)
             )
     finally:
         await database.close()
+
+
+def _traces(settings: Settings, client: httpx.AsyncClient) -> LangfuseSink | None:
+    public, secret = settings.langfuse_public_key, settings.langfuse_secret_key
+    if public is None or secret is None:
+        return None
+    return LangfuseSink(client, str(settings.langfuse_host), public, secret)
 
 
 def _name() -> str:

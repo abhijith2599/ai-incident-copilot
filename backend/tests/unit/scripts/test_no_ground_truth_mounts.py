@@ -152,20 +152,20 @@ def test_flags_include_and_extends(tmp_path: Path, body: str) -> None:
     "key",
     [
         "env_file: ../data/shoplite-runtime/demo.env",
-        "env_file: [../.env, ../data/shoplite-runtime/demo.env]",
+        "env_file: [./web.env, ../data/shoplite-runtime/demo.env]",
         "env_file: [{path: ../data/shoplite-runtime/demo.env, required: false}]",
         "volumes_from: [toxiproxy]",
         "develop: {watch: [{path: ../evals, action: sync, target: /e}]}",
     ],
 )
 def test_flags_other_routes_into_a_container(tmp_path: Path, key: str) -> None:
-    assert len(scan_body(tmp_path, f"services:\n  api:\n    {key}\n")) == 1
+    assert len(scan_body(tmp_path, f"services:\n  web:\n    {key}\n")) == 1
 
 
 @pytest.mark.parametrize(
     "key",
     [
-        "env_file: [{path: ../.env, required: false}]",
+        "env_file: [{path: ./web.env, required: false}]",
         "volumes: ['./otel/collector.yaml:/etc/otel/config.yaml:ro']",
         "volumes: ['./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro']",
         "volumes: ['./prometheus/rules.yml:/etc/prometheus/rules.yml:ro']",
