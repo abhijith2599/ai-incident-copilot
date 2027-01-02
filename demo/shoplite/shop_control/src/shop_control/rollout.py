@@ -1,8 +1,9 @@
 """Rolling out a release that has its image already. Nothing here builds one."""
 
+from contextlib import suppress
 from dataclasses import dataclass
 
-from shop_control.compose import DEPLOY_SETTINGS, ComposeRunner
+from shop_control.compose import DEPLOY_SETTINGS, RELEASE, ComposeRunner, Container
 from shop_control.constants import Service
 from shop_control.deploy_log import DeployLog, DeployRecord
 from shop_control.errors import RefusedError, ShopError, UnknownStateError
@@ -42,16 +43,27 @@ class Rollout:
             raise RefusedError(f"there is no image of that release of {service}, and none is built")
         previous = self.log.last_deploy(service)
         select_release(self.runtime_env, service, sha)
-        container = self.compose.recreate(service, changing=DEPLOY_SETTINGS)
-        record = DeployRecord(
-            service=service,
-            sha=sha,
-            previous_sha=previous.sha if previous else None,
-            deployed_at=container.started_at,
-            image=image,
-        )
+
+        def record(container: Container) -> DeployRecord:
+            return DeployRecord(
+                service=service,
+                sha=sha,
+                previous_sha=previous.sha if previous else None,
+                deployed_at=container.started_at,
+                image=image,
+            )
+
         try:
-            self.log.tag_deploy(record)
+            container = self.compose.recreate(service, changing=DEPLOY_SETTINGS)
+        except UnknownStateError:
+            # For example not healthy in time. If it was started all the same, the history has to say so.
+            with suppress(ShopError):
+                found = self.compose.container(service)
+                if found and found.was_started and found.settings.get(RELEASE) == sha:
+                    self.log.tag_deploy(record(found))
+            raise
+        try:
+            self.log.tag_deploy(record(container))
         except ShopError as exc:
             raise UnknownStateError(str(exc)) from exc
-        return record
+        return record(container)

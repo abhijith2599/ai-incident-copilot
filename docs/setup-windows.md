@@ -116,7 +116,19 @@ uv run --directory backend python scripts/check_infra_configs.py
 Prometheus is on port 9090, Alertmanager 9093, Loki 3100 (ready after about 20 s) and Jaeger 16686. Run the second
 command after changing a config under `infra/`. On the 8 GB laptop add `--env-file infra/lean-live.env`.
 
-## 9. Measure RAM (optional)
+## 9. Switch the action executor on (optional)
+Approved actions are carried out by one program on the host, and only while it is open. It needs the logins of step 5,
+the demo shop of step 7 after `setup`, and Prometheus of step 8. Start it from the main checkout:
+```powershell
+uv run --directory backend copilot-executor --dry-run   # says what it would do now, changes nothing, and ends
+uv run --directory backend copilot-executor             # on, until Ctrl+C
+```
+If the shop was started with other env files, repeat them: `--env-file PATH`, with the full path. Ctrl+C switches it
+off; an action that has begun is finished first. If the window is closed or the process killed during an action, the
+next start marks that action as `unknown` and never repeats it, which can take three minutes. The executor reads no
+`.env`. `LOG_LEVEL`, `LOG_DIR` and `PROMETHEUS_URL` can be set in its shell.
+
+## 10. Measure RAM (optional)
 ```powershell
 .\scripts\measure_ram.ps1 -Profile core -Label 16gb
 ```

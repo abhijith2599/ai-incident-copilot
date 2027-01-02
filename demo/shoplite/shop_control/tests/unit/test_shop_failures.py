@@ -79,7 +79,30 @@ def test_a_failure_from_up_on_is_an_unknown_state(
     with pytest.raises(UnknownStateError):
         _change(shop, change, ready)
     assert docker.ups()
-    assert (shop.control.runtime_env.values() == before) == (change == "restart")
+    # After a failed `up` Docker still answers and shows the old container.
+    assert (shop.control.runtime_env.values() == before) == (change == "restart" or step == "up")
+
+
+def test_a_release_that_started_and_is_not_healthy_is_in_the_history(
+    shop: Shop, docker: FakeDocker, ready: str
+) -> None:
+    docker.is_unhealthy = True
+    with pytest.raises(UnknownStateError, match="not healthy"):
+        shop.rollback(Service.PAYMENTS, ready)
+    state = shop.state(Service.PAYMENTS)
+    assert state is not None
+    assert (state.commit, state.deployed_commit) == (ready, ready)
+    assert shop.control.runtime_env.values()["SHOPLITE_PAYMENTS_RELEASE_SHA"] == ready
+
+
+def test_a_release_that_was_never_started_is_not_in_the_history(
+    shop: Shop, docker: FakeDocker, ready: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    docker.is_unhealthy = True
+    monkeypatch.setattr(compose.Container, "was_started", False)
+    with pytest.raises(UnknownStateError):
+        shop.rollback(Service.PAYMENTS, ready)
+    assert shop.log.last_deploy(Service.PAYMENTS) is None
 
 
 def test_a_deploy_tag_that_cannot_be_written_is_an_unknown_state(
