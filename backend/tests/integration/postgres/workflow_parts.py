@@ -1,4 +1,4 @@
-"""Incidents, alerts and jobs at times near now, and a small event log in place of the real one."""
+"""Incidents, alerts and jobs at times near now."""
 
 from collections.abc import Sequence
 from contextlib import AsyncExitStack
@@ -7,7 +7,6 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from sqlalchemy import insert, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from copilot.core.config import get_settings
 from copilot.core.database_logins import DatabaseLogin
@@ -15,10 +14,8 @@ from copilot.core.db import Database, create_database, transaction
 from copilot.engine.agent.store.models import Run
 from copilot.engine.incidents import (
     AlertKey,
-    Event,
     EventData,
     EventKind,
-    IncidentNotFoundError,
     IncidentStatus,
     Job,
     JobTrigger,
@@ -32,32 +29,6 @@ from tests.integration.postgres.logins import database_as
 LEASE = timedelta(seconds=60)
 ERRORS, LATENCY = "GatewayHighErrorRate", "GatewayHighLatency"
 SYMPTOMS = {ERRORS: "error_rate", LATENCY: "latency"}
-
-
-class RowEventLog:
-    """The part of an `EventLog` that the writers need."""
-
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
-
-    async def append(self, incident_id: UUID, data: EventData, *, run_id: UUID | None = None) -> int:
-        count = (
-            update(IncidentRow)
-            .where(IncidentRow.id == incident_id)
-            .values(last_event=IncidentRow.last_event + 1)
-            .returning(IncidentRow.last_event)
-            .execution_options(synchronize_session=False)
-        )
-        number = await self._session.scalar(count)
-        if number is None:
-            raise IncidentNotFoundError
-        body = data.model_dump(mode="json")
-        row = {"incident_id": incident_id, "number": number, "run_id": run_id}
-        await self._session.execute(insert(IncidentEventRow).values(**row, kind=data.kind.value, data=body))
-        return number
-
-    async def after(self, incident_id: UUID, number: int, limit: int = 100) -> list[Event]:
-        raise NotImplementedError
 
 
 def seconds_ago(seconds: float) -> datetime:

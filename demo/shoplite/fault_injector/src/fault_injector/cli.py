@@ -22,6 +22,7 @@ from fault_injector.recording.awake import stay_awake
 from fault_injector.recording.exporter import Exporter
 from fault_injector.recording.host import HostMonitor
 from fault_injector.recording.journal import Journal
+from fault_injector.recording.odd_orders import order_from_load
 from fault_injector.recording.quiet import QuietCheck
 from fault_injector.recording.recorder import Recorder, journal_dir
 from fault_injector.recording.schedule import Case
@@ -72,6 +73,7 @@ def build_recorder(workspace: Workspace, ctx: FaultContext) -> Recorder:
         quiet=QuietCheck(workspace, ctx, telemetry, load_container),
         journal=Journal(journal_dir(workspace)),
         host=HostMonitor(),
+        order=order_from_load(load_container, run_docker),
         report=lambda text: print(f"{format_utc(_now())} {text}", flush=True),
     )
 
@@ -80,7 +82,9 @@ def _case(text: str) -> Case:
     try:
         return Case.parse(text)
     except (ValueError, KeyError) as exc:
-        raise argparse.ArgumentTypeError(f"{text!r} is not a usable fault:variation:seed ({exc})") from exc
+        raise argparse.ArgumentTypeError(
+            f"{text!r} is not a usable fault:variation:seed[:text] ({exc})"
+        ) from exc
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -100,7 +104,7 @@ def _parser() -> argparse.ArgumentParser:
     restart = commands.add_parser("restart", help="start one service again with the settings it has")
     restart.add_argument("service", type=Service, choices=list(Service))
     record = commands.add_parser("record", help="record faults as snapshots, unattended; repeat it to resume")
-    record.add_argument("cases", type=_case, nargs="+", metavar="fault:variation:seed")
+    record.add_argument("cases", type=_case, nargs="+", metavar="fault:variation:seed[:text]")
     record.add_argument("--attempts", type=int, default=2, help="per case (default %(default)s)")
     record.add_argument("--public", action="store_true", help="the answers will be public: never score them")
     inject = commands.add_parser("inject", help="inject one fault into a healthy stack")

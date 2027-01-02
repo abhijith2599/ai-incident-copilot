@@ -3,12 +3,11 @@
 import pytest
 
 from copilot.core.config import get_settings
-from copilot.features.health.service import check_db, check_redis
+from copilot.features.health.service import check_db
 
 pytestmark = pytest.mark.integration
 
 
-async def test_services_are_reachable() -> None:
+async def test_the_database_is_reachable() -> None:
     settings = get_settings()
     assert await check_db(str(settings.database_url)) is True
-    assert await check_redis(str(settings.redis_url)) is True

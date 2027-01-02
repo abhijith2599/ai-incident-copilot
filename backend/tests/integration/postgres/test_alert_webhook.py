@@ -13,11 +13,12 @@ from copilot.core.db import transaction
 from copilot.engine.actions import Outcome
 from copilot.engine.actions.models import ActionDecisionRow, ActionExecutionRow, ActionProposalRow
 from copilot.engine.incidents import EventKind, IncidentStatus
+from copilot.engine.incidents.event_log import PostgresEventLog
 from copilot.engine.incidents.models import IncidentAlertRow, IncidentRow, RunJobRow
 from copilot.features.alerts.repository import AlertRepository
 from copilot.features.alerts.schemas import Notification
 from copilot.features.alerts.service import AlertParts, take_notification
-from tests.integration.postgres.workflow_parts import ERRORS, LATENCY, RowEventLog, Workflow, seconds_ago
+from tests.integration.postgres.workflow_parts import ERRORS, LATENCY, Workflow, seconds_ago
 from tests.integration.postgres.workflow_rows import DECISION, EXECUTION, PROPOSAL
 from tests.unit.features.alerts.notifications import alert, body, rfc3339
 
@@ -45,7 +46,7 @@ class Webhook:
 @pytest.fixture
 async def webhook(workflow: Workflow) -> Webhook:
     api = await workflow.login(DatabaseLogin.API)
-    return Webhook(workflow, AlertParts(api.sessions, RowEventLog, runs_enabled=True))
+    return Webhook(workflow, AlertParts(api.sessions, PostgresEventLog, runs_enabled=True))
 
 
 def firing(name: str = ERRORS, began: float = 70, **changes: Any) -> dict[str, Any]:
@@ -270,3 +271,11 @@ async def test_alerts_after_an_action_belong_to_it(
     (stored,) = await webhook.alerts()
     assert stored.after_action is belongs
     assert len(await workflow.jobs()) == (0 if belongs else 1)
+
+
+async def test_an_impossible_start_does_not_cost_the_alerts_beside_it(
+    webhook: Webhook, workflow: Workflow
+) -> None:
+    assert await webhook.send(firing(startsAt="0001-01-01T00:00:00Z"), firing()) == 1
+
+    assert len(await workflow.jobs()) == 1

@@ -53,6 +53,8 @@ async def _is_over(
         await _cancelled(running)
     if was_finished:
         end = running.result()
+    elif not keeper.done() and attempt.has_report:
+        end = attempt.without_options()
     elif not keeper.done():
         await give_back(parts, job, attempt.stopped())
         log.info("job_given_back")

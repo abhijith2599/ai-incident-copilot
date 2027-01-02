@@ -34,6 +34,7 @@ class InjectionResult:
     root_cause_service: str
     root_cause: str
     expected_action: dict[str, str]
+    accepted_categories: tuple[str, ...]
     params: dict[str, str | int]
     started_at: datetime
 
@@ -52,8 +53,8 @@ class Variation(Protocol):
         ...
 
     @property
-    def pages(self) -> bool:
-        """False when the fault is too weak to raise an alert under the baseline load."""
+    def carries_text(self) -> bool:
+        """Whether a checkout still reaches inventory, where its product number is logged."""
         ...
 
     @property

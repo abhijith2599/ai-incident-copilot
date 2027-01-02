@@ -83,8 +83,11 @@ async def give_back(parts: WorkerParts, job: Job, run: RunEnd) -> None:
 
 
 async def _store(parts: WorkerParts, session: AsyncSession, job: Job, end: AttemptEnd) -> None:
-    events = parts.events(session)
-    await PostgresJobQueue(session).finish(job, end.job)
+    events, queue = parts.events(session), PostgresJobQueue(session)
+    # The keeper of the lease asks only every 20 s. Somebody who cancelled since then gets no options.
+    if await queue.renew(job, LEASE) is Lease.CANCEL_REQUESTED:
+        end = replace(end, job=_CANCELLED, proposals=None)
+    await queue.finish(job, end.job)
     status = await _end_run(session, job, end.run)
     ended = RunEnded(job_id=job.id, end=end.job, run_status=status)
     await events.append(job.incident_id, ended, run_id=job.run_id)

@@ -49,7 +49,7 @@ def token_file(tmp_path: Path) -> Path:
 
 @pytest.fixture
 def app(token_file: Path, taken: list[Notification]) -> FastAPI:
-    settings = Settings(webhook_token_file=token_file)
+    settings = Settings(webhook_token_file=token_file, api_allowed_hosts=("api",))
     app = create_app(settings)
     app.dependency_overrides[get_settings] = lambda: settings
     app.dependency_overrides[get_alert_parts] = lambda: None
@@ -164,14 +164,6 @@ async def test_a_body_of_another_shape_is_refused(
     answer = await client.post(URL, content=content)
 
     assert (answer.status_code, answer.json()["code"], taken) == (422, "validation_error", [])
-
-
-async def test_an_app_without_an_event_log_asks_to_try_again(app: FastAPI, client: httpx.AsyncClient) -> None:
-    del app.dependency_overrides[get_alert_parts]
-
-    answer = await client.post(URL, json=body(alert()))
-
-    assert (answer.status_code, answer.json()["code"]) == (503, "alerts.no_event_log")
 
 
 @pytest.fixture

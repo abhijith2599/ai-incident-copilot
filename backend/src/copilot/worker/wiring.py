@@ -2,74 +2,49 @@
 
 import os
 import socket
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from datetime import timedelta
 from functools import partial
 
 import httpx
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from copilot.commands.parts import OpenChat, gateway_chat, parts_on
 from copilot.core.config import Settings
 from copilot.core.database_logins import DatabaseLogin
-from copilot.core.db import Database, create_database, require_login
-from copilot.core.logging import get_logger
-from copilot.engine.actions import ProposalStore
-from copilot.engine.incidents import EventLog
+from copilot.core.db import create_database, require_login
+from copilot.engine.actions.postgres import PostgresProposalStore
+from copilot.engine.incidents.event_log import PostgresEventLog
 from copilot.engine.telemetry.sources import PrometheusHealth, PrometheusSource
 from copilot.worker.constants import DATABASE_SECONDS
 from copilot.worker.liveness import beat
-from copilot.worker.messages import NotWiredError
-from copilot.worker.parts import MakeOffer, WorkerParts
+from copilot.worker.offering import open_offers
+from copilot.worker.parts import WorkerParts
 from copilot.worker.service import Worker
 
 _MAX_NAME = 64  # of the column `run_jobs.lease_owner`
-log = get_logger(__name__)
-
-
-@dataclass(frozen=True, slots=True)
-class Stores:
-    """The parts that are written beside the worker."""
-
-    events: Callable[[AsyncSession], EventLog]
-    proposals: Callable[[AsyncSession], ProposalStore]
-    make_offer: MakeOffer
-
-
-type OpenStores = Callable[[Settings, Database], Stores]
-
-
-def open_stores(settings: Settings, database: Database) -> Stores:
-    """The event log, the proposal store and the options.
-
-    Raises:
-        NotWiredError: They are merged later, and connected here.
-    """
-    raise NotWiredError
 
 
 @asynccontextmanager
-async def open_worker(
-    settings: Settings, *, stores: OpenStores = open_stores, open_chat: OpenChat = gateway_chat
-) -> AsyncIterator[Worker]:
-    """The worker of this process. The arguments besides `settings` replace parts in tests.
+async def open_worker(settings: Settings, *, open_chat: OpenChat = gateway_chat) -> AsyncIterator[Worker]:
+    """The worker of this process.
 
     Raises:
-        AppError: It cannot start: the wrong database login, no database, or a part is missing.
+        AppError: It cannot start: the wrong database login or no database.
     """
     database = create_database(settings, timeout_s=DATABASE_SECONDS)
     try:
         await require_login(database, DatabaseLogin.WORKER, allow_owner=settings.dev_allow_database_owner)
-        others = stores(settings, database)
-        async with httpx.AsyncClient(timeout=settings.telemetry_timeout_s) as client:
+        async with (
+            httpx.AsyncClient(timeout=settings.telemetry_timeout_s) as client,
+            open_offers(settings, database) as make_offer,
+        ):
             prometheus = PrometheusSource(client, str(settings.prometheus_url))
             parts = WorkerParts(
                 sessions=database.sessions,
-                events=others.events,
-                proposals=others.proposals,
-                make_offer=others.make_offer,
+                events=PostgresEventLog,
+                proposals=PostgresProposalStore,
+                make_offer=make_offer,
                 alerts=prometheus,
                 health=PrometheusHealth(prometheus),
                 open_run=partial(parts_on, database, settings, open_chat=open_chat),

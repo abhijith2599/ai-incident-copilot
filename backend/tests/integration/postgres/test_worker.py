@@ -9,18 +9,22 @@ import pytest
 from copilot.core.database_logins import DatabaseLogin
 from copilot.core.errors import DatabaseLostError
 from copilot.engine.actions import NewProposals, Proposal
+from copilot.engine.actions.postgres import PostgresProposalStore
 from copilot.engine.incidents import (
     ActionsProposed,
     EventData,
     EventKind,
     JobTrigger,
 )
+from copilot.engine.incidents.event_log import PostgresEventLog
 from copilot.engine.telemetry.health import HealthState
 from copilot.engine.telemetry.sources.timestamps import utc_now
 from copilot.features.alerts.schemas import Notification
 from copilot.features.alerts.service import AlertParts, take_notification
-from tests.integration.postgres.worker_parts import RowProposals, Shop
-from tests.integration.postgres.workflow_parts import ERRORS, LATENCY, RowEventLog, Workflow, seconds_ago
+from copilot.worker.closing import IncidentWatch
+from copilot.worker.constants import HEALTHY_LOOKS
+from tests.integration.postgres.worker_parts import Shop
+from tests.integration.postgres.workflow_parts import ERRORS, LATENCY, Workflow, seconds_ago
 from tests.unit.features.alerts.notifications import alert, body, rfc3339
 
 pytestmark = pytest.mark.integration
@@ -32,7 +36,7 @@ async def notify(workflow: Workflow, name: str, began: float, **changes: Any) ->
     api = await workflow.login(DatabaseLogin.API)
     start = {"startsAt": rfc3339(seconds_ago(began)), "fingerprint": uuid4().hex[:16]}
     sent = alert(name, **(start | changes))
-    parts = AlertParts(api.sessions, RowEventLog, runs_enabled=True)
+    parts = AlertParts(api.sessions, PostgresEventLog, runs_enabled=True)
     await take_notification(parts, Notification.model_validate(body(sent)))
     return sent
 
@@ -57,7 +61,7 @@ async def test_an_alert_becomes_a_report_and_options(shop: Shop, workflow: Workf
 async def test_everything_about_an_end_is_stored_together(shop: Shop, workflow: Workflow) -> None:
     seen: list[tuple[str, str, int]] = []
 
-    class FailsOnce(RowEventLog):
+    class FailsOnce(PostgresEventLog):
         async def append(self, incident_id: UUID, data: EventData, *, run_id: UUID | None = None) -> int:
             number = await super().append(incident_id, data, run_id=run_id)
             if data.kind is PROPOSED and not seen:
@@ -79,7 +83,7 @@ async def test_everything_about_an_end_is_stored_together(shop: Shop, workflow: 
 
 
 async def test_a_report_is_stored_without_options_that_fail(shop: Shop, workflow: Workflow) -> None:
-    class Broken(RowProposals):
+    class Broken(PostgresProposalStore):
         async def propose(self, new: NewProposals) -> tuple[Proposal, ...]:
             await super().propose(new)
             raise ValueError("odd")
@@ -130,6 +134,32 @@ async def test_a_real_alert_that_joined_a_forged_one_gets_the_run(
     (request,) = shop.requests
     assert (request.alert.name, rfc3339(request.alert.starts_at)) == (ERRORS, real["startsAt"])
     assert await workflow.ends() == [("done", None)]
+
+
+async def test_a_forged_alert_that_is_almost_too_old_takes_no_place(shop: Shop, workflow: Workflow) -> None:
+    await notify(workflow, ERRORS, 595)
+    assert await workflow.jobs() == []
+
+    await notify(workflow, ERRORS, 90)
+    shop.prometheus.fires(ERRORS, seconds_ago(90))
+    await shop.work()
+
+    assert await workflow.ends() == [("done", None)]
+
+
+async def test_a_forged_alert_of_a_healthy_shop_is_not_called_recovered(
+    shop: Shop, workflow: Workflow
+) -> None:
+    await notify(workflow, ERRORS, 70)
+    watch = IncidentWatch(shop.parts)
+    shop.health.state = HealthState.HEALTHY
+
+    for _ in range(HEALTHY_LOOKS + 1):
+        await watch.look()
+    assert (await workflow.incidents())[0].status == "open"
+    await shop.work()
+
+    assert (await workflow.incidents())[0].status == "not_confirmed"
 
 
 async def test_an_alert_that_joins_during_the_check_is_not_closed_away(

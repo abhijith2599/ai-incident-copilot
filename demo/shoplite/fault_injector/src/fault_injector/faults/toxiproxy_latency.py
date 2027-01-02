@@ -1,7 +1,6 @@
 """Slow answers on one network hop.
 
-The latency alert needs a route's median above 750 ms: variations 1 and 2 page, 3 (300 ms) and 4 (400 ms) do
-not page.
+The latency alert needs a route's median above 750 ms, and every variation adds more than that to a route.
 """
 
 from collections.abc import Mapping
@@ -18,19 +17,21 @@ class LatencyVariation:
     """Which hop is slowed, by how much, and the service at its far end."""
 
     proxy: str
+    address: str  # what the callers connect to; telemetry names only this
     latency_ms: int
     jitter_ms: int
     service: str
-    pages: bool = True
+    carries_text: bool = True
     symptom: Symptom = Symptom.LATENCY
     markers: tuple[str, ...] = ()  # slowness leaves no text behind
 
 
+PAYMENTS_TO_INVENTORY: Final = ("payments_to_inventory", "inventory-upstream:18204")
 VARIATIONS: Final[Mapping[int, LatencyVariation]] = {
-    1: LatencyVariation("payments_to_inventory", 800, 100, "inventory"),
-    2: LatencyVariation("orders_to_payments", 1500, 200, "payments"),
-    3: LatencyVariation("payments_to_inventory", 300, 50, "inventory", pages=False),
-    4: LatencyVariation("inventory_to_redis", 400, 50, "shoplite-redis", pages=False),
+    1: LatencyVariation(*PAYMENTS_TO_INVENTORY, 800, 100, "inventory"),
+    2: LatencyVariation("orders_to_payments", "payments-upstream:18103", 1500, 200, "payments"),
+    3: LatencyVariation("gateway_to_inventory", "inventory-upstream:18104", 900, 100, "inventory"),
+    4: LatencyVariation("inventory_to_redis", "redis-upstream:16379", 850, 50, "shoplite-redis"),
 }
 
 
@@ -53,7 +54,8 @@ class ToxiproxyLatency:
             root_cause=(
                 f"Responses from {chosen.service} arrive {chosen.latency_ms} ms late (hop {chosen.proxy})."
             ),
-            expected_action={"type": "toxiproxy_disable", "proxy": chosen.proxy},
+            expected_action={"type": "reset_connection", "address": chosen.address},
+            accepted_categories=("network",),
             params={
                 "proxy": chosen.proxy,
                 "latency_ms": chosen.latency_ms,

@@ -27,7 +27,11 @@ BODY_SECONDS: Final = 10.0
 MAX_ALERTS: Final = 50  # Alertmanager is told to send at most 10
 MIN_TOKEN_CHARS: Final = 32  # an empty or half-written file is no token
 
+MAX_AGE: Final = timedelta(days=30)  # an older start is no alert of this shop, or no date at all
 MAX_AHEAD: Final = timedelta(seconds=30)  # clocks differ a little; more is forged
 # The decisive log lines are there 15 s after they were written, and the first minute shows the pattern.
 START_AFTER: Final = timedelta(seconds=60)
 WORTHLESS_AFTER: Final = timedelta(minutes=10)
+# A job with less time than this could run out before a worker takes it, and would keep a real alert that
+# joins meanwhile from getting one.
+WORTH_QUEUEING: Final = timedelta(minutes=1)

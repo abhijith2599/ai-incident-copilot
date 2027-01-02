@@ -15,11 +15,11 @@ from copilot.common.database import DatabaseDep
 from copilot.core.config import Settings, get_settings
 from copilot.core.errors import RequestInvalidError
 from copilot.core.logging import get_logger
+from copilot.engine.incidents.event_log import PostgresEventLog
 from copilot.features.alerts.constants import BODY_SECONDS, MAX_BODY_BYTES, MIN_TOKEN_CHARS
-from copilot.features.alerts.errors import EventsMissingError
 from copilot.features.alerts.messages import AlertMessages
 from copilot.features.alerts.schemas import Notification
-from copilot.features.alerts.service import AlertParts, EventLogFactory
+from copilot.features.alerts.service import AlertParts
 
 _BEARER = "bearer "
 # What is left of the body would be taken for the next request.
@@ -60,17 +60,10 @@ async def read_notification(
 
 
 def get_alert_parts(
-    request: Request, database: DatabaseDep, settings: Annotated[Settings, Depends(get_settings)]
+    database: DatabaseDep, settings: Annotated[Settings, Depends(get_settings)]
 ) -> AlertParts:
-    """The database, the events and the switch for runs.
-
-    Raises:
-        EventsMissingError: The app was made without an event log.
-    """
-    events: EventLogFactory | None = request.app.state.event_log
-    if events is None:
-        raise EventsMissingError
-    return AlertParts(database.sessions, events, settings.runs_enabled)
+    """The database, the events and the switch for runs."""
+    return AlertParts(database.sessions, PostgresEventLog, settings.runs_enabled)
 
 
 async def _read_body(request: Request) -> bytes:

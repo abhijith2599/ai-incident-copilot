@@ -74,6 +74,10 @@ class Attempt:
         """Whether the models have done their part."""
         return self._store is not None and self._store.end is not None and self._store.end.report is not None
 
+    def without_options(self) -> AttemptEnd:
+        """The end when there is a report and no time for more."""
+        return AttemptEnd(JobEnd(status=JobStatus.DONE), self._store.end if self._store else None)
+
     def stopped(self) -> RunEnd:
         """The end of a run that was cancelled."""
         held = self._store.end if self._store else None

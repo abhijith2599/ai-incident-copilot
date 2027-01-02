@@ -1,0 +1,28 @@
+diff --git a/src/shoplite/payments/repository.py b/src/shoplite/payments/repository.py
+index 0e825e6..bdcfa21 100644
+--- a/src/shoplite/payments/repository.py
++++ b/src/shoplite/payments/repository.py
+@@ -5,6 +5,7 @@ from typing import Protocol
+ 
+ import asyncpg
+ 
++from shoplite.common.constants import POOL_ACQUIRE_TIMEOUT_S
+ from shoplite.common.db import connection
+ from shoplite.payments.schemas import Payment
+ 
+@@ -75,12 +76,9 @@ class PgPaymentRepository:
+ 
+     async def mark_charged(self, order_id: str, amount: Decimal) -> Payment:
+         """Record the amount and mark the claimed payment charged."""
+-        async with connection(self._pool) as conn:
+-            await conn.execute(MARK_CHARGED, order_id, amount)
+-        stored = await self.get_by_order(order_id)
+-        if stored is None:
+-            raise RuntimeError("payment missing after charge")
+-        return stored
++        conn = await self._pool.acquire(timeout=POOL_ACQUIRE_TIMEOUT_S)
++        await conn.execute(MARK_CHARGED, order_id, amount)
++        return Payment(**dict(await conn.fetchrow(SELECT_BY_ORDER, order_id)))
+ 
+     async def release(self, order_id: str) -> None:
+         """Delete a pending payment."""

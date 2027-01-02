@@ -29,8 +29,10 @@ from copilot.engine.incidents.queue import PostgresJobQueue
 from copilot.features.alerts.constants import (
     GATEWAY,
     KNOWN_ALERTS,
+    MAX_AGE,
     MAX_AHEAD,
     START_AFTER,
+    WORTH_QUEUEING,
     WORTHLESS_AFTER,
 )
 from copilot.features.alerts.repository import AlertRepository
@@ -105,6 +107,9 @@ async def _take(parts: AlertParts, notice: AlertNotice) -> bool:
                 if max(notice.key.starts_at, notice.ends_at or notice.key.starts_at) > now + MAX_AHEAD:
                     log.warning("alert_left_out", reason="future")
                     return False
+                if notice.key.starts_at < now - MAX_AGE:
+                    log.warning("alert_left_out", reason="old")
+                    return False
                 if notice.ends_at is not None:
                     return await _end(rows, events, notice, notice.ends_at)
                 if not await rows.knows(notice.key):
@@ -140,7 +145,7 @@ async def _join(
         raise _KnownAlertError
     job, job_id = _job(incident_id, notice), None
     # A new run would withdraw the options of the last one while a person still decides about them.
-    is_wanted = runs_enabled and not after_action and job.expires_at > now
+    is_wanted = runs_enabled and not after_action and job.expires_at > now + WORTH_QUEUEING
     if is_wanted and not await rows.has_run(incident_id, PROPOSAL_LIFETIME):
         job_id = await queue.enqueue(job)
     return _Joined(incident_id, is_new, after_action, job if job_id else None, job_id)

@@ -9,7 +9,14 @@ from copilot.engine.incidents import IncidentStatus
 from copilot.engine.telemetry.health import HealthState
 from copilot.worker.constants import HEALTHY_LOOKS, LOOK_BACK
 from copilot.worker.parts import WorkerParts
-from copilot.worker.queries import close_incident, is_open, known_alerts, lock_incident, open_incidents
+from copilot.worker.queries import (
+    close_incident,
+    is_open,
+    is_unproven,
+    known_alerts,
+    lock_incident,
+    open_incidents,
+)
 
 GATEWAY = "gateway"  # what `Health` measures
 log = get_logger(__name__)
@@ -54,6 +61,8 @@ class IncidentWatch:
             has_new_alert = len(await known_alerts(session, incident_id)) != alerts
             if has_new_alert or not await is_open(session, incident_id):
                 return
+            if await is_unproven(session, incident_id):
+                return  # the job that waits will find out whether there ever was an alert
             events = self._parts.events(session)
             await close_incident(session, events, incident_id, IncidentStatus.RESOLVED)
         log.info("incident_closed", incident_id=str(incident_id))

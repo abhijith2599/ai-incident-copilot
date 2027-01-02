@@ -28,7 +28,7 @@ class Worker:
             group.create_task(self._watch(stop))
             while not stop.is_set():
                 self._beat()
-                claimed = await self._next_job()
+                claimed = await self._next_job(stop)
                 if claimed is None:
                     await _pause(stop, POLL_EVERY_S)
                     continue
@@ -36,11 +36,12 @@ class Worker:
                 self._running.add(task)
                 task.add_done_callback(self._running.discard)
 
-    async def _next_job(self) -> Claimed | None:
+    async def _next_job(self, stop: asyncio.Event) -> Claimed | None:
         """Tidy up, then take a job if there is a free place."""
         try:
             await sweep(self._parts)
-            if not self._runs_enabled or len(self._running) >= MAX_RUNS:
+            # A job that is claimed only to be given back loses one of its attempts.
+            if stop.is_set() or not self._runs_enabled or len(self._running) >= MAX_RUNS:
                 return None
             return await claim(self._parts, self._name)
         except DatabaseLostError:  # logged where it was raised; the next round tries again

@@ -147,3 +147,40 @@ async def test_an_incident_that_closed_meanwhile_gets_no_options(shop: Shop, wor
     await asyncio.wait_for(working, 20)
 
     assert (await workflow.ends(), await shop.proposals()) == ([("done", None)], [])
+
+
+async def test_a_run_cancelled_just_before_its_end_offers_nothing(
+    shop: Shop, workflow: Workflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("copilot.worker.lease.RENEW_EVERY_S", 30)
+    job_id = await shop.firing_job()
+    working = await asked(shop)
+    await workflow.cancel(job_id)
+
+    shop.model.may_answer.set()
+    await asyncio.wait_for(working, 20)
+
+    (run,) = await workflow.runs()
+    assert (await workflow.ends(), await shop.proposals()) == ([("cancelled", None)], [])
+    assert run.report is not None  # it is there, so it may be read
+
+
+async def test_a_stop_does_not_wait_long_for_the_options_of_a_report(
+    shop: Shop, workflow: Workflow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("copilot.worker.working.FINISH_WITHIN_S", 0.1)
+    stop = asyncio.Event()
+
+    async def slow(*_: object) -> Offer:
+        stop.set()
+        await asyncio.Event().wait()
+        raise AssertionError
+
+    shop.changes["make_offer"] = slow
+    await shop.firing_job()
+
+    await asyncio.wait_for(shop.work(stop), 20)
+
+    (run,) = await workflow.runs()
+    assert (await workflow.ends(), await shop.proposals()) == ([("done", None)], [])
+    assert run.report is not None

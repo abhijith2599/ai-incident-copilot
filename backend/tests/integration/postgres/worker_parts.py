@@ -6,27 +6,23 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 
-from sqlalchemy import insert, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
 from copilot.core.database_logins import DatabaseLogin
 from copilot.core.db import Database
 from copilot.engine.actions import (
-    PROPOSAL_LIFETIME,
     Action,
     ActionType,
-    NewProposals,
     Option,
-    Proposal,
-    ProposalContent,
     Scan,
-    seal,
 )
 from copilot.engine.actions.models import ActionProposalRow
+from copilot.engine.actions.postgres import PostgresProposalStore
 from copilot.engine.agent.contracts import AgentDeps, RunReport, RunRequest
 from copilot.engine.agent.store import PostgresRunStore
+from copilot.engine.incidents.event_log import PostgresEventLog
 from copilot.engine.llm_gateway.contracts import CallKey, ChatRequest, ChatResponse, Route
 from copilot.engine.telemetry.health import HealthState, RouteHealth, RouteTraffic
 from copilot.engine.telemetry.sources.errors import source_error
@@ -35,7 +31,7 @@ from copilot.engine.telemetry.sources.timestamps import utc_now
 from copilot.worker.parts import Offer, Results, WorkerParts
 from copilot.worker.taking import claim, sweep
 from copilot.worker.working import work_on
-from tests.integration.postgres.workflow_parts import RowEventLog, Workflow
+from tests.integration.postgres.workflow_parts import Workflow
 from tests.unit.engine.agent.parts import QuietTools, ScriptedChat, deps, diagnosis
 
 ROUTE = Route(tier="strong", models=("model-a",), pinned=False)
@@ -43,29 +39,6 @@ NO_ACTION = Option(action=Action(type=ActionType.NO_ACTION))
 RESTART = Option(
     action=Action(type=ActionType.RESTART_SERVICE, service="orders", from_commit="a" * 40), recommended=True
 )
-
-
-class RowProposals:
-    """The part of a `ProposalStore` that the worker needs."""
-
-    def __init__(self, session: AsyncSession) -> None:
-        self._session = session
-
-    async def propose(self, new: NewProposals) -> tuple[Proposal, ...]:
-        shared = new.model_dump(exclude={"options", "health", "scan"})
-        proposals = []
-        for position, option in enumerate(new.options, 1):
-            action = {"action": option.action, "recommended": option.recommended, "health": new.health}
-            times = {"expires_at": utc_now() + PROPOSAL_LIFETIME - timedelta(seconds=5)}
-            proposal = seal(ProposalContent(id=uuid4(), **shared, **action, **times))
-            body = proposal.model_dump(mode="json", include={"action", "health", "scan"})
-            columns = proposal.model_dump(
-                exclude={"action", "health", "scan", "later_releases", "restored_value"}
-            )
-            row = insert(ActionProposalRow).values(**columns, position=position, body=body)
-            await self._session.execute(row)
-            proposals.append(proposal)
-        return tuple(proposals)
 
 
 class Prometheus:
@@ -152,8 +125,8 @@ class Shop:
     def parts(self) -> WorkerParts:
         values: dict[str, Any] = {
             "sessions": self.database.sessions,
-            "events": RowEventLog,
-            "proposals": RowProposals,
+            "events": PostgresEventLog,
+            "proposals": PostgresProposalStore,
             "alerts": self.prometheus,
             "health": self.health,
             "open_run": self.open_run,

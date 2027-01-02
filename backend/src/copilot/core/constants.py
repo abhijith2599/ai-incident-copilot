@@ -34,7 +34,8 @@ SENSITIVE_KEY_EXACT = frozenset({"token"})
 # front ("my_gsk_..."). Every prefix is distinctive enough for that but "AQ.", which also ends "FAQ.".
 # The first part of a login token (eyJ...) is bounded, or text full of such starts would take quadratic time.
 SECRET_VALUE_PATTERN = re.compile(
-    r"AIza[0-9A-Za-z_\-]{35}"
+    r"copilot_api_[0-9A-Za-z_\-]{43}"  # a token of this api
+    r"|AIza[0-9A-Za-z_\-]{35}"
     r"|(?<![A-Z0-9])AQ\.[0-9A-Za-z_\-]{20,}"
     r"|gsk_[0-9A-Za-z]{20,}"
     r"|nvapi-[0-9A-Za-z_\-]{20,}"

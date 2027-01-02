@@ -102,6 +102,7 @@ def _record(root: Path, fault: Fault, variation: int, result: InjectionResult) -
         root_cause_service=result.root_cause_service,
         root_cause=result.root_cause,
         expected_action=result.expected_action,
+        accepted_categories=result.accepted_categories,
         params=result.params,
         started_at=result.started_at,
     )

@@ -5,12 +5,12 @@ from datetime import timedelta
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import exists, func, or_, select, update
+from sqlalchemy import and_, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from copilot.engine.agent.contracts import AlertFacts, RunStatus
 from copilot.engine.agent.store.models import Run
-from copilot.engine.incidents import EventLog, IncidentClosed, IncidentStatus, Job, JobStatus
+from copilot.engine.incidents import ACTIVE, EventLog, IncidentClosed, IncidentStatus, Job, JobStatus
 from copilot.engine.incidents.models import IncidentAlertRow, IncidentRow, RunJobRow
 from copilot.engine.incidents.queue import alert_facts
 from copilot.engine.mcp_server.contracts import LIVE_SCOPE
@@ -74,6 +74,14 @@ async def has_other_run(session: AsyncSession, job: Job) -> bool:
         RunJobRow.status != JobStatus.SKIPPED.value,
     )
     return bool(await session.scalar(select(other)))
+
+
+async def is_unproven(session: AsyncSession, incident_id: UUID) -> bool:
+    """Whether the first job of an incident has yet to confirm that there was an alert."""
+    jobs = exists().where(RunJobRow.incident_id == incident_id)
+    active = jobs.where(RunJobRow.status.in_([status.value for status in ACTIVE]))
+    ran = jobs.where(RunJobRow.run_id == Run.id)
+    return bool(await session.scalar(select(and_(active, ~ran))))
 
 
 async def is_cooling_down(session: AsyncSession, job: Job, name: str, cooldown: timedelta) -> bool:
