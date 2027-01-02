@@ -5,6 +5,7 @@ from typing import Protocol
 import asyncpg
 
 from shoplite.common.constants import SEED_PRODUCTS, SEED_QUANTITY
+from shoplite.common.db import connection
 from shoplite.common.schemas import StockItem
 
 SCHEMA = """
@@ -45,7 +46,7 @@ class PgStockRepository:
 
     async def ensure_schema(self) -> None:
         """Create the tables and seed the products; safe to run on every start."""
-        async with self._pool.acquire() as conn:
+        async with connection(self._pool) as conn:
             await conn.execute(SCHEMA)
             await conn.executemany(
                 SEED, [(sku, name, price, SEED_QUANTITY) for sku, name, price in SEED_PRODUCTS]
@@ -53,12 +54,13 @@ class PgStockRepository:
 
     async def get_stock(self, sku: str) -> StockItem | None:
         """Return the product or None."""
-        row = await self._pool.fetchrow(SELECT_STOCK, sku)
+        async with connection(self._pool) as conn:
+            row = await conn.fetchrow(SELECT_STOCK, sku)
         return StockItem(**dict(row)) if row else None
 
     async def reserve(self, reservation_id: str, sku: str, quantity: int, order_id: str) -> bool:
         """Decrement stock and record the reservation in one transaction."""
-        async with self._pool.acquire() as conn, conn.transaction():
+        async with connection(self._pool) as conn, conn.transaction():
             updated = await conn.execute(DECREMENT, sku, quantity)
             if updated != "UPDATE 1":
                 return False

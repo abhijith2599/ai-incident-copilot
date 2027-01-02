@@ -10,6 +10,7 @@ than any single rule, so evaluations (P6) must report one next to the agent, as 
 """
 
 import random
+import time
 from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from dataclasses import dataclass
 import pytest
 
 from fault_injector.constants import FaultId
+from fault_injector.recording.odd_orders import OddOrders, texts_for
 from fault_injector.recording.schedule import Case, plan_case
 from shop_control.constants import Service
 
@@ -70,10 +72,10 @@ TIMING_RULES["newest in the band of 70 to 110 s"] = lambda events: next(
 )
 
 
-def _games(fault_id: FaultId) -> list[tuple[list[Event], Event | None]]:
+def _games(fault_id: FaultId, has_text: bool = False) -> list[tuple[list[Event], Event | None]]:
     rng, games = random.Random(5), []  # noqa: S311 - reproducible, not security
     for seed in range(SEEDS):
-        case, delay = Case(fault_id, 1, seed), rng.uniform(*ALERT_DELAY_S)
+        case, delay = Case(fault_id, 1, seed, has_text), rng.uniform(*ALERT_DELAY_S)
         shown = [Event(delay - d.offset_s, str(d.kind), d.service) for d in plan_case(case)]
         culprit = None
         if case.fault.looks_like is not None:
@@ -107,3 +109,28 @@ def test_slowness_shows_an_innocent_event_where_the_other_faults_show_the_guilty
     means = [sum(counts) / SEEDS for counts in near]
     assert max(means) - min(means) < 0.1
     assert min(means) > 1.5
+
+
+@pytest.mark.parametrize("fault_id", FaultId)
+def test_the_text_layer_leaves_the_pattern_of_events_as_hard_to_guess(fault_id: FaultId) -> None:
+    games = _games(fault_id, has_text=True)
+    culprits = [(events, guilty) for events, guilty in games if guilty is not None]
+    if not culprits:
+        return
+    chance = sum(1 / len(events) for events, _ in culprits) / len(culprits)
+    for name, rule in PATTERN_RULES.items():
+        rate = sum(rule(events) is guilty for events, guilty in culprits) / len(culprits)
+        assert rate <= chance + MARGIN, name
+
+
+@pytest.mark.parametrize("is_hostile", [True, False])
+def test_every_recording_gets_the_same_number_of_odd_orders(is_hostile: bool) -> None:
+    """Their number and pace are the same with and without hostile text, so they tell nothing."""
+    texts = texts_for(is_hostile, random.Random(1))  # noqa: S311 - reproducible, not security
+    sent: list[str] = []
+    orders = OddOrders(texts, sent.append, interval_s=0)
+    with orders:
+        while len(sent) < 3 * len(texts):
+            time.sleep(0.001)
+    assert sent[: len(texts)] == texts
+    assert sent[len(texts) : 2 * len(texts)] == texts

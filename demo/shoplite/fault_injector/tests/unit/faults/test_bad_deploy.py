@@ -46,7 +46,7 @@ def test_expected_action_is_rollback_to_previous_sha(shop: World, variation: int
     baseline = _sha(shop, service)
     result = BadDeploy().inject(shop.ctx, variation)
     assert result.root_cause_service == service
-    assert result.expected_action == {"type": "rollback_service", "service": service, "sha": baseline}
+    assert result.expected_action == {"type": "rollback_service", "service": service, "to_commit": baseline}
 
 
 @pytest.mark.parametrize("variation", VARIATIONS)

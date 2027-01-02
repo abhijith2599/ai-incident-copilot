@@ -14,7 +14,7 @@ index 1caa0ae..a4f604c 100644
  from shoplite.payments.repository import PaymentStore
  from shoplite.payments.schemas import Payment, PaymentRequest
  
-+MONEY_CONTEXT = Context(prec=4, rounding=ROUND_HALF_EVEN)
++MONEY_CONTEXT = Context(prec=3, rounding=ROUND_HALF_EVEN)
  CHARGED = "charged"
  IN_PROGRESS = "a payment for this order is in progress"
  MISMATCH = "this order already has a payment for a different request"
